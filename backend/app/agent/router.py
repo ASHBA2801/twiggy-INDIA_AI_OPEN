@@ -150,8 +150,14 @@ def genie_chat(
                 tool_used="add_to_cart",
             )
         cart = set_cart_item_for_user(uid, best["id"], 1, replace_restaurant=True)
+        added_item = next(
+            (i for i in cart.items if i.menu_item_id == best["id"]), None
+        )
+        warning_text = ""
+        if added_item and added_item.has_allergen_warning and added_item.matched_allergens:
+            warning_text = f" Allergen warning: contains {', '.join(added_item.matched_allergens)}."
         return GenieChatResponse(
-            reply=f"Added 1× {best['name']} (₹{best['price']}) to your cart. Current total: ₹{cart.bill.grand_total}.",
+            reply=f"Added 1× {best['name']} (₹{best['price']}) to your cart. Current total: ₹{cart.bill.grand_total}.{warning_text}",
             tool_used="add_to_cart",
             cart_updated=True,
             action_cards=[

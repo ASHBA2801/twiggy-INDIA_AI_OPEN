@@ -191,11 +191,23 @@ export default function OrderTrackingPage({
           <section className="surface-card" aria-label="Order summary">
             <h2 style={{ margin: "0 0 10px", fontSize: 16 }}>Order Summary</h2>
             {order.items.map((it) => (
-              <div key={it.menu_item_id} className="bill-row">
-                <span>
-                  {it.quantity}× {it.name}
-                </span>
-                <span className="num">₹{it.line_total}</span>
+              <div key={it.menu_item_id} className="order-item-summary-block">
+                <div className="bill-row">
+                  <span>
+                    {it.quantity}× {it.name}
+                  </span>
+                  <span className="num">₹{it.line_total}</span>
+                </div>
+                {it.has_allergen_warning && it.matched_allergens && it.matched_allergens.length > 0 && (
+                  <div className="order-item-allergen-meta warning">
+                    Allergen warning: Contains {it.matched_allergens.join(", ")}
+                  </div>
+                )}
+                {it.allergen_note && (
+                  <div className="order-item-allergen-meta" data-testid={`order-item-allergen-note-${it.menu_item_id}`}>
+                    Allergen details: {it.allergen_note}
+                  </div>
+                )}
               </div>
             ))}
             <div className="bill-row total">

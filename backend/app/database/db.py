@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS customer_profiles (
     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     diet_preference TEXT NOT NULL DEFAULT 'ANY',
     allergens_json TEXT NOT NULL DEFAULT '[]',
+    allergen_ingredients_json TEXT NOT NULL DEFAULT '[]',
     spice_level TEXT NOT NULL DEFAULT 'MEDIUM',
     default_budget INTEGER NOT NULL DEFAULT 450,
     favourite_restaurant_ids_json TEXT NOT NULL DEFAULT '[]',
@@ -131,6 +132,7 @@ CREATE TABLE IF NOT EXISTS cart_items (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     menu_item_id TEXT NOT NULL REFERENCES menu_items(id) ON DELETE CASCADE,
     quantity INTEGER NOT NULL CHECK (quantity > 0),
+    allergen_note TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (user_id, menu_item_id)
 );
 
@@ -171,3 +173,21 @@ CREATE TABLE IF NOT EXISTS orders (
 def init_db() -> None:
     with get_connection() as conn:
         conn.executescript(SCHEMA_SQL)
+
+        profile_cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(customer_profiles)").fetchall()
+        }
+        if "allergen_ingredients_json" not in profile_cols:
+            conn.execute(
+                "ALTER TABLE customer_profiles ADD COLUMN allergen_ingredients_json TEXT NOT NULL DEFAULT '[]'"
+            )
+
+        cart_item_cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(cart_items)").fetchall()
+        }
+        if "allergen_note" not in cart_item_cols:
+            conn.execute(
+                "ALTER TABLE cart_items ADD COLUMN allergen_note TEXT NOT NULL DEFAULT ''"
+            )

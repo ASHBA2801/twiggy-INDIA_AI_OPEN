@@ -55,10 +55,15 @@ export function FoodCard({
     }
   };
 
+  const isAllergenFlagged = Boolean(
+    item.has_allergen_warning && item.matched_allergens && item.matched_allergens.length > 0,
+  );
+
   return (
     <article
-      className={`food-card${pressing ? " pressing" : ""}`}
+      className={`food-card${pressing ? " pressing" : ""}${isAllergenFlagged ? " allergen-greyed" : ""}`}
       data-testid={`food-card-${item.id}`}
+      data-allergen-flagged={isAllergenFlagged ? "true" : "false"}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={cancelPress}
@@ -69,6 +74,14 @@ export function FoodCard({
       }}
     >
       <div>
+        {isAllergenFlagged && (
+          <div
+            className="allergen-warning-pill"
+            data-testid={`food-card-allergen-badge-${item.id}`}
+          >
+            Allergen: {item.matched_allergens!.join(", ")}
+          </div>
+        )}
         <div className="food-card-top">
           <div>
             <div className="food-card-badges">
@@ -130,7 +143,13 @@ export function FoodCard({
             type="button"
             className="btn-secondary"
             data-testid={`add-dish-${item.id}`}
-            style={{ minHeight: 38, padding: "0 18px", color: "var(--brand)", borderColor: "var(--brand)" }}
+            style={{
+              minHeight: 38,
+              padding: "0 18px",
+              color: isAllergenFlagged ? "var(--danger)" : "var(--brand)",
+              borderColor: isAllergenFlagged ? "#e5a39e" : "var(--brand)",
+              background: isAllergenFlagged ? "#fff" : undefined,
+            }}
             onClick={() => onAdd(item)}
           >
             ADD

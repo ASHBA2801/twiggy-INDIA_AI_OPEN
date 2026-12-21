@@ -181,7 +181,7 @@ export function CustomerShell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <div className="customer-workspace-body">
+      <div className={`customer-workspace-body${!isGeniePage && isPanelOpen ? " has-genie-widget" : ""}`}>
         <main className="customer-main">{children}</main>
         {!isGeniePage && <GenieSidePanel variant="docked" />}
       </div>
@@ -227,7 +227,11 @@ export function CustomerShell({ children }: { children: ReactNode }) {
       </nav>
 
       {toast && (
-        <div className="toast-banner" role="status" aria-live="polite">
+        <div
+          className={`toast-banner${toast.toLowerCase().includes("allergen warning") ? " warning" : ""}`}
+          role={toast.toLowerCase().includes("allergen warning") ? "alert" : "status"}
+          aria-live="polite"
+        >
           {toast}
         </div>
       )}

@@ -10,6 +10,7 @@ from app.core.authorization import require_permission
 from app.core.permissions import Permission
 from app.core.security import AuthenticatedUser
 from app.database.db import get_connection
+from app.modules.customers.allergens import get_user_allergen_profile, match_dish_allergens
 
 router = APIRouter(prefix="/customer", tags=["customer-restaurants"])
 
@@ -39,6 +40,8 @@ class MenuItemResponse(BaseModel):
     rating_count: int
     ingredients: list[IngredientSchema]
     allergens: list[str]
+    matched_allergens: list[str] = []
+    has_allergen_warning: bool = False
     is_available: bool
 
 
@@ -228,31 +231,45 @@ def get_restaurant_detail(
             "SELECT * FROM menu_items WHERE restaurant_id = ? ORDER BY is_bestseller DESC, name ASC",
             (restaurant_id,),
         ).fetchall()
+        profile_allergens, profile_allergen_ingredients = get_user_allergen_profile(
+            conn, str(user.id)
+        )
 
     summary = _serialize_restaurant(row, user_lat, user_lng, favs)
-    items = [
-        MenuItemResponse(
-            id=item["id"],
-            restaurant_id=item["restaurant_id"],
-            category=item["category"],
-            name=item["name"],
-            description=item["description"],
-            price=int(item["price"]),
-            is_veg=bool(item["is_veg"]),
-            is_bestseller=bool(item["is_bestseller"]),
-            spice_level=item["spice_level"],
-            calories=int(item["calories"]),
-            protein_g=int(item["protein_g"]),
-            carbs_g=int(item["carbs_g"]),
-            fat_g=int(item["fat_g"]),
-            rating=float(item["rating"]),
-            rating_count=int(item["rating_count"]),
-            ingredients=[IngredientSchema(**ing) for ing in json.loads(item["ingredients_json"])],
-            allergens=json.loads(item["allergens_json"]),
-            is_available=bool(item["is_available"]),
+    items: list[MenuItemResponse] = []
+    for item in item_rows:
+        raw_ingredients = json.loads(item["ingredients_json"])
+        raw_allergens = json.loads(item["allergens_json"])
+        matched = match_dish_allergens(
+            raw_ingredients,
+            raw_allergens,
+            profile_allergens,
+            profile_allergen_ingredients,
         )
-        for item in item_rows
-    ]
+        items.append(
+            MenuItemResponse(
+                id=item["id"],
+                restaurant_id=item["restaurant_id"],
+                category=item["category"],
+                name=item["name"],
+                description=item["description"],
+                price=int(item["price"]),
+                is_veg=bool(item["is_veg"]),
+                is_bestseller=bool(item["is_bestseller"]),
+                spice_level=item["spice_level"],
+                calories=int(item["calories"]),
+                protein_g=int(item["protein_g"]),
+                carbs_g=int(item["carbs_g"]),
+                fat_g=int(item["fat_g"]),
+                rating=float(item["rating"]),
+                rating_count=int(item["rating_count"]),
+                ingredients=[IngredientSchema(**ing) for ing in raw_ingredients],
+                allergens=raw_allergens,
+                matched_allergens=matched,
+                has_allergen_warning=bool(matched),
+                is_available=bool(item["is_available"]),
+            )
+        )
     categories: list[str] = []
     for item in items:
         if item.category not in categories:

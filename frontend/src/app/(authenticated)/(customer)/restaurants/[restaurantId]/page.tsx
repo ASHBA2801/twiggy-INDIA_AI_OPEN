@@ -73,7 +73,13 @@ export default function RestaurantMenuPage({
       return;
     }
     setPendingReplace(null);
-    showToast(`Added ${item.name}`);
+    if (item.has_allergen_warning && item.matched_allergens && item.matched_allergens.length > 0) {
+      showToast(
+        `Allergen warning: Added ${item.name} (contains ${item.matched_allergens.join(", ")})`,
+      );
+    } else {
+      showToast(`Added ${item.name}`);
+    }
   };
 
   const handleDecrement = async (item: MenuItem) => {
@@ -102,6 +108,7 @@ export default function RestaurantMenuPage({
   }
 
   const categories = ["All", ...restaurant.menu_categories];
+  const flaggedCount = restaurant.menu_items.filter((i) => i.has_allergen_warning).length;
 
   return (
     <div className="page-container">
@@ -178,6 +185,19 @@ export default function RestaurantMenuPage({
           </button>
         ))}
       </div>
+
+      {flaggedCount > 0 && (
+        <div className="allergen-notice-banner" data-testid="menu-allergen-notice">
+          <span>
+            <strong>{flaggedCount}</strong> dish{flaggedCount > 1 ? "es are" : " is"} greyed out
+            because {flaggedCount > 1 ? "they contain" : "it contains"} ingredients from your allergen
+            profile. You can still order them — an allergen warning will be shown in your cart.
+          </span>
+          <Link href="/profile" style={{ fontWeight: 700, color: "var(--danger)", whiteSpace: "nowrap" }}>
+            Edit allergens →
+          </Link>
+        </div>
+      )}
 
       <div className="food-grid">
         {filteredItems.map((item) => (

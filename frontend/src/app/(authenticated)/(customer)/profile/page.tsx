@@ -31,6 +31,8 @@ export default function ProfilePage() {
   const [phone, setPhone] = useState("");
   const [diet, setDiet] = useState("ANY");
   const [allergens, setAllergens] = useState<string[]>([]);
+  const [allergenIngredients, setAllergenIngredients] = useState<string[]>([]);
+  const [ingredientDraft, setIngredientDraft] = useState("");
   const [spiceLevel, setSpiceLevel] = useState("MEDIUM");
   const [budget, setBudget] = useState(450);
 
@@ -47,14 +49,61 @@ export default function ProfilePage() {
       setPhone(p.phone);
       setDiet(p.diet_preference);
       setAllergens(p.allergens);
+      setAllergenIngredients(p.allergen_ingredients ?? []);
       setSpiceLevel(p.spice_level);
       setBudget(p.default_budget);
     });
   }, [token]);
 
+  const mergeIngredientInput = (base: string[], raw: string): string[] => {
+    const seen = new Set(base.map((x) => x.toLowerCase()));
+    const next = [...base];
+    for (const part of raw.split(",")) {
+      const cleaned = part.replace(/\s+/g, " ").trim();
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      next.push(cleaned);
+    }
+    return next;
+  };
+
+  const persistAllergenIngredients = async (nextIngredients: string[]) => {
+    setAllergenIngredients(nextIngredients);
+    if (!token) return;
+    const updated = await apiFetch<CustomerProfile>("/api/customer/profile", {
+      method: "PATCH",
+      token,
+      body: JSON.stringify({ allergen_ingredients: nextIngredients }),
+    });
+    setProfile(updated);
+    setAllergenIngredients(updated.allergen_ingredients ?? []);
+    showToast("Allergen ingredients updated");
+  };
+
+  const handleAddAllergenIngredient = async () => {
+    if (!ingredientDraft.trim()) return;
+    const next = mergeIngredientInput(allergenIngredients, ingredientDraft);
+    setIngredientDraft("");
+    await persistAllergenIngredients(next);
+  };
+
+  const handleRemoveAllergenIngredient = async (name: string) => {
+    const next = allergenIngredients.filter((item) => item !== name);
+    await persistAllergenIngredients(next);
+  };
+
   const saveProfile = async (e: FormEvent) => {
     e.preventDefault();
     if (!token) return;
+    const mergedIngredients = ingredientDraft.trim()
+      ? mergeIngredientInput(allergenIngredients, ingredientDraft)
+      : allergenIngredients;
+    if (ingredientDraft.trim()) {
+      setIngredientDraft("");
+      setAllergenIngredients(mergedIngredients);
+    }
     const updated = await apiFetch<CustomerProfile>("/api/customer/profile", {
       method: "PATCH",
       token,
@@ -63,14 +112,84 @@ export default function ProfilePage() {
         phone,
         diet_preference: diet,
         allergens,
+        allergen_ingredients: mergedIngredients,
         spice_level: spiceLevel,
         default_budget: budget,
       }),
     });
     setProfile(updated);
+    setAllergenIngredients(updated.allergen_ingredients ?? []);
     await refreshUser();
     showToast("Profile saved");
   };
+
+  const renderAllergenIngredientsEditor = (inputId: string) => (
+    <div className="allergen-editor-block" data-testid="allergen-ingredients-section">
+      <div className="allergen-editor-head">
+        <div>
+          <h2 style={{ margin: 0, fontSize: 17 }}>Allergen Ingredients</h2>
+          <p className="muted-copy" style={{ marginTop: 4, fontSize: 13 }}>
+            Add specific ingredients you are allergic to (for example Ghee, Coconut, Garlic, or Pineapple).
+            Dishes containing them will be greyed out on menus, and adding one shows an allergen warning in your cart.
+          </p>
+        </div>
+      </div>
+
+      <div className="allergen-input-row">
+        <label htmlFor={inputId} className="sr-only">
+          Add allergen ingredient
+        </label>
+        <input
+          id={inputId}
+          type="text"
+          className="field-input"
+          data-testid="allergen-ingredient-input"
+          placeholder="e.g., Ghee, Coconut, Garlic, Pineapple"
+          value={ingredientDraft}
+          onChange={(e) => setIngredientDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void handleAddAllergenIngredient();
+            }
+          }}
+        />
+        <button
+          type="button"
+          className="btn-secondary"
+          data-testid="add-allergen-ingredient-btn"
+          onClick={() => void handleAddAllergenIngredient()}
+        >
+          Add ingredient
+        </button>
+      </div>
+
+      {allergenIngredients.length > 0 ? (
+        <div className="allergen-chip-list" aria-label="Saved allergen ingredients">
+          {allergenIngredients.map((ing) => (
+            <span
+              key={ing}
+              className="allergen-chip-removable"
+              data-testid={`allergen-ingredient-chip-${ing}`}
+            >
+              <span>{ing}</span>
+              <button
+                type="button"
+                aria-label={`Remove allergen ingredient ${ing}`}
+                onClick={() => void handleRemoveAllergenIngredient(ing)}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      ) : (
+        <p className="muted-copy" style={{ fontSize: 12.5 }}>
+          No specific allergen ingredients added yet.
+        </p>
+      )}
+    </div>
+  );
 
   const toggleAllergen = (name: string) => {
     setAllergens((prev) =>
@@ -167,30 +286,36 @@ export default function ProfilePage() {
       </div>
 
       {tab === "overview" && (
-        <form onSubmit={(e) => void saveProfile(e)} className="surface-card" style={{ maxWidth: 560, display: "flex", flexDirection: "column", gap: 14 }}>
-          <h2 style={{ margin: 0, fontSize: 18 }}>Personal Details</h2>
-          <div className="field-group">
-            <label htmlFor="prof-name">Full name</label>
-            <input
-              id="prof-name"
-              className="field-input"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-            />
-          </div>
-          <div className="field-group">
-            <label htmlFor="prof-phone">Phone number</label>
-            <input
-              id="prof-phone"
-              className="field-input"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-            />
-          </div>
-          <button type="submit" className="btn-primary" style={{ width: "fit-content" }}>
-            Save changes
-          </button>
-        </form>
+        <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 640 }}>
+          <form onSubmit={(e) => void saveProfile(e)} className="surface-card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <h2 style={{ margin: 0, fontSize: 18 }}>Personal Details</h2>
+            <div className="field-group">
+              <label htmlFor="prof-name">Full name</label>
+              <input
+                id="prof-name"
+                className="field-input"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+              />
+            </div>
+            <div className="field-group">
+              <label htmlFor="prof-phone">Phone number</label>
+              <input
+                id="prof-phone"
+                className="field-input"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+              />
+            </div>
+            <button type="submit" className="btn-primary" style={{ width: "fit-content" }}>
+              Save changes
+            </button>
+          </form>
+
+          <section className="surface-card" aria-label="Allergen ingredients">
+            {renderAllergenIngredientsEditor("allergen-ingredient-input")}
+          </section>
+        </div>
       )}
 
       {tab === "addresses" && (
@@ -311,6 +436,8 @@ export default function ProfilePage() {
               ))}
             </div>
           </div>
+
+          {renderAllergenIngredientsEditor("allergen-ingredient-input-prefs")}
 
           <div>
             <h2 style={{ margin: "0 0 8px", fontSize: 17 }}>Spice Tolerance</h2>

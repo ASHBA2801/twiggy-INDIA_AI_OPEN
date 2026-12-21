@@ -23,6 +23,8 @@ export interface MenuItem {
   rating_count: number;
   ingredients: IngredientItem[];
   allergens: string[];
+  matched_allergens?: string[];
+  has_allergen_warning?: boolean;
   is_available: boolean;
 }
 
@@ -72,6 +74,7 @@ export interface CustomerProfile {
   phone: string;
   diet_preference: string;
   allergens: string[];
+  allergen_ingredients: string[];
   spice_level: string;
   default_budget: number;
   favourite_restaurant_ids: string[];
@@ -85,6 +88,10 @@ export interface CartItem {
   line_total: number;
   is_veg: boolean;
   category: string;
+  dish_allergens?: string[];
+  matched_allergens?: string[];
+  has_allergen_warning?: boolean;
+  allergen_note?: string;
 }
 
 export interface CartBill {

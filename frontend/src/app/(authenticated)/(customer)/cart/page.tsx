@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api";
@@ -17,6 +17,16 @@ const AVAILABLE_COUPONS = [
 
 const TIP_OPTIONS = [0, 20, 30, 50];
 
+const DISH_ALLERGEN_QUICK_CHIPS = [
+  "No Peanuts",
+  "No Dairy / Ghee",
+  "No Gluten",
+  "No Tree Nuts",
+  "No Sesame",
+  "No Soy",
+  "No Eggs",
+];
+
 export default function CartPage() {
   const { token } = useAuth();
   const router = useRouter();
@@ -26,6 +36,7 @@ export default function CartPage() {
     selectedAddress,
     selectAddress,
     setItemQuantity,
+    setItemAllergenNote,
     updateCartMeta,
     clearCart,
     refreshCart,
@@ -34,9 +45,52 @@ export default function CartPage() {
 
   const [couponDraft, setCouponDraft] = useState("");
   const [instructions, setInstructions] = useState(cart.cooking_instructions);
+  const [itemAllergenDrafts, setItemAllergenDrafts] = useState<Record<string, string>>({});
+  const [expandedAllergenItems, setExpandedAllergenItems] = useState<Record<string, boolean>>({});
+  const [savingAllergenItem, setSavingAllergenItem] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<"UPI" | "CARD" | "COD">("UPI");
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setItemAllergenDrafts((prev) => {
+      const next: Record<string, string> = {};
+      for (const item of cart.items) {
+        next[item.menu_item_id] =
+          prev[item.menu_item_id] !== undefined
+            ? prev[item.menu_item_id]
+            : item.allergen_note ?? "";
+      }
+      return next;
+    });
+  }, [cart.items]);
+
+  const handleSaveDishAllergen = async (menuItemId: string, value: string) => {
+    setSavingAllergenItem(menuItemId);
+    const res = await setItemAllergenNote(menuItemId, value);
+    setSavingAllergenItem(null);
+    if (res.error) {
+      setError(res.error);
+      return;
+    }
+    showToast(value.trim() ? "Dish allergen details saved" : "Dish allergen details cleared");
+  };
+
+  const handleToggleQuickAllergenChip = (menuItemId: string, label: string) => {
+    const current = (itemAllergenDrafts[menuItemId] ?? "").trim();
+    const parts = current
+      ? current
+          .split(",")
+          .map((p) => p.trim())
+          .filter(Boolean)
+      : [];
+    const exists = parts.some((p) => p.toLowerCase() === label.toLowerCase());
+    const nextParts = exists
+      ? parts.filter((p) => p.toLowerCase() !== label.toLowerCase())
+      : [...parts, label];
+    const nextValue = nextParts.join(", ").slice(0, 300);
+    setItemAllergenDrafts((prev) => ({ ...prev, [menuItemId]: nextValue }));
+  };
 
   const handleApplyCoupon = async (code: string) => {
     setError(null);
@@ -61,12 +115,18 @@ export default function CartPage() {
       if (instructions !== cart.cooking_instructions) {
         await updateCartMeta({ cooking_instructions: instructions });
       }
+      const orderNotes: Record<string, string> = {};
+      for (const item of cart.items) {
+        const val = itemAllergenDrafts[item.menu_item_id] ?? item.allergen_note ?? "";
+        orderNotes[item.menu_item_id] = val.trim();
+      }
       const order = await apiFetch<CustomerOrder>("/api/customer/orders", {
         method: "POST",
         token,
         body: JSON.stringify({
           address_id: selectedAddress.id,
           payment_method: paymentMethod,
+          item_allergen_notes: orderNotes,
         }),
       });
       await refreshCart();
@@ -119,54 +179,198 @@ export default function CartPage() {
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           {/* Items */}
           <section className="surface-card" aria-label="Cart items">
-            <h2 style={{ margin: "0 0 12px", fontSize: 17 }}>Order Items ({cart.item_count})</h2>
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              {cart.items.map((item) => (
-                <div
-                  key={item.menu_item_id}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 12,
-                    paddingBottom: 12,
-                    borderBottom: "1px dashed var(--border)",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                    <span className={`diet-mark ${item.is_veg ? "veg" : "non-veg"}`} />
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 700, fontSize: 14.5 }}>{item.name}</div>
-                      <div className="num muted-copy" style={{ fontSize: 12.5 }}>
-                        ₹{item.price} each
+            <h2 style={{ margin: "0 0 4px", fontSize: 17 }}>Order Items ({cart.item_count})</h2>
+            <p className="muted-copy" style={{ fontSize: 13, marginBottom: 14 }}>
+              Ordering for a group? Add allergen details to any individual dish below.
+            </p>
+
+            {cart.items.some((i) => i.has_allergen_warning) && (
+              <div
+                className="allergen-notice-banner"
+                data-testid="cart-allergen-warning-banner"
+                style={{ marginBottom: 14 }}
+              >
+                <span>
+                  <strong>Allergen warning:</strong> Some dishes in your cart match your personal allergen
+                  ingredients. Please review or add per-dish instructions below before placing your order.
+                </span>
+              </div>
+            )}
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              {cart.items.map((item) => {
+                const draftNote = itemAllergenDrafts[item.menu_item_id] ?? item.allergen_note ?? "";
+                const savedNote = item.allergen_note ?? "";
+                const isExpanded = Boolean(expandedAllergenItems[item.menu_item_id]);
+                const hasWarning = Boolean(
+                  item.has_allergen_warning && item.matched_allergens && item.matched_allergens.length > 0,
+                );
+
+                return (
+                  <div
+                    key={item.menu_item_id}
+                    className={`cart-item-block${hasWarning ? " has-warning" : ""}`}
+                    data-testid={`cart-item-${item.menu_item_id}`}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 12,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                        <span className={`diet-mark ${item.is_veg ? "veg" : "non-veg"}`} />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, fontSize: 14.5 }}>{item.name}</div>
+                          <div className="num muted-copy" style={{ fontSize: 12.5 }}>
+                            ₹{item.price} each
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                        <div className="stepper">
+                          <button
+                            type="button"
+                            aria-label={`Remove one ${item.name}`}
+                            onClick={() => void setItemQuantity(item.menu_item_id, item.quantity - 1)}
+                          >
+                            −
+                          </button>
+                          <span className="num">{item.quantity}</span>
+                          <button
+                            type="button"
+                            aria-label={`Add one more ${item.name}`}
+                            onClick={() => void setItemQuantity(item.menu_item_id, item.quantity + 1)}
+                          >
+                            +
+                          </button>
+                        </div>
+                        <span className="num" style={{ minWidth: 56, textAlign: "right", fontWeight: 700 }}>
+                          ₹{item.line_total}
+                        </span>
                       </div>
                     </div>
-                  </div>
 
-                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                    <div className="stepper">
+                    {hasWarning && (
+                      <div
+                        className="allergen-warning-pill"
+                        data-testid={`cart-item-allergen-warning-${item.menu_item_id}`}
+                      >
+                        Allergen warning: Contains {item.matched_allergens!.join(", ")}
+                      </div>
+                    )}
+
+                    <div className="cart-item-allergen-row">
+                      {savedNote && !isExpanded && (
+                        <span
+                          className="dish-allergen-saved-pill"
+                          data-testid={`cart-item-allergen-note-display-${item.menu_item_id}`}
+                        >
+                          Allergen details: {savedNote}
+                        </span>
+                      )}
                       <button
                         type="button"
-                        aria-label={`Remove one ${item.name}`}
-                        onClick={() => void setItemQuantity(item.menu_item_id, item.quantity - 1)}
+                        className="btn-link-subtle"
+                        data-testid={`toggle-dish-allergen-${item.menu_item_id}`}
+                        aria-expanded={isExpanded}
+                        onClick={() =>
+                          setExpandedAllergenItems((prev) => ({
+                            ...prev,
+                            [item.menu_item_id]: !prev[item.menu_item_id],
+                          }))
+                        }
                       >
-                        −
-                      </button>
-                      <span className="num">{item.quantity}</span>
-                      <button
-                        type="button"
-                        aria-label={`Add one more ${item.name}`}
-                        onClick={() => void setItemQuantity(item.menu_item_id, item.quantity + 1)}
-                      >
-                        +
+                        {isExpanded
+                          ? "Hide allergen details"
+                          : savedNote
+                            ? "Edit allergen details"
+                            : "+ Add allergen details"}
                       </button>
                     </div>
-                    <span className="num" style={{ minWidth: 56, textAlign: "right", fontWeight: 700 }}>
-                      ₹{item.line_total}
-                    </span>
+
+                    {isExpanded && (
+                      <div
+                        className="dish-allergen-editor"
+                        data-testid={`dish-allergen-editor-${item.menu_item_id}`}
+                      >
+                        <div className="dish-allergen-chips" role="group" aria-label={`Quick allergen flags for ${item.name}`}>
+                          {DISH_ALLERGEN_QUICK_CHIPS.map((label) => {
+                            const active = draftNote
+                              .toLowerCase()
+                              .split(",")
+                              .map((p) => p.trim())
+                              .includes(label.toLowerCase());
+                            return (
+                              <button
+                                key={label}
+                                type="button"
+                                className={`chip${active ? " active" : ""}`}
+                                style={{ minHeight: 32, padding: "0 10px", fontSize: 12 }}
+                                onClick={() => handleToggleQuickAllergenChip(item.menu_item_id, label)}
+                              >
+                                {label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <input
+                          type="text"
+                          className="field-input"
+                          maxLength={300}
+                          data-testid={`dish-allergen-input-${item.menu_item_id}`}
+                          aria-label={`Allergen details for ${item.name}`}
+                          placeholder="e.g., For Rohan: severe peanut allergy — prepare separately"
+                          value={draftNote}
+                          onChange={(e) =>
+                            setItemAllergenDrafts((prev) => ({
+                              ...prev,
+                              [item.menu_item_id]: e.target.value,
+                            }))
+                          }
+                          onBlur={() => {
+                            if (draftNote.trim() !== savedNote.trim()) {
+                              void handleSaveDishAllergen(item.menu_item_id, draftNote);
+                            }
+                          }}
+                        />
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            data-testid={`save-dish-allergen-${item.menu_item_id}`}
+                            style={{ minHeight: 36, fontSize: 12.5, padding: "0 14px" }}
+                            disabled={savingAllergenItem === item.menu_item_id}
+                            onClick={() => void handleSaveDishAllergen(item.menu_item_id, draftNote)}
+                          >
+                            {savingAllergenItem === item.menu_item_id ? "Saving…" : "Save dish note"}
+                          </button>
+                          {(draftNote.trim() || savedNote.trim()) && (
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              style={{ minHeight: 36, fontSize: 12.5 }}
+                              onClick={() => {
+                                setItemAllergenDrafts((prev) => ({
+                                  ...prev,
+                                  [item.menu_item_id]: "",
+                                }));
+                                void handleSaveDishAllergen(item.menu_item_id, "");
+                              }}
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             <div className="field-group" style={{ marginTop: 14 }}>

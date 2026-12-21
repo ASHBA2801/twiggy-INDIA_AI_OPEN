@@ -11,6 +11,7 @@ from app.core.authorization import require_permission
 from app.core.permissions import Permission
 from app.core.security import AuthenticatedUser
 from app.database.db import get_connection
+from app.modules.customers.allergens import normalize_string_list
 
 router = APIRouter(prefix="/customer", tags=["customer-profile"])
 
@@ -22,6 +23,7 @@ class CustomerProfileResponse(BaseModel):
     phone: str
     diet_preference: str
     allergens: list[str]
+    allergen_ingredients: list[str] = []
     spice_level: str
     default_budget: int
     favourite_restaurant_ids: list[str]
@@ -36,6 +38,7 @@ class UpdateCustomerProfileRequest(BaseModel):
         default=None, pattern="^(ANY|VEG|VEGAN|HIGH_PROTEIN|EGGETARIAN)$"
     )
     allergens: list[str] | None = None
+    allergen_ingredients: list[str] | None = None
     spice_level: str | None = Field(default=None, pattern="^(MILD|MEDIUM|HOT)$")
     default_budget: int | None = Field(default=None, ge=100, le=5000)
     toggle_favourite_restaurant_id: str | None = None
@@ -92,14 +95,20 @@ def _read_profile(user: AuthenticatedUser) -> CustomerProfileResponse:
             now = datetime.now(timezone.utc).isoformat()
             conn.execute(
                 """
-                INSERT INTO customer_profiles (user_id, diet_preference, allergens_json, spice_level, default_budget, favourite_restaurant_ids_json, updated_at)
-                VALUES (?, 'ANY', '[]', 'MEDIUM', 450, '[]', ?)
+                INSERT INTO customer_profiles (user_id, diet_preference, allergens_json, allergen_ingredients_json, spice_level, default_budget, favourite_restaurant_ids_json, updated_at)
+                VALUES (?, 'ANY', '[]', '[]', 'MEDIUM', 450, '[]', ?)
                 """,
                 (str(user.id), now),
             )
             prof = conn.execute(
                 "SELECT * FROM customer_profiles WHERE user_id = ?", (str(user.id),)
             ).fetchone()
+
+    allergen_ingredients_raw = (
+        prof["allergen_ingredients_json"]
+        if "allergen_ingredients_json" in prof.keys() and prof["allergen_ingredients_json"]
+        else "[]"
+    )
 
     return CustomerProfileResponse(
         user_id=str(user.id),
@@ -108,6 +117,7 @@ def _read_profile(user: AuthenticatedUser) -> CustomerProfileResponse:
         phone=user_row["phone"] if user_row else "",
         diet_preference=prof["diet_preference"],
         allergens=json.loads(prof["allergens_json"]),
+        allergen_ingredients=json.loads(allergen_ingredients_raw),
         spice_level=prof["spice_level"],
         default_budget=int(prof["default_budget"]),
         favourite_restaurant_ids=json.loads(prof["favourite_restaurant_ids_json"]),
@@ -158,8 +168,8 @@ def update_profile(
         if prof is None:
             conn.execute(
                 """
-                INSERT INTO customer_profiles (user_id, diet_preference, allergens_json, spice_level, default_budget, favourite_restaurant_ids_json, updated_at)
-                VALUES (?, 'ANY', '[]', 'MEDIUM', 450, '[]', ?)
+                INSERT INTO customer_profiles (user_id, diet_preference, allergens_json, allergen_ingredients_json, spice_level, default_budget, favourite_restaurant_ids_json, updated_at)
+                VALUES (?, 'ANY', '[]', '[]', 'MEDIUM', 450, '[]', ?)
                 """,
                 (uid, now),
             )
@@ -168,7 +178,21 @@ def update_profile(
             ).fetchone()
 
         diet = payload.diet_preference if payload.diet_preference is not None else prof["diet_preference"]
-        allergens = payload.allergens if payload.allergens is not None else json.loads(prof["allergens_json"])
+        allergens = (
+            normalize_string_list(payload.allergens)
+            if payload.allergens is not None
+            else json.loads(prof["allergens_json"])
+        )
+        existing_allergen_ingredients = (
+            json.loads(prof["allergen_ingredients_json"])
+            if "allergen_ingredients_json" in prof.keys() and prof["allergen_ingredients_json"]
+            else []
+        )
+        allergen_ingredients = (
+            normalize_string_list(payload.allergen_ingredients)
+            if payload.allergen_ingredients is not None
+            else existing_allergen_ingredients
+        )
         spice = payload.spice_level if payload.spice_level is not None else prof["spice_level"]
         budget = payload.default_budget if payload.default_budget is not None else int(prof["default_budget"])
         favs = json.loads(prof["favourite_restaurant_ids_json"])
@@ -183,11 +207,20 @@ def update_profile(
         conn.execute(
             """
             UPDATE customer_profiles
-            SET diet_preference = ?, allergens_json = ?, spice_level = ?, default_budget = ?,
-                favourite_restaurant_ids_json = ?, updated_at = ?
+            SET diet_preference = ?, allergens_json = ?, allergen_ingredients_json = ?,
+                spice_level = ?, default_budget = ?, favourite_restaurant_ids_json = ?, updated_at = ?
             WHERE user_id = ?
             """,
-            (diet, json.dumps(allergens), spice, budget, json.dumps(favs), now, uid),
+            (
+                diet,
+                json.dumps(allergens),
+                json.dumps(allergen_ingredients),
+                spice,
+                budget,
+                json.dumps(favs),
+                now,
+                uid,
+            ),
         )
 
     return _read_profile(user)

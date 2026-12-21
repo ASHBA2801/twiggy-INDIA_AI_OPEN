@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -9,6 +10,7 @@ from app.core.authorization import require_permission
 from app.core.permissions import Permission
 from app.core.security import AuthenticatedUser
 from app.database.db import get_connection
+from app.modules.customers.allergens import get_user_allergen_profile, match_dish_allergens
 
 router = APIRouter(prefix="/customer/cart", tags=["customer-cart"])
 
@@ -27,6 +29,10 @@ class CartItemResponse(BaseModel):
     line_total: int
     is_veg: bool
     category: str
+    dish_allergens: list[str] = []
+    matched_allergens: list[str] = []
+    has_allergen_warning: bool = False
+    allergen_note: str = ""
 
 
 class CartBillResponse(BaseModel):
@@ -59,6 +65,13 @@ class UpdateCartItemRequest(BaseModel):
     menu_item_id: str
     quantity: int = Field(ge=0, le=30)
     replace_restaurant: bool = False
+    allergen_note: str | None = Field(default=None, max_length=300)
+
+
+class UpdateCartItemAllergenRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    allergen_note: str = Field(default="", max_length=300)
 
 
 class UpdateCartMetaRequest(BaseModel):
@@ -160,7 +173,9 @@ def get_cart_state(user_id: str) -> CartResponse:
 
         rows = conn.execute(
             """
-            SELECT ci.menu_item_id, ci.quantity, m.name, m.price, m.is_veg, m.category
+            SELECT ci.menu_item_id, ci.quantity, ci.allergen_note,
+                   m.name, m.price, m.is_veg, m.category,
+                   m.ingredients_json, m.allergens_json
             FROM cart_items ci
             JOIN menu_items m ON m.id = ci.menu_item_id
             WHERE ci.user_id = ?
@@ -168,6 +183,9 @@ def get_cart_state(user_id: str) -> CartResponse:
             """,
             (user_id,),
         ).fetchall()
+        profile_allergens, profile_allergen_ingredients = get_user_allergen_profile(
+            conn, user_id
+        )
         rest = None
         if cart["restaurant_id"]:
             rest = conn.execute(
@@ -175,18 +193,31 @@ def get_cart_state(user_id: str) -> CartResponse:
                 (cart["restaurant_id"],),
             ).fetchone()
 
-    items = [
-        CartItemResponse(
-            menu_item_id=r["menu_item_id"],
-            name=r["name"],
-            price=int(r["price"]),
-            quantity=int(r["quantity"]),
-            line_total=int(r["price"]) * int(r["quantity"]),
-            is_veg=bool(r["is_veg"]),
-            category=r["category"],
+    items: list[CartItemResponse] = []
+    for r in rows:
+        raw_ingredients = json.loads(r["ingredients_json"]) if r["ingredients_json"] else []
+        raw_allergens = json.loads(r["allergens_json"]) if r["allergens_json"] else []
+        matched = match_dish_allergens(
+            raw_ingredients,
+            raw_allergens,
+            profile_allergens,
+            profile_allergen_ingredients,
         )
-        for r in rows
-    ]
+        items.append(
+            CartItemResponse(
+                menu_item_id=r["menu_item_id"],
+                name=r["name"],
+                price=int(r["price"]),
+                quantity=int(r["quantity"]),
+                line_total=int(r["price"]) * int(r["quantity"]),
+                is_veg=bool(r["is_veg"]),
+                category=r["category"],
+                dish_allergens=raw_allergens,
+                matched_allergens=matched,
+                has_allergen_warning=bool(matched),
+                allergen_note=r["allergen_note"] or "",
+            )
+        )
     item_total = sum(i.line_total for i in items)
     bill, applied_code, coupon_error = compute_bill(
         item_total, cart["coupon_code"], int(cart["tip_amount"])
@@ -207,7 +238,11 @@ def get_cart_state(user_id: str) -> CartResponse:
 
 
 def set_cart_item_for_user(
-    user_id: str, menu_item_id: str, quantity: int, replace_restaurant: bool = False
+    user_id: str,
+    menu_item_id: str,
+    quantity: int,
+    replace_restaurant: bool = False,
+    allergen_note: str | None = None,
 ) -> CartResponse:
     now = datetime.now(timezone.utc).isoformat()
     with get_connection() as conn:
@@ -257,14 +292,28 @@ def set_cart_item_for_user(
                 (user_id, menu_item_id),
             )
         else:
-            conn.execute(
-                """
-                INSERT INTO cart_items (user_id, menu_item_id, quantity)
-                VALUES (?, ?, ?)
-                ON CONFLICT(user_id, menu_item_id) DO UPDATE SET quantity = excluded.quantity
-                """,
-                (user_id, menu_item_id, quantity),
-            )
+            if allergen_note is not None:
+                cleaned_note = allergen_note.strip()[:300]
+                conn.execute(
+                    """
+                    INSERT INTO cart_items (user_id, menu_item_id, quantity, allergen_note)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(user_id, menu_item_id) DO UPDATE
+                    SET quantity = excluded.quantity,
+                        allergen_note = excluded.allergen_note
+                    """,
+                    (user_id, menu_item_id, quantity, cleaned_note),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO cart_items (user_id, menu_item_id, quantity, allergen_note)
+                    VALUES (?, ?, ?, '')
+                    ON CONFLICT(user_id, menu_item_id) DO UPDATE
+                    SET quantity = excluded.quantity
+                    """,
+                    (user_id, menu_item_id, quantity),
+                )
             conn.execute(
                 "UPDATE carts SET restaurant_id = ?, updated_at = ? WHERE user_id = ?",
                 (item["restaurant_id"], now, user_id),
@@ -303,7 +352,39 @@ def update_cart_item(
         payload.menu_item_id,
         payload.quantity,
         replace_restaurant=payload.replace_restaurant,
+        allergen_note=payload.allergen_note,
     )
+
+
+@router.patch("/items/{menu_item_id}/allergen", response_model=CartResponse)
+def update_cart_item_allergen_note(
+    menu_item_id: str,
+    payload: UpdateCartItemAllergenRequest,
+    user: AuthenticatedUser = Depends(
+        require_permission(Permission.CUSTOMER_MANAGE_CART)
+    ),
+) -> CartResponse:
+    uid = str(user.id)
+    now = datetime.now(timezone.utc).isoformat()
+    with get_connection() as conn:
+        existing = conn.execute(
+            "SELECT 1 FROM cart_items WHERE user_id = ? AND menu_item_id = ?",
+            (uid, menu_item_id),
+        ).fetchone()
+        if existing is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Item not found in your cart.",
+            )
+        conn.execute(
+            "UPDATE cart_items SET allergen_note = ? WHERE user_id = ? AND menu_item_id = ?",
+            (payload.allergen_note.strip()[:300], uid, menu_item_id),
+        )
+        conn.execute(
+            "UPDATE carts SET updated_at = ? WHERE user_id = ?",
+            (now, uid),
+        )
+    return get_cart_state(uid)
 
 
 @router.patch("/meta", response_model=CartResponse)

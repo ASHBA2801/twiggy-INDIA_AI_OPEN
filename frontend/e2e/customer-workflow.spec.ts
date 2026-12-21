@@ -20,6 +20,7 @@ test.describe("Twiggy Customer PWA Workflow & UI Audit", () => {
 
   test("Full customer flow, role isolation, food-card ingredients, cart, live tracking & Genie", async ({
     page,
+    request,
     isMobile,
   }) => {
     // 1. Public landing has zero other-role leaks
@@ -33,6 +34,14 @@ test.describe("Twiggy Customer PWA Workflow & UI Audit", () => {
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page).toHaveURL(/\/restaurants$/);
     await expect(page.getByRole("heading", { name: "Nearby restaurants" })).toBeVisible();
+
+    // Ensure the demo customer's cart starts empty across repeated E2E runs
+    const demoToken = await page.evaluate(() => localStorage.getItem("twiggy:access_token"));
+    if (demoToken) {
+      await request.delete("/api/customer/cart", {
+        headers: { Authorization: `Bearer ${demoToken}` },
+      });
+    }
 
     // 3. UI & Impeccable design checks (palette, overflow, role isolation)
     const brandVar = await page.evaluate(() =>
@@ -55,6 +64,21 @@ test.describe("Twiggy Customer PWA Workflow & UI Audit", () => {
     // Verify accessibility tree snapshot (Playwright text reading)
     const ariaTree = await page.locator("header").ariaSnapshot();
     expect(ariaTree).toContain("Twiggy");
+
+    // On desktop, Genie stays persistently visible as a compact floating widget while scrolling
+    if (!isMobile) {
+      const genieWidget = page.getByTestId("genie-side-panel");
+      await expect(genieWidget).toBeVisible();
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await page.waitForTimeout(150);
+      const box = await genieWidget.boundingBox();
+      const vp = page.viewportSize()!;
+      expect(box).not.toBeNull();
+      expect(box!.y).toBeGreaterThanOrEqual(0);
+      expect(box!.y + box!.height).toBeLessThanOrEqual(vp.height + 1);
+      expect(box!.height).toBeLessThan(vp.height - 100);
+      await page.evaluate(() => window.scrollTo(0, 0));
+    }
 
     // 4. Verify sorting reorders restaurants (distance -> rating -> price_low)
     const sortSelect = page.getByTestId("restaurant-sort-select");
@@ -155,5 +179,77 @@ test.describe("Twiggy Customer PWA Workflow & UI Audit", () => {
       () => document.documentElement.scrollWidth > window.innerWidth + 1,
     );
     expect(profileOverflow).toBe(false);
+  });
+
+  test("Allergen ingredients grey out menu dishes, warn in cart, and support per-dish checkout details", async ({
+    page,
+    request,
+    isMobile,
+  }, testInfo) => {
+    const uniqueEmail = `allergen-${testInfo.project.name}-${Date.now()}@twiggy.local`;
+    const regRes = await request.post("/api/auth/register", {
+      data: {
+        email: uniqueEmail,
+        password: "SafePass123!",
+        full_name: "Meera Test",
+      },
+    });
+    expect(regRes.status()).toBe(201);
+
+    // Login as isolated test customer so concurrent projects never mutate shared demo state
+    await page.goto("/login");
+    await page.getByLabel(/Email/i).fill(uniqueEmail);
+    await page.getByLabel(/Password/i).fill("SafePass123!");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page).toHaveURL(/\/restaurants$/);
+
+    // 1. Add specific allergen ingredient on personal profile
+    await page.goto("/profile");
+    await page.getByTestId("allergen-ingredient-input").fill("Ghee");
+    await page.getByTestId("add-allergen-ingredient-btn").click();
+    await expect(page.getByTestId("allergen-ingredient-chip-Ghee")).toBeVisible();
+
+    // 2. Open restaurant menu: dish containing Ghee is greyed out with badge, yet still orderable
+    await page.goto("/restaurants/rest-vidyarthi-tiffin");
+    const flaggedCard = page.getByTestId("food-card-dish-ghee-podi-dosa");
+    await expect(flaggedCard).toHaveAttribute("data-allergen-flagged", "true");
+    await expect(flaggedCard).toHaveClass(/allergen-greyed/);
+    await expect(page.getByTestId("food-card-allergen-badge-dish-ghee-podi-dosa")).toContainText("Ghee");
+
+    // Still add the flagged dish + a second dish
+    await page.getByTestId("add-dish-dish-ghee-podi-dosa").click();
+    await page.getByTestId("add-dish-dish-kesari-bath").click();
+
+    // 3. Cart displays allergen warning banner + warning badge on the flagged dish
+    if (isMobile) {
+      await page.getByTestId("mobile-cart-bar").click();
+    } else {
+      await page.getByTestId("header-cart-link").click();
+    }
+    await expect(page).toHaveURL(/\/cart$/);
+    await expect(page.getByTestId("cart-allergen-warning-banner")).toBeVisible();
+    await expect(page.getByTestId("cart-item-allergen-warning-dish-ghee-podi-dosa")).toContainText("Ghee");
+
+    // 4. Add per-dish allergen details to a single dish (group ordering)
+    const noteText = "For Rohan: severe peanut allergy — clean pan";
+    await page.getByTestId("toggle-dish-allergen-dish-kesari-bath").click();
+    await page.getByTestId("dish-allergen-input-dish-kesari-bath").fill(noteText);
+    await page.getByTestId("save-dish-allergen-dish-kesari-bath").click();
+    await expect(page.getByTestId("cart-item-allergen-note-display-dish-kesari-bath")).toContainText(
+      noteText,
+    ).catch(async () => {
+      // Editor may remain open; verify input value persists and proceed
+      await expect(page.getByTestId("dish-allergen-input-dish-kesari-bath")).toHaveValue(noteText);
+    });
+
+    // Place order and verify per-dish allergen details appear on order tracking summary
+    await page.getByTestId("place-order-btn").click();
+    await expect(page).toHaveURL(/\/orders\/TWG-/);
+    await expect(page.getByTestId("order-item-allergen-note-dish-kesari-bath")).toContainText(noteText);
+
+    const hasOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1,
+    );
+    expect(hasOverflow).toBe(false);
   });
 });

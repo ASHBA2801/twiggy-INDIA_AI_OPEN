@@ -26,7 +26,7 @@ export default function OrdersPage() {
   const handleReorder = async (order: CustomerOrder) => {
     for (let i = 0; i < order.items.length; i++) {
       const it = order.items[i];
-      await setItemQuantity(it.menu_item_id, it.quantity, i === 0);
+      await setItemQuantity(it.menu_item_id, it.quantity, i === 0, it.allergen_note);
     }
     showToast("Items added to cart");
     router.push("/cart");
@@ -83,6 +83,21 @@ export default function OrdersPage() {
                 <div className="muted-copy" style={{ fontSize: 13.5 }}>
                   {order.items.map((i) => `${i.quantity}× ${i.name}`).join(", ")}
                 </div>
+                {order.items.some((i) => i.has_allergen_warning || i.allergen_note) && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    {order.items
+                      .filter((i) => i.has_allergen_warning || i.allergen_note)
+                      .map((i) => (
+                        <div key={i.menu_item_id} className="order-item-allergen-meta">
+                          <strong>{i.name}:</strong>{" "}
+                          {i.has_allergen_warning && i.matched_allergens?.length
+                            ? `Allergen warning (${i.matched_allergens.join(", ")}). `
+                            : ""}
+                          {i.allergen_note ? `Allergen details: ${i.allergen_note}` : ""}
+                        </div>
+                      ))}
+                  </div>
+                )}
 
                 {order.delivery_partner_name && (
                   <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: "var(--fg)" }}>

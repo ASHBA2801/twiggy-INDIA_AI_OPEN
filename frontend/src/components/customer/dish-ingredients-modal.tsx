@@ -28,6 +28,10 @@ export function DishIngredientsModal({
 
   if (!item) return null;
 
+  const matchedAllergens = item.matched_allergens ?? [];
+  const hasUserAllergenMatch = Boolean(item.has_allergen_warning && matchedAllergens.length > 0);
+  const matchedLower = new Set(matchedAllergens.map((m) => m.toLowerCase()));
+
   return (
     <div
       className="modal-backdrop"
@@ -110,6 +114,17 @@ export function DishIngredientsModal({
         </div>
 
         <section aria-labelledby="ingredients-heading">
+          {hasUserAllergenMatch && (
+            <div
+              className="allergen-notice-banner"
+              data-testid="modal-allergen-warning"
+              style={{ marginBottom: 12 }}
+            >
+              <strong>Matches your allergen profile:</strong> {matchedAllergens.join(", ")}. You can still
+              order this dish; an allergen warning will appear in your cart.
+            </div>
+          )}
+
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
             <h3 id="ingredients-heading" style={{ margin: 0, fontSize: 16 }}>
               Complete Ingredients List ({item.ingredients.length})
@@ -122,23 +137,30 @@ export function DishIngredientsModal({
           </div>
 
           <ul className="ingredients-list" data-testid="ingredients-list">
-            {item.ingredients.map((ing) => (
-              <li
-                key={ing.name}
-                className={`ingredient-row${ing.is_allergen ? " allergen" : ""}`}
-              >
-                <div>
-                  <span className="ingredient-name">
-                    {ing.name}
-                    {ing.is_allergen && <span className="allergen-tag">Allergen</span>}
+            {item.ingredients.map((ing) => {
+              const isMatched = matchedLower.has(ing.name.toLowerCase());
+              return (
+                <li
+                  key={ing.name}
+                  className={`ingredient-row${ing.is_allergen || isMatched ? " allergen" : ""}`}
+                >
+                  <div>
+                    <span className="ingredient-name">
+                      {ing.name}
+                      {isMatched ? (
+                        <span className="allergen-tag">Your allergen</span>
+                      ) : ing.is_allergen ? (
+                        <span className="allergen-tag">Allergen</span>
+                      ) : null}
+                    </span>
+                    <span className="ingredient-note">{ing.note}</span>
+                  </div>
+                  <span className="num" style={{ fontWeight: 700, fontSize: 13, whiteSpace: "nowrap" }}>
+                    {ing.quantity}
                   </span>
-                  <span className="ingredient-note">{ing.note}</span>
-                </div>
-                <span className="num" style={{ fontWeight: 700, fontSize: 13, whiteSpace: "nowrap" }}>
-                  {ing.quantity}
-                </span>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
         </section>
 

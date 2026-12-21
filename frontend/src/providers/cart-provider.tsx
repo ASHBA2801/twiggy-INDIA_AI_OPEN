@@ -46,7 +46,12 @@ export interface CartContextValue {
     menuItemId: string,
     quantity: number,
     replaceRestaurant?: boolean,
+    allergenNote?: string,
   ) => Promise<{ conflict?: boolean; error?: string }>;
+  setItemAllergenNote: (
+    menuItemId: string,
+    allergenNote: string,
+  ) => Promise<{ error?: string }>;
   updateCartMeta: (patch: {
     coupon_code?: string;
     tip_amount?: number;
@@ -67,6 +72,7 @@ const CartContext = createContext<CartContextValue>({
   refreshCart: async () => {},
   refreshAddresses: async () => {},
   setItemQuantity: async () => ({}),
+  setItemAllergenNote: async () => ({}),
   updateCartMeta: async () => {},
   clearCart: async () => {},
   getItemQuantity: () => 0,
@@ -131,17 +137,26 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, [isAuthenticated, token, refreshCart, refreshAddresses]);
 
   const setItemQuantity = useCallback(
-    async (menuItemId: string, quantity: number, replaceRestaurant = false) => {
+    async (
+      menuItemId: string,
+      quantity: number,
+      replaceRestaurant = false,
+      allergenNote?: string,
+    ) => {
       if (!token) return { error: "Please sign in to manage your cart." };
       try {
+        const body: Record<string, unknown> = {
+          menu_item_id: menuItemId,
+          quantity: Math.max(0, quantity),
+          replace_restaurant: replaceRestaurant,
+        };
+        if (allergenNote !== undefined) {
+          body.allergen_note = allergenNote;
+        }
         const next = await apiFetch<CartState>("/api/customer/cart/items", {
           method: "PUT",
           token,
-          body: JSON.stringify({
-            menu_item_id: menuItemId,
-            quantity: Math.max(0, quantity),
-            replace_restaurant: replaceRestaurant,
-          }),
+          body: JSON.stringify(body),
         });
         setCart(next);
         return {};
@@ -150,6 +165,32 @@ export function CartProvider({ children }: { children: ReactNode }) {
           return { conflict: true, error: err.message };
         }
         return { error: err instanceof Error ? err.message : "Could not update cart." };
+      }
+    },
+    [token],
+  );
+
+  const setItemAllergenNote = useCallback(
+    async (menuItemId: string, allergenNote: string) => {
+      if (!token) return { error: "Please sign in to manage your cart." };
+      try {
+        const next = await apiFetch<CartState>(
+          `/api/customer/cart/items/${encodeURIComponent(menuItemId)}/allergen`,
+          {
+            method: "PATCH",
+            token,
+            body: JSON.stringify({ allergen_note: allergenNote }),
+          },
+        );
+        setCart(next);
+        return {};
+      } catch (err) {
+        return {
+          error:
+            err instanceof Error
+              ? err.message
+              : "Could not save allergen details.",
+        };
       }
     },
     [token],
@@ -206,6 +247,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       refreshCart,
       refreshAddresses,
       setItemQuantity,
+      setItemAllergenNote,
       updateCartMeta,
       clearCart,
       getItemQuantity,
@@ -219,6 +261,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       refreshCart,
       refreshAddresses,
       setItemQuantity,
+      setItemAllergenNote,
       updateCartMeta,
       clearCart,
       getItemQuantity,

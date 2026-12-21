@@ -23,7 +23,7 @@
   --font-sans: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
   --topbar-h: 68px;
-  --genie-w: 376px;
+  --genie-w: 360px;
 }
 
 * {
@@ -38,7 +38,7 @@ body {
   color: var(--fg);
   font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 ::selection {
@@ -473,7 +473,7 @@ textarea:focus-visible {
   color: #fff;
 }
 
-/* Main two-column split with docked Genie side panel */
+/* Main workspace body with persistent floating Genie side widget */
 .customer-workspace-body {
   flex: 1;
   display: flex;
@@ -484,6 +484,13 @@ textarea:focus-visible {
   flex: 1;
   min-width: 0;
   padding: clamp(18px, 2.5vw, 30px) clamp(14px, 2.5vw, 32px) 48px;
+  transition: padding-right 180ms ease;
+}
+
+@media (min-width: 1024px) {
+  .customer-workspace-body.has-genie-widget .customer-main {
+    padding-right: calc(var(--genie-w) + 40px);
+  }
 }
 
 .page-container {
@@ -507,18 +514,22 @@ textarea:focus-visible {
   letter-spacing: -0.03em;
 }
 
-/* Docked Genie Side Panel */
+/* Persistent Floating Genie Side Widget (desktop) / Drawer (mobile) */
 .genie-panel {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
   width: var(--genie-w);
-  flex-shrink: 0;
+  height: min(560px, calc(100vh - var(--topbar-h) - 40px));
+  max-height: calc(100vh - var(--topbar-h) - 36px);
   background: var(--card);
-  border-left: 1px solid var(--border);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
   display: flex;
   flex-direction: column;
-  position: sticky;
-  top: var(--topbar-h);
-  height: calc(100vh - var(--topbar-h));
-  z-index: 30;
+  overflow: hidden;
+  z-index: 45;
 }
 
 .genie-header {
@@ -1193,6 +1204,201 @@ textarea:focus-visible {
   font-size: 13.5px;
   font-weight: 600;
   box-shadow: var(--shadow-md);
+  max-width: calc(100vw - 24px);
+  text-align: center;
+}
+.toast-banner.warning {
+  background: #7a1c14;
+  color: #fef3f2;
+  border: 1px solid #f2c0bc;
+}
+
+/* Allergen Profile Editor, Greyed-Out Menu Cards & Checkout Per-Dish Notes */
+.allergen-editor-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.allergen-input-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.allergen-input-row .field-input {
+  flex: 1;
+  min-width: 200px;
+}
+.allergen-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.allergen-chip-removable {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 6px 0 12px;
+  border-radius: 999px;
+  border: 1px solid #f2c0bc;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 700;
+}
+.allergen-chip-removable button {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 0;
+  background: #fde4e2;
+  color: var(--danger);
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.allergen-chip-removable button:hover {
+  background: #f9ccc8;
+}
+
+.allergen-notice-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid #f2c0bc;
+  background: var(--danger-soft);
+  color: #7a1c14;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.allergen-warning-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #f2c0bc;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 8px;
+  word-break: break-word;
+}
+
+.food-card.allergen-greyed {
+  background: #f1efe9;
+  border-color: #d8d3c8;
+  border-style: dashed;
+}
+.food-card.allergen-greyed:hover {
+  border-color: #c88d88;
+}
+.food-card.allergen-greyed .food-title,
+.food-card.allergen-greyed .food-desc,
+.food-card.allergen-greyed .hold-hint {
+  color: #6b665e;
+}
+.food-card.allergen-greyed .food-card-badges,
+.food-card.allergen-greyed .num {
+  filter: grayscale(0.75);
+  opacity: 0.78;
+}
+.food-card.allergen-greyed .allergen-warning-pill,
+.food-card.allergen-greyed .maximize-btn,
+.food-card.allergen-greyed .stepper,
+.food-card.allergen-greyed button {
+  filter: none;
+  opacity: 1;
+}
+
+.cart-item-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 14px;
+  border-bottom: 1px dashed var(--border);
+}
+.cart-item-block.has-warning {
+  padding: 12px;
+  border: 1px solid #f2c0bc;
+  border-radius: var(--radius-sm);
+  background: #fff9f8;
+}
+.cart-item-allergen-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dish-allergen-saved-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: #824a0a;
+  font-size: 12px;
+  font-weight: 700;
+  word-break: break-word;
+}
+.btn-link-subtle {
+  border: 0;
+  background: transparent;
+  color: var(--brand);
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 4px 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.btn-link-subtle:hover {
+  color: var(--brand-strong);
+}
+.dish-allergen-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+.dish-allergen-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.order-item-summary-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.order-item-allergen-meta {
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--bg-subtle);
+  padding: 4px 8px;
+  border-radius: 6px;
+  word-break: break-word;
+}
+.order-item-allergen-meta.warning {
+  color: var(--danger);
+  background: var(--danger-soft);
+  font-weight: 600;
 }
 
 /* Legacy / other-role scaffolding shell compatibility */
@@ -1299,7 +1505,12 @@ textarea:focus-visible {
     top: 0;
     bottom: 0;
     height: 100dvh;
+    max-height: 100dvh;
     width: min(92vw, 390px);
+    border-radius: 0;
+    border-right: 0;
+    border-top: 0;
+    border-bottom: 0;
     z-index: 70;
     box-shadow: var(--shadow-md);
   }

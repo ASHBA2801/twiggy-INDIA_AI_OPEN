@@ -71,6 +71,7 @@ class PlaceOrderRequest(BaseModel):
     payment_method: str = Field(
         default="UPI", pattern="^(UPI|CARD|COD)$"
     )
+    item_allergen_notes: dict[str, str] | None = None
 
 
 def _fetch_order_row(order_id: str):
@@ -125,8 +126,19 @@ def _serialize_order(row) -> CustomerOrderResponse:
 
 
 def place_order_for_user(
-    user_id: str, address_id: str, payment_method: str = "UPI"
+    user_id: str,
+    address_id: str,
+    payment_method: str = "UPI",
+    item_allergen_notes: dict[str, str] | None = None,
 ) -> CustomerOrderResponse:
+    if item_allergen_notes:
+        with get_connection() as conn:
+            for menu_item_id, note in item_allergen_notes.items():
+                conn.execute(
+                    "UPDATE cart_items SET allergen_note = ? WHERE user_id = ? AND menu_item_id = ?",
+                    (str(note).strip()[:300], user_id, menu_item_id),
+                )
+
     cart = get_cart_state(user_id)
     if not cart.items or not cart.restaurant_id:
         raise HTTPException(
@@ -284,7 +296,12 @@ def create_order(
         require_permission(Permission.CUSTOMER_PLACE_ORDER)
     ),
 ) -> CustomerOrderResponse:
-    return place_order_for_user(str(user.id), payload.address_id, payload.payment_method)
+    return place_order_for_user(
+        str(user.id),
+        payload.address_id,
+        payload.payment_method,
+        item_allergen_notes=payload.item_allergen_notes,
+    )
 
 
 @router.get("", response_model=list[CustomerOrderResponse])

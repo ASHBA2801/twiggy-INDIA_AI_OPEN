@@ -19,6 +19,55 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 
 ---
 
+## [2026-12-21 11:26 IST] Persistent Floating Genie Side Widget & Sticky Scroll Fix
+- **Summary:** Fixed the Genie chatbot disappearing while scrolling on desktop (caused by `overflow-x: hidden` on both `html` and `body` breaking `position: sticky`) and converted the desktop Genie side panel from a full-height sidebar column into a persistent floating card widget anchored on the right side (`position: fixed; right: 20px; bottom: 20px; width: 360px; height: min(560px, calc(100vh - var(--topbar-h) - 40px))`), with reserved desktop right padding so it does not overlap restaurant/food cards. Mobile drawer behavior (`< 1024px`) and `/genie` full-page variant remain intact.
+- **Files Modified:**
+  - `frontend/src/app/globals.css` — changed `overflow-x: hidden` to `overflow-x: clip` on `html, body`; updated `--genie-w` to `360px`; styled `.genie-panel` as a persistent rounded floating widget on desktop (`>= 1024px`) with full-height drawer override on mobile (`< 1024px`); added `.customer-workspace-body.has-genie-widget .customer-main` right gutter on desktop.
+  - `frontend/src/components/customer/customer-shell.tsx` — toggled `has-genie-widget` class on `.customer-workspace-body` when `!isGeniePage && isPanelOpen`.
+  - `frontend/e2e/customer-workflow.spec.ts` — added desktop scroll-persistence and compact-height assertions for `genie-side-panel`.
+  - `ARCHITECTURE.md` — updated `customer-shell.tsx` and `genie-side-panel.tsx` descriptions.
+- **Verification:**
+  - `frontend`: `npm test` → **3 passed**; `npm run typecheck` → **passed**; `npm run build` → **24/24 pages generated**.
+  - `frontend`: `npx playwright test` → timed out waiting for `webServer` because an existing `next dev` process (PID `35216`) was already bound to port `3000` (returning `500` after `next build` overwrote `.next`). Restarting the running `next dev` server will resolve this.
+
+---
+
+## [2026-12-21 11:19 IST] Customer Allergen Ingredients, Greyed-Out Menu Items, Cart Warnings & Per-Dish Checkout Details
+- **Summary:** Implemented the complete customer allergen workflow across backend (SQLite + FastAPI modular monolith) and frontend (Next.js PWA): added a separate `allergen_ingredients` field on the customer's personal profile, visually greyed out matching menu dishes while keeping them orderable, surfaced allergen warnings in add-to-cart toasts and on the Cart & Checkout page, and added per-dish allergen details (`allergen_note`) on checkout for group ordering (persisted per cart item, preserved across quantity updates, flushed on order placement, and snapshotted onto orders/reorders for the upcoming Restaurant Owner/Handler portal).
+- **Files Created:**
+  - `backend/app/modules/customers/allergens.py` — `normalize_string_list`, `_stem_token`, `_tokenize_stemmed`, `_term_matches_target`, `match_dish_allergens`, `get_user_allergen_profile` (token-stemmed matching avoiding false-positive substrings like `egg`/`eggplant` and `nut`/`coconut`).
+- **Files Modified:**
+  - Backend:
+    - `backend/app/database/db.py` — added `customer_profiles.allergen_ingredients_json` and `cart_items.allergen_note` to `SCHEMA_SQL`, plus idempotent `PRAGMA table_info` + `ALTER TABLE` migration in `init_db()`.
+    - `backend/app/modules/customers/router.py` — added `allergen_ingredients` to `CustomerProfileResponse` and `UpdateCustomerProfileRequest`, normalized via `normalize_string_list`.
+    - `backend/app/modules/restaurants/router.py` — added `matched_allergens` and `has_allergen_warning` to `MenuItemResponse`, computed per authenticated user in `get_restaurant_detail`.
+    - `backend/app/modules/carts/router.py` — added `dish_allergens`, `matched_allergens`, `has_allergen_warning`, `allergen_note` to `CartItemResponse`; optional `allergen_note` on `UpdateCartItemRequest` (preserved on quantity updates when omitted); added `PATCH /api/customer/cart/items/{menu_item_id}/allergen`.
+    - `backend/app/modules/orders/router.py` — added optional `item_allergen_notes` flush on `PlaceOrderRequest` / `place_order_for_user` so unblurred checkout notes are atomically snapshotted into `orders.items_snapshot_json`.
+    - `backend/app/agent/router.py` — appended allergen warning text when Genie's `add_to_cart` adds a flagged dish.
+    - `backend/tests/test_customer_workflow.py` — added `test_profile_allergen_ingredients_greyed_menu_cart_warning_and_per_dish_checkout_notes`.
+  - Frontend:
+    - `frontend/src/types/customer.ts` — updated `MenuItem`, `CustomerProfile`, and `CartItem` DTOs.
+    - `frontend/src/providers/cart-provider.tsx` — added `setItemAllergenNote`, optional `allergenNote` parameter on `setItemQuantity`.
+    - `frontend/src/components/customer/customer-shell.tsx` — styled allergen warning toasts with `.toast-banner.warning` and `role="alert"`.
+    - `frontend/src/app/(authenticated)/(customer)/profile/page.tsx` — added separate `Allergen Ingredients` editor (`allergen-ingredient-input`, immediate persistence + removable chips) on both `overview` (`Profile Details`) and `preferences` (`Dietary & Allergens`) tabs.
+    - `frontend/src/components/customer/food-card.tsx` — added `.allergen-greyed` visual styling, `data-allergen-flagged`, and `food-card-allergen-badge-*` while keeping `ADD`, stepper, maximize, and long-press fully enabled.
+    - `frontend/src/components/customer/dish-ingredients-modal.tsx` — added matched allergen callout banner and highlighted matching ingredient rows (`"Your allergen"`).
+    - `frontend/src/app/(authenticated)/(customer)/restaurants/[restaurantId]/page.tsx` — added `menu-allergen-notice` banner and allergen warning toast when adding flagged dishes.
+    - `frontend/src/app/(authenticated)/(customer)/cart/page.tsx` — added `cart-allergen-warning-banner`, per-item allergen warning badges, expandable per-dish allergen details editor with quick-chips + free-text input + blur/button save + atomic `item_allergen_notes` flush on order placement.
+    - `frontend/src/app/(authenticated)/(customer)/orders/[orderId]/page.tsx` & `orders/page.tsx` — displayed per-dish allergen warnings/notes and preserved `allergen_note` on Reorder.
+    - `frontend/src/app/globals.css` — added styles for allergen editor chips, warning banners/pills, greyed-out food cards, warning toast, cart per-dish editor, and order summary allergen notes.
+    - `frontend/e2e/customer-workflow.spec.ts` — added isolated-user E2E test covering profile allergen ingredients -> greyed-out menu card -> cart warnings -> per-dish checkout allergen details -> order tracking summary across `laptop-chromium` and `mobile-pwa`; added demo cart cleanup after login in `Full customer flow` for idempotent repeated runs.
+  - Docs: `ARCHITECTURE.md` (updated Sections 4, 5, 7, 8).
+- **Verification:**
+  - `backend`: `python -m pytest tests -v` → **87 passed** (4.71s).
+  - `frontend`: `npm test` → **3 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning unchanged); `npm run typecheck` → **passed**; `npm run build` → **24/24 pages generated**.
+  - `frontend`: `npx playwright test` → **6 passed** (42.1s) across `laptop-chromium` (`1440×900`) and `mobile-pwa` (`390×844`).
+- **Notes / Open Items:**
+  - First Playwright rerun caught a stale item left in `arjun@twiggy.local`'s cart from prior runs triggering the cross-restaurant replace dialog over `DishIngredientsModal`; fixed by clearing the demo account's cart via API after login in the E2E test.
+  - Ready to proceed to the Restaurant Owner/Handler portal phase next.
+
+---
+
 ## [2026-12-21 10:50 IST] Customer PWA Workflow, Genie Side Panel, & Live WebSocket Tracking
 - **Summary:** Implemented the end-to-end Customer PWA workflow with a Botanical Herb Emerald & Warm Oat Paper design system (distinct from Swiggy/Zomato, guided by Impeccable skill `craft-floor.md`), docked Genie AI chat side panel (drawer on mobile), Swiggy/Zomato-style menu/cart/profile flows, Maximize button (laptop) + `450ms` long-press (mobile) dish ingredient modal, Google Maps SDK + live coordinate fallback tracking over authenticated WebSockets, strict customer role isolation, single assigned delivery partner name privacy, real SQLite-backed auth & customer APIs, and Playwright E2E + UI audit across laptop and mobile viewports.
 - **Files Created:**

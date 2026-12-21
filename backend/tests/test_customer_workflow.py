@@ -166,3 +166,100 @@ def test_genie_customer_mcp_tool_flow(client):
     assert ing_res.status_code == 200
     assert ing_res.json()["tool_used"] == "get_menu"
     assert "Rice Batter" in ing_res.json()["reply"]
+
+
+def test_profile_allergen_ingredients_greyed_menu_cart_warning_and_per_dish_checkout_notes(client):
+    from app.modules.customers.allergens import match_dish_allergens
+
+    # Boundary precision: "egg" must not match "eggplant", "nut" must not match "coconut"
+    assert match_dish_allergens([{"name": "Roasted Eggplant"}], [], [], ["egg"]) == []
+    assert match_dish_allergens([{"name": "Fresh Grated Coconut"}], [], [], ["nut"]) == []
+
+    reg = _register(client, "allergen@example.com", full_name="Meera Iyer")
+    hdr = _headers(reg["access_token"])
+
+    # Update separate allergen_ingredients field
+    patch_prof = client.patch(
+        "/api/customer/profile",
+        headers=hdr,
+        json={"allergen_ingredients": ["  Ghee ", "Pineapple", "ghee"]},
+    )
+    assert patch_prof.status_code == 200
+    assert patch_prof.json()["allergen_ingredients"] == ["Ghee", "Pineapple"]
+
+    get_prof = client.get("/api/customer/profile", headers=hdr)
+    assert get_prof.status_code == 200
+    assert get_prof.json()["allergen_ingredients"] == ["Ghee", "Pineapple"]
+
+    # Menu marks dishes containing Ghee or Pineapple with warnings (still orderable)
+    menu = client.get("/api/customer/restaurants/rest-vidyarthi-tiffin", headers=hdr).json()
+    by_id = {m["id"]: m for m in menu["menu_items"]}
+    assert by_id["dish-ghee-podi-dosa"]["has_allergen_warning"] is True
+    assert any("Ghee" in m for m in by_id["dish-ghee-podi-dosa"]["matched_allergens"])
+    assert by_id["dish-kesari-bath"]["has_allergen_warning"] is True
+    assert any("Pineapple" in m for m in by_id["dish-kesari-bath"]["matched_allergens"])
+
+    # Remove Ghee so only Pineapple remains flagged
+    client.patch(
+        "/api/customer/profile",
+        headers=hdr,
+        json={"allergen_ingredients": ["Pineapple"]},
+    )
+    menu_after = client.get("/api/customer/restaurants/rest-vidyarthi-tiffin", headers=hdr).json()
+    by_id_after = {m["id"]: m for m in menu_after["menu_items"]}
+    assert by_id_after["dish-ghee-podi-dosa"]["has_allergen_warning"] is False
+    assert by_id_after["dish-kesari-bath"]["has_allergen_warning"] is True
+
+    # Customer can STILL add flagged dish to cart and receives allergen warning metadata
+    add_flagged = client.put(
+        "/api/customer/cart/items",
+        headers=hdr,
+        json={"menu_item_id": "dish-kesari-bath", "quantity": 1},
+    )
+    assert add_flagged.status_code == 200
+    add_other = client.put(
+        "/api/customer/cart/items",
+        headers=hdr,
+        json={"menu_item_id": "dish-ghee-podi-dosa", "quantity": 1},
+    )
+    assert add_other.status_code == 200
+    cart_items = {i["menu_item_id"]: i for i in add_other.json()["items"]}
+    assert cart_items["dish-kesari-bath"]["has_allergen_warning"] is True
+    assert cart_items["dish-ghee-podi-dosa"]["has_allergen_warning"] is False
+
+    # Add per-dish allergen note to ONLY ONE dish
+    note_text = "For Rohan: severe pineapple allergy — prepare separately"
+    note_res = client.patch(
+        "/api/customer/cart/items/dish-kesari-bath/allergen",
+        headers=hdr,
+        json={"allergen_note": note_text},
+    )
+    assert note_res.status_code == 200
+    note_items = {i["menu_item_id"]: i for i in note_res.json()["items"]}
+    assert note_items["dish-kesari-bath"]["allergen_note"] == note_text
+    assert note_items["dish-ghee-podi-dosa"]["allergen_note"] == ""
+
+    # Increment quantity on that dish — allergen_note MUST be preserved
+    inc_res = client.put(
+        "/api/customer/cart/items",
+        headers=hdr,
+        json={"menu_item_id": "dish-kesari-bath", "quantity": 2},
+    )
+    assert inc_res.status_code == 200
+    inc_items = {i["menu_item_id"]: i for i in inc_res.json()["items"]}
+    assert inc_items["dish-kesari-bath"]["quantity"] == 2
+    assert inc_items["dish-kesari-bath"]["allergen_note"] == note_text
+
+    # Place order and confirm per-dish allergen_note & warning are snapshotted
+    addrs = client.get("/api/customer/addresses", headers=hdr).json()
+    order_res = client.post(
+        "/api/customer/orders",
+        headers=hdr,
+        json={"address_id": addrs[0]["id"], "payment_method": "UPI"},
+    )
+    assert order_res.status_code == 201
+    order_items = {i["menu_item_id"]: i for i in order_res.json()["items"]}
+    assert order_items["dish-kesari-bath"]["allergen_note"] == note_text
+    assert order_items["dish-kesari-bath"]["has_allergen_warning"] is True
+    assert order_items["dish-ghee-podi-dosa"]["allergen_note"] == ""
+    assert order_items["dish-ghee-podi-dosa"]["has_allergen_warning"] is False
