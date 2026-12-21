@@ -13,14 +13,28 @@ from app.core.permissions import Permission, has_permission
 from app.core.security import AuthenticatedUser, InvalidTokenError, verify_access_token
 from app.database.db import get_connection
 from app.modules.carts.router import CartBillResponse, CartItemResponse, get_cart_state
+from app.modules.delivery_partners.assignment_service import (
+    assign_partner_for_order,
+    compute_partner_payout,
+    rebalance_ready_orders_waitlist,
+)
+from app.modules.delivery_partners.location_hub import location_hub
+from app.modules.delivery_partners.maps_service import estimate_route
+from app.modules.restaurants.inventory_service import (
+    release_stock_on_order_cancelled,
+    reserve_stock_on_order_placed,
+)
+from app.modules.restaurants.qr import release_order_qr_key
 
 router = APIRouter(prefix="/customer/orders", tags=["customer-orders"])
 
 TRACKING_STAGES = [
     ("CONFIRMED", "Order Confirmed", "Restaurant received your order", 0.05),
-    ("PREPARING", "Preparing Fresh", "Chef is cooking your dishes", 0.15),
-    ("PICKED_UP", "Picked Up", "Order collected from kitchen", 0.35),
-    ("ON_THE_WAY", "On the Way", "Heading to your doorstep", 0.72),
+    ("PREPARING", "Preparing Fresh", "Chef is cooking your dishes", 0.16),
+    ("PACKED", "Packed & Sealed", "Packing QR label generated", 0.28),
+    ("ORDER_READY", "Order Ready", "Waiting for delivery partner pickup", 0.36),
+    ("PICKED_UP", "Picked Up", "Order collected from kitchen", 0.50),
+    ("ON_THE_WAY", "On the Way", "Heading to your doorstep", 0.78),
     ("DELIVERED", "Delivered", "Enjoy your meal", 1.0),
 ]
 
@@ -58,6 +72,8 @@ class CustomerOrderResponse(BaseModel):
     cooking_instructions: str
     opt_out_cutlery: bool
     status: str
+    dispatch_status: str = "ASSIGNED"
+    package_tracking_live: bool = False
     delivery_partner_name: str | None = None
     delivery_vehicle: str | None = None
     placed_at: str
@@ -84,7 +100,9 @@ def _fetch_order_row(order_id: str):
                    r.lat AS restaurant_lat,
                    r.lng AS restaurant_lng,
                    dp.display_name AS delivery_partner_name,
-                   dp.vehicle_label AS delivery_vehicle
+                   dp.vehicle_label AS delivery_vehicle,
+                   dp.current_lat AS partner_current_lat,
+                   dp.current_lng AS partner_current_lng
             FROM orders o
             JOIN restaurants r ON r.id = o.restaurant_id
             LEFT JOIN delivery_partner_directory dp ON dp.id = o.assigned_partner_id
@@ -118,6 +136,8 @@ def _serialize_order(row) -> CustomerOrderResponse:
         cooking_instructions=row["cooking_instructions"],
         opt_out_cutlery=bool(row["opt_out_cutlery"]),
         status=row["status"],
+        dispatch_status=str(row["dispatch_status"] or "ASSIGNED"),
+        package_tracking_live=row["status"] in ("PICKED_UP", "ON_THE_WAY"),
         delivery_partner_name=row["delivery_partner_name"],
         delivery_vehicle=row["delivery_vehicle"],
         placed_at=row["placed_at"],
@@ -160,13 +180,20 @@ def place_order_for_user(
                 detail="Selected delivery address not found.",
             )
 
-        partners = conn.execute(
-            "SELECT id FROM delivery_partner_directory WHERE is_active = 1 ORDER BY id ASC"
-        ).fetchall()
-        assigned_partner_id = None
-        if partners:
-            idx = sum(ord(ch) for ch in order_id) % len(partners)
-            assigned_partner_id = partners[idx]["id"]
+        rest_row = conn.execute(
+            "SELECT lat, lng, delivery_time_mins FROM restaurants WHERE id = ?",
+            (cart.restaurant_id,),
+        ).fetchone()
+        rest_lat = float(rest_row["lat"]) if rest_row else 12.9716
+        rest_lng = float(rest_row["lng"]) if rest_row else 77.6412
+        dest_lat = float(addr["lat"])
+        dest_lng = float(addr["lng"])
+        route_est = estimate_route(rest_lat, rest_lng, dest_lat, dest_lng)
+        payout_amount = compute_partner_payout(cart.bill.delivery_fee, route_est.distance_km)
+        est_delivery_mins = max(
+            int(rest_row["delivery_time_mins"]) if rest_row else 25,
+            route_est.duration_mins + 14,
+        )
 
         addr_snapshot = {
             "label": addr["label"],
@@ -175,10 +202,11 @@ def place_order_for_user(
             "area": addr["area"],
             "city": addr["city"],
             "pincode": addr["pincode"],
-            "lat": float(addr["lat"]),
-            "lng": float(addr["lng"]),
+            "lat": dest_lat,
+            "lng": dest_lng,
         }
         items_snapshot = [item.model_dump() for item in cart.items]
+        reserve_stock_on_order_placed(conn, items_snapshot, now)
 
         conn.execute(
             """
@@ -187,8 +215,9 @@ def place_order_for_user(
                 item_total, delivery_fee, platform_fee, tax_amount, discount_amount,
                 tip_amount, grand_total, coupon_code, payment_method,
                 cooking_instructions, opt_out_cutlery, status, assigned_partner_id,
-                placed_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', ?, ?, ?)
+                stock_state, dispatch_status, waitlist_reason, partner_payout_amount,
+                estimated_delivery_mins, placed_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', NULL, 'RESERVED', 'WAITING_FOR_PARTNER', '', ?, ?, ?, ?)
             """,
             (
                 order_id,
@@ -207,11 +236,13 @@ def place_order_for_user(
                 payment_method,
                 cart.cooking_instructions,
                 1 if cart.opt_out_cutlery else 0,
-                assigned_partner_id,
+                payout_amount,
+                est_delivery_mins,
                 now,
                 now,
             ),
         )
+        assign_partner_for_order(conn, order_id, now)
         conn.execute("DELETE FROM cart_items WHERE user_id = ?", (user_id,))
         conn.execute(
             "UPDATE carts SET restaurant_id = NULL, coupon_code = NULL, tip_amount = 0, cooking_instructions = '', updated_at = ? WHERE user_id = ?",
@@ -251,12 +282,55 @@ def _interpolate_point(route: list[dict[str, float]], progress: float) -> dict[s
     }
 
 
-def _tracking_packet(order: CustomerOrderResponse, progress: float, status_code: str) -> dict[str, object]:
-    route = _build_route_polyline(
-        order.restaurant_lat, order.restaurant_lng, order.address.lat, order.address.lng
-    )
-    rider = _interpolate_point(route, progress)
-    eta = 0 if status_code == "DELIVERED" else max(1, round((1.0 - progress) * 24))
+def _tracking_packet(
+    order: CustomerOrderResponse,
+    status_code: str,
+    partner_lat: float | None = None,
+    partner_lng: float | None = None,
+) -> dict[str, object]:
+    """Build a customer-safe tracking packet.
+
+    Privacy & post-pickup gate:
+    - Before pickup (`CONFIRMED`, `PREPARING`, `PACKED`, `ORDER_READY`), partner live GPS
+      is NEVER exposed; package stays anchored at the restaurant kitchen coordinates.
+    - Once picked up (`PICKED_UP`, `ON_THE_WAY`), `package_tracking_live = True` and live
+      delivery partner coordinates stream directly over WebSocket.
+    """
+    is_live_package = status_code in ("PICKED_UP", "ON_THE_WAY")
+
+    if status_code == "DELIVERED":
+        rider_lat = order.address.lat
+        rider_lng = order.address.lng
+        route = _build_route_polyline(
+            order.restaurant_lat, order.restaurant_lng, order.address.lat, order.address.lng
+        )
+        eta = 0
+        progress = 1.0
+    elif is_live_package and partner_lat is not None and partner_lng is not None:
+        rider_lat = round(float(partner_lat), 6)
+        rider_lng = round(float(partner_lng), 6)
+        route_est = estimate_route(rider_lat, rider_lng, order.address.lat, order.address.lng)
+        route = route_est.polyline
+        eta = max(1, route_est.duration_mins)
+        total_est = estimate_route(
+            order.restaurant_lat, order.restaurant_lng, order.address.lat, order.address.lng
+        )
+        if total_est.distance_km > 0.1:
+            ratio = max(0.0, min(1.0, 1.0 - (route_est.distance_km / total_est.distance_km)))
+            progress = round(0.50 + ratio * 0.45, 2)
+        else:
+            progress = 0.85 if status_code == "ON_THE_WAY" else 0.55
+    else:
+        # Pre-pickup or cancelled: never leak partner GPS coordinates
+        rider_lat = order.restaurant_lat
+        rider_lng = order.restaurant_lng
+        route = _build_route_polyline(
+            order.restaurant_lat, order.restaurant_lng, order.address.lat, order.address.lng
+        )
+        stage_map = {s[0]: s[3] for s in TRACKING_STAGES}
+        progress = stage_map.get(status_code, 0.0)
+        eta = max(1, round((1.0 - progress) * 24))
+
     timeline = []
     stage_keys = [s[0] for s in TRACKING_STAGES]
     current_idx = stage_keys.index(status_code) if status_code in stage_keys else 0
@@ -273,10 +347,12 @@ def _tracking_packet(order: CustomerOrderResponse, progress: float, status_code:
     return {
         "order_id": order.id,
         "status": status_code,
+        "dispatch_status": order.dispatch_status,
+        "package_tracking_live": is_live_package,
         "progress_pct": round(progress * 100),
         "eta_minutes": eta,
-        "rider_lat": rider["lat"],
-        "rider_lng": rider["lng"],
+        "rider_lat": rider_lat,
+        "rider_lng": rider_lng,
         "restaurant_lat": order.restaurant_lat,
         "restaurant_lng": order.restaurant_lng,
         "customer_lat": order.address.lat,
@@ -366,9 +442,17 @@ def cancel_order(
     now = datetime.now(timezone.utc).isoformat()
     with get_connection() as conn:
         conn.execute(
-            "UPDATE orders SET status = 'CANCELLED', updated_at = ? WHERE id = ?",
+            "UPDATE orders SET status = 'CANCELLED', dispatch_status = 'CANCELLED', assigned_partner_id = NULL, updated_at = ? WHERE id = ?",
             (now, order_id),
         )
+        conn.execute(
+            "UPDATE delivery_partner_notifications SET status = 'CANCELLED' WHERE order_id = ?",
+            (order_id,),
+        )
+        release_stock_on_order_cancelled(conn, order_id, now)
+        release_order_qr_key(conn, order_id, "CANCELLED", now)
+        rebalance_ready_orders_waitlist(conn, now)
+        location_hub.notify_order(order_id)
     return _serialize_order(_fetch_order_row(order_id))
 
 
@@ -399,56 +483,63 @@ async def order_tracking_ws(
         return
 
     await websocket.accept()
-    order = _serialize_order(row)
-
-    if order.status == "CANCELLED":
-        await websocket.send_json(_tracking_packet(order, 0.0, "CANCELLED"))
-        await websocket.close(code=1000)
-        return
-
-    stage_keys = [s[0] for s in TRACKING_STAGES]
-    stage_idx = stage_keys.index(order.status) if order.status in stage_keys else 0
-    progress = TRACKING_STAGES[stage_idx][3]
-
+    sub = location_hub.subscribe(order_id)
     try:
-        # Send initial packet immediately
+        fresh_row = _fetch_order_row(order_id)
+        if fresh_row is None:
+            await websocket.close(code=1008, reason="Order not found.")
+            return
+        order = _serialize_order(fresh_row)
         await websocket.send_json(
-            _tracking_packet(order, progress, stage_keys[stage_idx])
+            _tracking_packet(
+                order,
+                order.status,
+                partner_lat=fresh_row["partner_current_lat"],
+                partner_lng=fresh_row["partner_current_lng"],
+            )
         )
-        while stage_keys[stage_idx] != "DELIVERED":
-            try:
-                msg = await asyncio.wait_for(websocket.receive_text(), timeout=2.0)
-                if msg.strip().lower() == "ping":
-                    await websocket.send_json({"type": "pong"})
-                    continue
-            except asyncio.TimeoutError:
-                pass
+        if order.status in ("CANCELLED", "DELIVERED"):
+            await websocket.close(code=1000)
+            return
 
-            # Smooth step progression
-            progress = min(1.0, round(progress + 0.14, 2))
-            if progress >= 1.0:
-                stage_idx = len(stage_keys) - 1
-            elif progress >= 0.65:
-                stage_idx = 3
-            elif progress >= 0.35:
-                stage_idx = 2
-            elif progress >= 0.15:
-                stage_idx = 1
+        loop, event = sub
+        _ = loop
+        while True:
+            event.clear()
+            wait_event = asyncio.create_task(event.wait())
+            wait_msg = asyncio.create_task(websocket.receive_text())
+            done, pending = await asyncio.wait(
+                {wait_event, wait_msg},
+                timeout=2.0,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            for task in pending:
+                task.cancel()
 
-            new_status = stage_keys[stage_idx]
-            now = datetime.now(timezone.utc).isoformat()
-            with get_connection() as conn:
-                conn.execute(
-                    "UPDATE orders SET status = ?, updated_at = ? WHERE id = ? AND status != 'CANCELLED'",
-                    (new_status, now, order_id),
-                )
-                fresh = conn.execute(
-                    "SELECT status FROM orders WHERE id = ?", (order_id,)
-                ).fetchone()
-            if fresh and fresh["status"] == "CANCELLED":
-                await websocket.send_json(_tracking_packet(order, progress, "CANCELLED"))
+            if wait_msg in done:
+                try:
+                    msg = wait_msg.result()
+                    if msg.strip().lower() == "ping":
+                        await websocket.send_json({"type": "pong"})
+                        continue
+                except WebSocketDisconnect:
+                    break
+
+            fresh_row = _fetch_order_row(order_id)
+            if fresh_row is None:
                 break
-
-            await websocket.send_json(_tracking_packet(order, progress, new_status))
+            order = _serialize_order(fresh_row)
+            await websocket.send_json(
+                _tracking_packet(
+                    order,
+                    order.status,
+                    partner_lat=fresh_row["partner_current_lat"],
+                    partner_lng=fresh_row["partner_current_lng"],
+                )
+            )
+            if order.status in ("CANCELLED", "DELIVERED"):
+                break
     except WebSocketDisconnect:
         return
+    finally:
+        location_hub.unsubscribe(order_id, sub)

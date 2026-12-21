@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
 
 export default function LoginPage() {
-  const { login } = useAuth();
+  const { login, logout } = useAuth();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -18,8 +18,24 @@ export default function LoginPage() {
     setError(null);
     setSubmitting(true);
     try {
-      await login(email, password);
-      router.push("/restaurants");
+      const user = await login(email, password);
+      if (user.accountType === "RESTAURANT") {
+        const memberships = user.restaurantMemberships ?? [];
+        if (memberships.length === 0) {
+          logout();
+          setError("No active restaurant membership is linked to this account.");
+          return;
+        }
+        const hasOwner = memberships.some((m) => m.role === "OWNER");
+        window.localStorage.setItem(`twiggy:last_workspace:${user.id}`, "RESTAURANT");
+        router.push(hasOwner ? "/restaurant/owner" : "/restaurant/handler");
+      } else if (user.accountType === "DELIVERY_PARTNER") {
+        window.localStorage.setItem(`twiggy:last_workspace:${user.id}`, "DELIVERY");
+        router.push("/delivery/dashboard");
+      } else {
+        window.localStorage.setItem(`twiggy:last_workspace:${user.id}`, "CUSTOMER");
+        router.push("/restaurants");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Sign in failed.");
     } finally {

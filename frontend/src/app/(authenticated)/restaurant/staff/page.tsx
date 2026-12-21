@@ -1,11 +1,5 @@
-﻿import { PageShell } from "@/components/ui/page-shell";
+import { redirect } from "next/navigation";
 
 export default function Page() {
-  return (
-    <PageShell
-      title="Staff"
-      description="Owner-only staff membership management."
-      planned={["Invite handlers", "Deactivate memberships"]}
-    />
-  );
+  redirect("/restaurant/owner/handlers");
 }

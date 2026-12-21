@@ -168,20 +168,137 @@ def test_delivery_permission(app, client):
 
 
 @pytest.mark.parametrize("path", ["/restaurants/r1/x", "/restaurants/r1/owner"])
-def test_restaurant_membership_fail_closed(app, client, path):
+def test_restaurant_membership_fail_closed(app, client, path, tmp_path, monkeypatch):
+    from app.database.db import get_connection, init_db
+
+    db_file = tmp_path / "rbac_mem_test.sqlite3"
+    monkeypatch.setenv("TWIGGY_DB_PATH", str(db_file))
+    init_db()
+
     for account in (A.CUSTOMER, A.DELIVERY_PARTNER):
         login_as(app, make_user(account))
         assert client.get(path).status_code == 403
-    login_as(app, make_user(A.RESTAURANT))
-    assert client.get(path).status_code == 501
+
+    # RESTAURANT user without a DB membership row is denied (403)
+    unassigned = make_user(A.RESTAURANT)
+    login_as(app, unassigned)
+    assert client.get(path).status_code == 403
+
+    # Insert restaurant + users + memberships (HANDLER and OWNER + deactivated)
+    handler = make_user(A.RESTAURANT)
+    owner_user = make_user(A.RESTAURANT)
+    inactive_handler = make_user(A.RESTAURANT)
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO restaurants (
+                id, name, slug, cuisine_tags_json, rating, rating_count,
+                delivery_time_mins, cost_for_two, distance_base_km, lat, lng,
+                locality, fssai_license, hero_theme
+            ) VALUES ('r1', 'Test Kitchen', 'test-kitchen', '[]', 4.5, 10, 20, 300, 1.0, 12.97, 77.64, 'Indiranagar', '111', 'emerald-tiffin')
+            """
+        )
+        for u in (handler, owner_user, inactive_handler):
+            conn.execute(
+                """
+                INSERT INTO users (id, email, full_name, phone, password_hash, account_type, is_active, created_at, updated_at)
+                VALUES (?, ?, 'Staff', '', 'x', 'RESTAURANT', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')
+                """,
+                (str(u.id), f"{u.id}@test.local"),
+            )
+        conn.execute(
+            """
+            INSERT INTO restaurant_memberships (id, user_id, restaurant_id, membership_role, station_label, is_active, created_at, updated_at)
+            VALUES ('m1', ?, 'r1', 'HANDLER', 'Line 1', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')
+            """,
+            (str(handler.id),),
+        )
+        conn.execute(
+            """
+            INSERT INTO restaurant_memberships (id, user_id, restaurant_id, membership_role, station_label, is_active, created_at, updated_at)
+            VALUES ('m2', ?, 'r1', 'OWNER', 'Owner', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')
+            """,
+            (str(owner_user.id),),
+        )
+        conn.execute(
+            """
+            INSERT INTO restaurant_memberships (id, user_id, restaurant_id, membership_role, station_label, is_active, created_at, updated_at)
+            VALUES ('m3', ?, 'r1', 'HANDLER', 'Line 2', 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')
+            """,
+            (str(inactive_handler.id),),
+        )
+
+    login_as(app, handler)
+    assert client.get(path).status_code == (200 if path == "/restaurants/r1/x" else 403)
+
+    login_as(app, owner_user)
+    assert client.get(path).status_code == 200
+
+    login_as(app, inactive_handler)
+    assert client.get(path).status_code == 403
 
 
-def test_delivery_assignment_fail_closed(app, client):
+def test_delivery_assignment_fail_closed(app, client, tmp_path, monkeypatch):
+    from app.database.db import get_connection, init_db
+
+    db_file = tmp_path / "rbac_delivery_test.sqlite3"
+    monkeypatch.setenv("TWIGGY_DB_PATH", str(db_file))
+    init_db()
+
     for account in (A.CUSTOMER, A.RESTAURANT):
         login_as(app, make_user(account))
         assert client.get("/assignments/a1").status_code == 403
-    login_as(app, make_user(A.DELIVERY_PARTNER))
-    assert client.get("/assignments/a1").status_code == 501
+
+    assigned_partner = make_user(A.DELIVERY_PARTNER)
+    other_partner = make_user(A.DELIVERY_PARTNER)
+
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO users (id, email, full_name, phone, password_hash, account_type, is_active, created_at, updated_at)
+            VALUES ('cust-1', 'c1@test.local', 'Cust', '', 'x', 'CUSTOMER', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')
+            """
+        )
+        for idx, u in enumerate((assigned_partner, other_partner), start=1):
+            conn.execute(
+                """
+                INSERT INTO users (id, email, full_name, phone, password_hash, account_type, is_active, created_at, updated_at)
+                VALUES (?, ?, 'Partner', '', 'x', 'DELIVERY_PARTNER', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')
+                """,
+                (str(u.id), f"{u.id}@test.local"),
+            )
+            conn.execute(
+                """
+                INSERT INTO delivery_partner_directory (id, user_id, display_name, vehicle_label, is_active)
+                VALUES (?, ?, 'Rider', 'EV', 1)
+                """,
+                (f"dp-t{idx}", str(u.id)),
+            )
+        conn.execute(
+            """
+            INSERT INTO restaurants (
+                id, name, slug, cuisine_tags_json, rating, rating_count,
+                delivery_time_mins, cost_for_two, distance_base_km, lat, lng,
+                locality, fssai_license, hero_theme
+            ) VALUES ('r1', 'Test Kitchen', 'test-kitchen', '[]', 4.5, 10, 20, 300, 1.0, 12.97, 77.64, 'Indiranagar', '111', 'emerald-tiffin')
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO orders (
+                id, user_id, restaurant_id, address_snapshot_json, items_snapshot_json,
+                item_total, delivery_fee, platform_fee, tax_amount, discount_amount,
+                tip_amount, grand_total, payment_method, status, assigned_partner_id,
+                placed_at, updated_at
+            ) VALUES ('a1', 'cust-1', 'r1', '{}', '[]', 100, 29, 6, 5, 0, 0, 140, 'UPI', 'ORDER_READY', 'dp-t1', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')
+            """
+        )
+
+    login_as(app, other_partner)
+    assert client.get("/assignments/a1").status_code == 403
+
+    login_as(app, assigned_partner)
+    assert client.get("/assignments/a1").status_code == 200
 
 
 def test_resource_ownership(app, client):

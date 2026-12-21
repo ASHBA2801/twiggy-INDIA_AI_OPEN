@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.core.authorization import get_current_user
-from app.core.permissions import AccountType, get_allowed_workspaces
+from app.core.permissions import AccountType, RestaurantMembershipRole, get_allowed_workspaces
 from app.core.security import (
     AuthenticatedUser,
     create_access_token,
@@ -19,14 +19,45 @@ from app.modules.auth.schemas import (
     CurrentUserResponse,
     LoginRequest,
     PublicRegisterRequest,
+    RestaurantMembershipSummary,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
+def _load_restaurant_memberships(user_id: str) -> list[RestaurantMembershipSummary]:
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT rm.restaurant_id, r.name AS restaurant_name, rm.membership_role,
+                   rm.station_label, r.is_open
+            FROM restaurant_memberships rm
+            JOIN restaurants r ON r.id = rm.restaurant_id
+            WHERE rm.user_id = ? AND rm.is_active = 1
+            ORDER BY rm.membership_role DESC, r.name ASC
+            """,
+            (user_id,),
+        ).fetchall()
+    return [
+        RestaurantMembershipSummary(
+            restaurant_id=row["restaurant_id"],
+            restaurant_name=row["restaurant_name"],
+            role=RestaurantMembershipRole(row["membership_role"]),
+            station_label=row["station_label"],
+            is_open=bool(row["is_open"]),
+        )
+        for row in rows
+    ]
+
+
 def _build_user_response(
     *, user_id: str, email: str, full_name: str, phone: str, account_type: AccountType
 ) -> CurrentUserResponse:
+    memberships = (
+        _load_restaurant_memberships(user_id)
+        if account_type == AccountType.RESTAURANT
+        else []
+    )
     return CurrentUserResponse(
         id=user_id,
         email=email,
@@ -36,6 +67,7 @@ def _build_user_response(
         allowed_workspaces=sorted(
             get_allowed_workspaces(account_type), key=lambda ws: ws.value
         ),
+        restaurant_memberships=memberships,
     )
 
 

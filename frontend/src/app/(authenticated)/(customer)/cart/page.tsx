@@ -244,7 +244,26 @@ export default function CartPage() {
                           <button
                             type="button"
                             aria-label={`Add one more ${item.name}`}
-                            onClick={() => void setItemQuantity(item.menu_item_id, item.quantity + 1)}
+                            disabled={
+                              typeof item.available_stock === "number" &&
+                              item.quantity >= item.available_stock
+                            }
+                            style={{
+                              opacity:
+                                typeof item.available_stock === "number" &&
+                                item.quantity >= item.available_stock
+                                  ? 0.45
+                                  : 1,
+                              cursor:
+                                typeof item.available_stock === "number" &&
+                                item.quantity >= item.available_stock
+                                  ? "not-allowed"
+                                  : "pointer",
+                            }}
+                            onClick={async () => {
+                              const res = await setItemQuantity(item.menu_item_id, item.quantity + 1);
+                              if (res.error) showToast(res.error);
+                            }}
                           >
                             +
                           </button>

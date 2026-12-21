@@ -7,6 +7,7 @@ import { useCart } from "@/providers/cart-provider";
 import { useGenie } from "@/providers/genie-provider";
 import { usePwa } from "@/providers/pwa-provider";
 import { GenieSidePanel } from "@/components/customer/genie-side-panel";
+import { WorkspaceSwitcher } from "@/components/workspace/workspace-switcher";
 import {
   BagIcon,
   CartIcon,
@@ -155,6 +156,7 @@ export function CustomerShell({ children }: { children: ReactNode }) {
         </nav>
 
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <WorkspaceSwitcher />
           {canInstall && (
             <button
               type="button"

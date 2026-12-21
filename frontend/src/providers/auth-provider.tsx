@@ -9,7 +9,15 @@ import {
   type ReactNode,
 } from "react";
 import { apiFetch, getStoredToken, setStoredToken } from "@/lib/api";
-import type { AccountType, AuthState, AuthUser } from "@/types/auth";
+import type { AccountType, AuthState, AuthUser, RestaurantMembershipRole } from "@/types/auth";
+
+interface ServerMembershipDto {
+  restaurant_id: string;
+  restaurant_name: string;
+  role: RestaurantMembershipRole;
+  station_label?: string;
+  is_open?: boolean;
+}
 
 interface ServerUserDto {
   id: string;
@@ -17,6 +25,7 @@ interface ServerUserDto {
   full_name?: string;
   phone?: string;
   account_type: AccountType;
+  restaurant_memberships?: ServerMembershipDto[];
 }
 
 interface AuthResponseDto {
@@ -31,6 +40,13 @@ const mapUser = (dto: ServerUserDto): AuthUser => ({
   fullName: dto.full_name ?? "",
   phone: dto.phone ?? "",
   accountType: dto.account_type,
+  restaurantMemberships: (dto.restaurant_memberships ?? []).map((m) => ({
+    restaurantId: m.restaurant_id,
+    restaurantName: m.restaurant_name,
+    role: m.role,
+    stationLabel: m.station_label ?? "General Kitchen",
+    isOpen: m.is_open ?? true,
+  })),
 });
 
 export const AuthContext = createContext<AuthState>({
@@ -38,7 +54,9 @@ export const AuthContext = createContext<AuthState>({
   token: null,
   isAuthenticated: false,
   isLoading: true,
-  login: async () => {},
+  login: async () => {
+    throw new Error("AuthProvider not mounted");
+  },
   register: async () => {},
   logout: () => {},
   refreshUser: async () => {},
@@ -89,15 +107,17 @@ export function AuthProvider({
     void refreshUser();
   }, [initialUser, refreshUser]);
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string): Promise<AuthUser> => {
     const res = await apiFetch<AuthResponseDto>("/api/auth/login", {
       method: "POST",
       token: null,
       body: JSON.stringify({ email, password }),
     });
+    const mapped = mapUser(res.user);
     setStoredToken(res.access_token);
     setToken(res.access_token);
-    setUser(mapUser(res.user));
+    setUser(mapped);
+    return mapped;
   }, []);
 
   const register = useCallback(

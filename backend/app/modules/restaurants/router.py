@@ -11,6 +11,8 @@ from app.core.permissions import Permission
 from app.core.security import AuthenticatedUser
 from app.database.db import get_connection
 from app.modules.customers.allergens import get_user_allergen_profile, match_dish_allergens
+from app.modules.restaurants.inventory_service import compute_sellable_stock
+from app.modules.restaurants.nutrition_agent import derive_dietary_tags_for_existing_dish
 
 router = APIRouter(prefix="/customer", tags=["customer-restaurants"])
 
@@ -36,13 +38,18 @@ class MenuItemResponse(BaseModel):
     protein_g: int
     carbs_g: int
     fat_g: int
+    fiber_g: int = 0
+    serving_weight_g: int = 250
     rating: float
     rating_count: int
     ingredients: list[IngredientSchema]
     allergens: list[str]
+    dietary_tags: list[str] = []
+    nutrition_source: str = ""
     matched_allergens: list[str] = []
     has_allergen_warning: bool = False
     is_available: bool
+    available_stock: int = 0
 
 
 class RestaurantSummaryResponse(BaseModel):
@@ -240,12 +247,24 @@ def get_restaurant_detail(
     for item in item_rows:
         raw_ingredients = json.loads(item["ingredients_json"])
         raw_allergens = json.loads(item["allergens_json"])
+        raw_tags = json.loads(item["dietary_tags_json"] or "[]")
+        if not raw_tags:
+            raw_tags = derive_dietary_tags_for_existing_dish(
+                is_veg=bool(item["is_veg"]),
+                allergens=raw_allergens,
+                ingredients=raw_ingredients,
+                calories=int(item["calories"] or 0),
+                protein_g=int(item["protein_g"] or 0),
+                carbs_g=int(item["carbs_g"] or 0),
+                fiber_g=int(item["fiber_g"] or 3),
+            )
         matched = match_dish_allergens(
             raw_ingredients,
             raw_allergens,
             profile_allergens,
             profile_allergen_ingredients,
         )
+        sellable = compute_sellable_stock(item)
         items.append(
             MenuItemResponse(
                 id=item["id"],
@@ -261,13 +280,18 @@ def get_restaurant_detail(
                 protein_g=int(item["protein_g"]),
                 carbs_g=int(item["carbs_g"]),
                 fat_g=int(item["fat_g"]),
+                fiber_g=int(item["fiber_g"] or 0),
+                serving_weight_g=int(item["serving_weight_g"] or 250),
                 rating=float(item["rating"]),
                 rating_count=int(item["rating_count"]),
                 ingredients=[IngredientSchema(**ing) for ing in raw_ingredients],
                 allergens=raw_allergens,
+                dietary_tags=raw_tags,
+                nutrition_source=str(item["nutrition_source"] or ""),
                 matched_allergens=matched,
                 has_allergen_warning=bool(matched),
-                is_available=bool(item["is_available"]),
+                is_available=sellable > 0,
+                available_stock=sellable,
             )
         )
     categories: list[str] = []

@@ -145,15 +145,18 @@ export function OrderTrackingMap({
   };
 
   const projected = projectPoints();
+  const isLivePackage = Boolean(packet?.package_tracking_live);
 
   return (
     <div className="map-frame" data-testid="order-tracking-map">
       <div className="map-status-pill">
-        <span className="live-dot" style={{ background: wsConnected ? "#34d399" : "#f59e0b" }} />
+        <span className="live-dot" style={{ background: wsConnected ? (isLivePackage ? "#34d399" : "#f59e0b") : "#f59e0b" }} />
         <span>
-          {apiKey && mapsReady
-            ? "Google Maps SDK · Live WebSocket"
-            : "Google Maps SDK Ready · Live Coordinate Map Fallback"}
+          {isLivePackage
+            ? apiKey && mapsReady
+              ? "Google Maps SDK · Live Package WebSocket"
+              : "Live Package Tracking · WebSocket Connected"
+            : "Live package tracking unlocks once your order is picked up"}
         </span>
       </div>
 
@@ -202,11 +205,13 @@ export function OrderTrackingMap({
                   H
                 </text>
               </g>
-              {/* Live Rider Pin */}
-              <g transform={`translate(${projected.rider.x}, ${projected.rider.y})`}>
-                <circle r="20" fill="#C8741A" fillOpacity="0.22" />
-                <circle r="11" fill="#C8741A" stroke="#fff" strokeWidth="3" />
-              </g>
+              {/* Live Rider Pin — shown ONLY once order is picked up */}
+              {isLivePackage && (
+                <g transform={`translate(${projected.rider.x}, ${projected.rider.y})`}>
+                  <circle r="20" fill="#C8741A" fillOpacity="0.22" />
+                  <circle r="11" fill="#C8741A" stroke="#fff" strokeWidth="3" />
+                </g>
+              )}
             </>
           )}
         </svg>
@@ -226,7 +231,9 @@ export function OrderTrackingMap({
           }}
         >
           <span className="num" data-testid="rider-coords">
-            Rider: {packet.rider_lat.toFixed(5)}, {packet.rider_lng.toFixed(5)}
+            {isLivePackage
+              ? `Live Package: ${packet.rider_lat.toFixed(5)}, ${packet.rider_lng.toFixed(5)}`
+              : `Package at kitchen: ${packet.rider_lat.toFixed(5)}, ${packet.rider_lng.toFixed(5)} · Live GPS unlocks on pickup`}
           </span>
           <span className="num" style={{ color: "var(--brand)", fontWeight: 700 }}>
             {packet.progress_pct}% complete · ETA {packet.eta_minutes} min

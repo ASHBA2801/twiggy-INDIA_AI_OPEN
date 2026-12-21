@@ -61,3 +61,16 @@ export function getOrderWebSocketUrl(orderId: string, token: string): string {
   const host = window.location.hostname || "127.0.0.1";
   return `${proto}//${host}:8000/api/customer/orders/${orderId}/ws?token=${encodeURIComponent(token)}`;
 }
+
+export function getDeliveryLocationWebSocketUrl(token: string): string {
+  const configured = process.env.NEXT_PUBLIC_BACKEND_WS_URL;
+  if (configured) {
+    return `${configured.replace(/\/$/, "")}/api/delivery/location/ws?token=${encodeURIComponent(token)}`;
+  }
+  if (typeof window === "undefined") {
+    return `ws://127.0.0.1:8000/api/delivery/location/ws?token=${encodeURIComponent(token)}`;
+  }
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const host = window.location.hostname || "127.0.0.1";
+  return `${proto}//${host}:8000/api/delivery/location/ws?token=${encodeURIComponent(token)}`;
+}

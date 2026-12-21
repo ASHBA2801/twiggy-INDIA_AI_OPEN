@@ -11,6 +11,10 @@ from app.core.permissions import Permission
 from app.core.security import AuthenticatedUser
 from app.database.db import get_connection
 from app.modules.customers.allergens import get_user_allergen_profile, match_dish_allergens
+from app.modules.restaurants.inventory_service import (
+    compute_effective_availability,
+    compute_sellable_stock,
+)
 
 router = APIRouter(prefix="/customer/cart", tags=["customer-cart"])
 
@@ -33,6 +37,8 @@ class CartItemResponse(BaseModel):
     matched_allergens: list[str] = []
     has_allergen_warning: bool = False
     allergen_note: str = ""
+    available_stock: int = 0
+    is_available: bool = True
 
 
 class CartBillResponse(BaseModel):
@@ -175,7 +181,8 @@ def get_cart_state(user_id: str) -> CartResponse:
             """
             SELECT ci.menu_item_id, ci.quantity, ci.allergen_note,
                    m.name, m.price, m.is_veg, m.category,
-                   m.ingredients_json, m.allergens_json
+                   m.ingredients_json, m.allergens_json,
+                   m.stock_quantity, m.manual_out_of_stock, m.is_available
             FROM cart_items ci
             JOIN menu_items m ON m.id = ci.menu_item_id
             WHERE ci.user_id = ?
@@ -216,6 +223,10 @@ def get_cart_state(user_id: str) -> CartResponse:
                 matched_allergens=matched,
                 has_allergen_warning=bool(matched),
                 allergen_note=r["allergen_note"] or "",
+                available_stock=compute_sellable_stock(r),
+                is_available=compute_effective_availability(
+                    int(r["stock_quantity"] or 0), r["manual_out_of_stock"]
+                ),
             )
         )
     item_total = sum(i.line_total for i in items)
@@ -247,13 +258,23 @@ def set_cart_item_for_user(
     now = datetime.now(timezone.utc).isoformat()
     with get_connection() as conn:
         item = conn.execute(
-            "SELECT id, restaurant_id, is_available FROM menu_items WHERE id = ?",
+            "SELECT id, name, restaurant_id, is_available, stock_quantity, manual_out_of_stock FROM menu_items WHERE id = ?",
             (menu_item_id,),
         ).fetchone()
         if item is None:
             raise HTTPException(status_code=404, detail="Menu item not found.")
-        if not item["is_available"] and quantity > 0:
-            raise HTTPException(status_code=409, detail="This dish is currently unavailable.")
+        if quantity > 0:
+            sellable = compute_sellable_stock(item)
+            if sellable <= 0:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="This dish is currently out of stock.",
+                )
+            if quantity > sellable:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Only {sellable} serving(s) of {item['name']} available in stock.",
+                )
 
         cart = conn.execute(
             "SELECT * FROM carts WHERE user_id = ?", (user_id,)

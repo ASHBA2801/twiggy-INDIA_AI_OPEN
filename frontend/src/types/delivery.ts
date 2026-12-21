@@ -1,0 +1,117 @@
+export type DeliveryAvailabilityStatus = "AVAILABLE" | "BUSY" | "NOT_AVAILABLE";
+
+export interface RoutePoint {
+  lat: number;
+  lng: number;
+}
+
+export interface DeliveryPartnerProfile {
+  partner_id: string;
+  display_name: string;
+  vehicle_label: string;
+  rating: number;
+  rating_count: number;
+  availability_status: DeliveryAvailabilityStatus;
+  current_lat: number;
+  current_lng: number;
+  location_updated_at: string | null;
+  maps_sdk_enabled: boolean;
+  today_order_count: number;
+}
+
+export interface DeliveryOrderCard {
+  order_id: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  restaurant_locality: string;
+  restaurant_lat: number;
+  restaurant_lng: number;
+  customer_first_name: string;
+  drop_area: string;
+  drop_line1: string;
+  drop_lat: number;
+  drop_lng: number;
+  status: string;
+  dispatch_status: string;
+  waitlist_reason: string;
+  item_count: number;
+  grand_total: number;
+  payout_amount: number;
+  tip_amount: number;
+  has_qr_label: boolean;
+  distance_km: number;
+  eta_mins: number;
+  map_source: string;
+  route_polyline: RoutePoint[];
+  placed_at: string;
+  picked_up_at: string | null;
+  delivered_at: string | null;
+}
+
+export interface BatchableOrderCard extends DeliveryOrderCard {
+  pickup_distance_km: number;
+  drop_distance_km: number;
+  added_delay_mins: number;
+  eligibility_reason: string;
+}
+
+export interface WaitingOrderSummary {
+  order_id: string;
+  restaurant_name: string;
+  drop_area: string;
+  status: string;
+  grand_total: number;
+  waitlist_reason: string;
+  placed_at: string;
+}
+
+export interface DeliveryDashboardResponse {
+  profile: PartnerProfileSummaryAlias;
+  today_deliveries_count: number;
+  total_deliveries_count: number;
+  today_amount_received: number;
+  total_amount_received: number;
+  today_delivery_payout: number;
+  total_delivery_payout: number;
+  today_tips_count: number;
+  total_tips_count: number;
+  today_tips_amount: number;
+  total_tips_amount: number;
+  active_orders_count: number;
+  nearby_batchable_count: number;
+  waiting_queue_count: number;
+  active_orders: DeliveryOrderCard[];
+}
+
+export type PartnerProfileSummaryAlias = DeliveryPartnerProfile;
+
+export interface DeliveryAssignmentsResponse {
+  profile: DeliveryPartnerProfile;
+  active_orders: DeliveryOrderCard[];
+  nearby_batchable_orders: BatchableOrderCard[];
+  waiting_orders_summary: WaitingOrderSummary[];
+}
+
+export interface EarningsLedgerEntry {
+  order_id: string;
+  restaurant_name: string;
+  drop_area: string;
+  delivered_at: string;
+  payout_amount: number;
+  tip_amount: number;
+  total_received: number;
+  has_tip: boolean;
+}
+
+export interface DeliveryEarningsResponse {
+  deliveries_done_count: number;
+  today_deliveries_count: number;
+  total_amount_received: number;
+  today_amount_received: number;
+  delivery_payout_total: number;
+  tips_received_count: number;
+  today_tips_count: number;
+  tips_received_amount: number;
+  today_tips_amount: number;
+  ledger: EarningsLedgerEntry[];
+}

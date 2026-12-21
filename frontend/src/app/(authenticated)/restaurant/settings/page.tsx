@@ -1,11 +1,5 @@
-﻿import { PageShell } from "@/components/ui/page-shell";
+import { redirect } from "next/navigation";
 
 export default function Page() {
-  return (
-    <PageShell
-      title="Restaurant Settings"
-      description="Owner-only settings."
-      planned={["Profile", "Opening hours"]}
-    />
-  );
+  redirect("/restaurant/owner/settlements");
 }

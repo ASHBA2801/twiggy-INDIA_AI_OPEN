@@ -10,7 +10,9 @@ from app.database.seed import seed_db
 from app.modules.auth.router import router as auth_router
 from app.modules.carts.router import router as carts_router
 from app.modules.customers.router import router as customers_router
+from app.modules.delivery_partners.router import router as delivery_partner_router
 from app.modules.orders.router import router as orders_router
+from app.modules.restaurants.portal_router import router as restaurant_portal_router
 from app.modules.restaurants.router import router as restaurants_router
 
 
@@ -34,11 +36,13 @@ def create_app() -> FastAPI:
 
     @app.get("/health")
     def health() -> dict[str, str]:
-        return {"status": "ok", "phase": "customer-pwa-workflow"}
+        return {"status": "ok", "phase": "delivery-partner-portal"}
 
-    # Auth + Customer domain routes (Restaurant/Delivery admin APIs remain unmounted & fail-closed)
+    # Auth + Customer domain + Restaurant Owner/Handler + Delivery Partner portals
     app.include_router(auth_router, prefix=settings.api_prefix)
     app.include_router(restaurants_router, prefix=settings.api_prefix)
+    app.include_router(restaurant_portal_router, prefix=settings.api_prefix)
+    app.include_router(delivery_partner_router, prefix=settings.api_prefix)
     app.include_router(customers_router, prefix=settings.api_prefix)
     app.include_router(carts_router, prefix=settings.api_prefix)
     app.include_router(orders_router, prefix=settings.api_prefix)

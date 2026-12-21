@@ -121,11 +121,35 @@ def require_restaurant_membership(
         _active_user(user)
         if user.account_type != AccountType.RESTAURANT:
             raise _forbidden("Restaurant account required.")
-        # FUTURE: look up active membership of user for request.path_params[restaurant_id_param]
-        # and require its role to be in allowed_roles.
-        raise _not_implemented(
-            "Restaurant membership lookup requires database integration (planned phase)."
-        )
+        restaurant_id = request.path_params.get(restaurant_id_param)
+        if not restaurant_id:
+            raise _forbidden("Restaurant identifier is required.")
+
+        from app.database.db import get_connection
+
+        with get_connection() as conn:
+            row = conn.execute(
+                """
+                SELECT membership_role, is_active
+                FROM restaurant_memberships
+                WHERE user_id = ? AND restaurant_id = ?
+                """,
+                (str(user.id), str(restaurant_id)),
+            ).fetchone()
+
+        if row is None or not row["is_active"]:
+            raise _forbidden("Active restaurant membership required.")
+
+        try:
+            role = RestaurantMembershipRole(row["membership_role"])
+        except ValueError:
+            raise _forbidden("Invalid restaurant membership role.")
+
+        if role not in allowed_roles:
+            raise _forbidden("Insufficient restaurant role for this operation.")
+
+        request.state.restaurant_membership_role = role
+        return user
 
     return dependency
 
@@ -147,10 +171,37 @@ def require_delivery_assignment(
         _active_user(user)
         if user.account_type != AccountType.DELIVERY_PARTNER:
             raise _forbidden("Delivery partner account required.")
-        # FUTURE: verify the assignment belongs to this delivery partner.
-        raise _not_implemented(
-            "Delivery assignment verification requires database integration (planned phase)."
-        )
+        assignment_id = request.path_params.get(assignment_id_param)
+        if not assignment_id:
+            raise _forbidden("Delivery assignment identifier is required.")
+
+        from app.database.db import get_connection
+
+        with get_connection() as conn:
+            partner = conn.execute(
+                """
+                SELECT id, is_active
+                FROM delivery_partner_directory
+                WHERE user_id = ?
+                """,
+                (str(user.id),),
+            ).fetchone()
+            if partner is None or not partner["is_active"]:
+                raise _forbidden("Active delivery partner profile required.")
+
+            order = conn.execute(
+                """
+                SELECT assigned_partner_id
+                FROM orders
+                WHERE id = ?
+                """,
+                (str(assignment_id),),
+            ).fetchone()
+            if order is None or order["assigned_partner_id"] != partner["id"]:
+                raise _forbidden("You are not assigned to this delivery order.")
+
+        request.state.delivery_partner_id = str(partner["id"])
+        return user
 
     return dependency
 

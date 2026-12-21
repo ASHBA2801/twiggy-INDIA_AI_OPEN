@@ -31,6 +31,10 @@ export function DishIngredientsModal({
   const matchedAllergens = item.matched_allergens ?? [];
   const hasUserAllergenMatch = Boolean(item.has_allergen_warning && matchedAllergens.length > 0);
   const matchedLower = new Set(matchedAllergens.map((m) => m.toLowerCase()));
+  const availableStock = item.available_stock;
+  const hasStockInfo = typeof availableStock === "number";
+  const isOutOfStock = !item.is_available || (hasStockInfo && availableStock <= 0);
+  const atStockCap = hasStockInfo && quantity >= availableStock;
 
   return (
     <div
@@ -76,7 +80,23 @@ export function DishIngredientsModal({
               >
                 <StarIcon size={14} /> {item.rating.toFixed(1)} ({item.rating_count})
               </span>
+              {hasStockInfo && (
+                <span
+                  className={`portal-pill small num ${isOutOfStock ? "danger" : availableStock <= 5 ? "amber" : "emerald"}`}
+                >
+                  {isOutOfStock ? "Out of Stock" : `${availableStock} in stock`}
+                </span>
+              )}
             </div>
+            {(item.dietary_tags ?? []).length > 0 && (
+              <div className="dietary-tags-row" style={{ marginTop: 8 }}>
+                {(item.dietary_tags ?? []).map((tag) => (
+                  <span key={tag} className="dietary-tag-pill">
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
           <button
@@ -94,7 +114,7 @@ export function DishIngredientsModal({
           {item.description}
         </p>
 
-        <div className="macro-row" aria-label="Nutrition summary">
+        <div className="macro-row macro-row-5" aria-label="Nutrition summary">
           <div className="macro-cell">
             <strong className="num">{item.calories}</strong>
             <span>Calories (kcal)</span>
@@ -111,7 +131,16 @@ export function DishIngredientsModal({
             <strong className="num">{item.fat_g}g</strong>
             <span>Fat</span>
           </div>
+          <div className="macro-cell">
+            <strong className="num">{item.fiber_g ?? 0}g</strong>
+            <span>Fiber</span>
+          </div>
         </div>
+        {item.nutrition_source && (
+          <p className="muted-copy" style={{ fontSize: 11.5, margin: "-8px 0 0" }}>
+            Nutrition &amp; dietary tags calculated by {item.nutrition_source}
+          </p>
+        )}
 
         <section aria-labelledby="ingredients-heading">
           {hasUserAllergenMatch && (
@@ -178,7 +207,11 @@ export function DishIngredientsModal({
             Done
           </button>
 
-          {quantity === 0 ? (
+          {isOutOfStock ? (
+            <button type="button" className="btn-secondary" disabled style={{ opacity: 0.65, cursor: "not-allowed" }}>
+              Out of Stock
+            </button>
+          ) : quantity === 0 ? (
             <button type="button" className="btn-primary" onClick={() => onAdd(item)}>
               Add to cart · ₹{item.price}
             </button>
@@ -188,7 +221,13 @@ export function DishIngredientsModal({
                 −
               </button>
               <span className="num">{quantity}</span>
-              <button type="button" onClick={() => onAdd(item)} aria-label="Increase quantity">
+              <button
+                type="button"
+                disabled={atStockCap}
+                style={{ opacity: atStockCap ? 0.45 : 1, cursor: atStockCap ? "not-allowed" : "pointer" }}
+                onClick={() => onAdd(item)}
+                aria-label="Increase quantity"
+              >
                 +
               </button>
             </div>

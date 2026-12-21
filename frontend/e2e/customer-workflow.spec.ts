@@ -82,27 +82,49 @@ test.describe("Twiggy Customer PWA Workflow & UI Audit", () => {
 
     // 4. Verify sorting reorders restaurants (distance -> rating -> price_low)
     const sortSelect = page.getByTestId("restaurant-sort-select");
+    await expect(page.locator("[data-testid^='restaurant-card-']").first()).toBeVisible();
+
+    const distRespPromise = page.waitForResponse(
+      (r) => r.url().includes("/api/customer/restaurants") && r.url().includes("sort_by=distance"),
+    );
     await sortSelect.selectOption("distance");
-    await page.waitForTimeout(350);
-    const dists = await page
-      .locator("[data-testid^='restaurant-card-']")
-      .evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-distance"))));
-    expect(dists.length).toBeGreaterThanOrEqual(5);
-    expect(dists).toEqual([...dists].sort((a, b) => a - b));
+    await distRespPromise;
+    await expect
+      .poll(async () => {
+        const dists = await page
+          .locator("[data-testid^='restaurant-card-']")
+          .evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-distance"))));
+        return dists.length >= 5 && dists.every((v, i, a) => i === 0 || a[i - 1] <= v);
+      })
+      .toBe(true);
 
+    const ratingRespPromise = page.waitForResponse(
+      (r) => r.url().includes("/api/customer/restaurants") && r.url().includes("sort_by=rating"),
+    );
     await sortSelect.selectOption("rating");
-    await page.waitForTimeout(350);
-    const ratings = await page
-      .locator("[data-testid^='restaurant-card-']")
-      .evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-rating"))));
-    expect(ratings).toEqual([...ratings].sort((a, b) => b - a));
+    await ratingRespPromise;
+    await expect
+      .poll(async () => {
+        const ratings = await page
+          .locator("[data-testid^='restaurant-card-']")
+          .evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-rating"))));
+        return ratings.length >= 5 && ratings.every((v, i, a) => i === 0 || a[i - 1] >= v);
+      })
+      .toBe(true);
 
+    const priceRespPromise = page.waitForResponse(
+      (r) => r.url().includes("/api/customer/restaurants") && r.url().includes("sort_by=price_low"),
+    );
     await sortSelect.selectOption("price_low");
-    await page.waitForTimeout(350);
-    const costs = await page
-      .locator("[data-testid^='restaurant-card-']")
-      .evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-cost"))));
-    expect(costs).toEqual([...costs].sort((a, b) => a - b));
+    await priceRespPromise;
+    await expect
+      .poll(async () => {
+        const costs = await page
+          .locator("[data-testid^='restaurant-card-']")
+          .evaluateAll((els) => els.map((e) => Number(e.getAttribute("data-cost"))));
+        return costs.length >= 5 && costs.every((v, i, a) => i === 0 || a[i - 1] <= v);
+      })
+      .toBe(true);
 
     // 5. Open Dakshin Heritage Tiffin menu
     await page.getByTestId("restaurant-card-rest-vidyarthi-tiffin").locator("a").first().click();
@@ -206,7 +228,11 @@ test.describe("Twiggy Customer PWA Workflow & UI Audit", () => {
     // 1. Add specific allergen ingredient on personal profile
     await page.goto("/profile");
     await page.getByTestId("allergen-ingredient-input").fill("Ghee");
+    const patchProfilePromise = page.waitForResponse(
+      (r) => r.url().includes("/api/customer/profile") && r.request().method() === "PATCH",
+    );
     await page.getByTestId("add-allergen-ingredient-btn").click();
+    await patchProfilePromise;
     await expect(page.getByTestId("allergen-ingredient-chip-Ghee")).toBeVisible();
 
     // 2. Open restaurant menu: dish containing Ghee is greyed out with badge, yet still orderable

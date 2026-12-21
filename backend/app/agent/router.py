@@ -132,7 +132,7 @@ def genie_chat(
         cleaned = re.sub(r"\b(add|to|my|cart|please|some|a|an)\b", " ", lower).strip()
         with get_connection() as conn:
             items = conn.execute(
-                "SELECT id, restaurant_id, name, price FROM menu_items WHERE is_available = 1"
+                "SELECT id, restaurant_id, name, price FROM menu_items WHERE is_available = 1 AND stock_quantity > 0 AND manual_out_of_stock = 0"
             ).fetchall()
         best = None
         for it in items:
@@ -217,7 +217,10 @@ def genie_chat(
         with get_connection() as conn:
             rows = conn.execute(
                 """
-                SELECT m.id, m.restaurant_id, m.name, m.price, m.calories, m.protein_g, m.ingredients_json, m.allergens_json, r.name AS restaurant_name
+                SELECT m.id, m.restaurant_id, m.name, m.price, m.calories, m.protein_g,
+                       m.ingredients_json, m.allergens_json, m.dietary_tags_json,
+                       m.stock_quantity, m.is_available, m.manual_out_of_stock,
+                       r.name AS restaurant_name
                 FROM menu_items m
                 JOIN restaurants r ON r.id = m.restaurant_id
                 ORDER BY m.rating DESC
@@ -227,9 +230,13 @@ def genie_chat(
         pick = matched[0] if matched else rows[0]
         ing_names = [i["name"] for i in json.loads(pick["ingredients_json"])]
         allergens = json.loads(pick["allergens_json"])
+        tags = json.loads(pick["dietary_tags_json"] or "[]")
+        stock_left = int(pick["stock_quantity"] or 0) if (bool(pick["is_available"]) and not bool(pick["manual_out_of_stock"])) else 0
+        tag_text = f" Dietary tags: {', '.join(tags)}." if tags else ""
         allergen_text = f" Allergens: {', '.join(allergens)}." if allergens else " No major allergens listed."
+        stock_text = f" Stock: {stock_left} serving(s) available." if stock_left > 0 else " Currently out of stock."
         return GenieChatResponse(
-            reply=f"{pick['name']} ({pick['restaurant_name']}, ₹{pick['price']}, {pick['calories']} kcal, {pick['protein_g']}g protein) contains: {', '.join(ing_names)}.{allergen_text}",
+            reply=f"{pick['name']} ({pick['restaurant_name']}, ₹{pick['price']}, {pick['calories']} kcal, {pick['protein_g']}g protein) contains: {', '.join(ing_names)}.{tag_text}{allergen_text}{stock_text}",
             tool_used="get_menu",
             action_cards=[
                 GenieActionCard(

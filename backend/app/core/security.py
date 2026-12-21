@@ -75,6 +75,15 @@ def verify_password(password: str, stored_hash: str) -> bool:
     return hmac.compare_digest(digest.hex(), expected_hex)
 
 
+def _require_secret_key() -> str:
+    if not settings.secret_key:
+        raise RuntimeError(
+            "TWIGGY_SECRET_KEY is not configured. Copy backend/.env.example to "
+            "backend/.env and set a strong TWIGGY_SECRET_KEY."
+        )
+    return settings.secret_key
+
+
 def create_access_token(
     user: AuthenticatedUser, ttl_seconds: int | None = None
 ) -> str:
@@ -89,7 +98,7 @@ def create_access_token(
         json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
     )
     signature = hmac.new(
-        settings.secret_key.encode("utf-8"),
+        _require_secret_key().encode("utf-8"),
         encoded_payload.encode("ascii"),
         hashlib.sha256,
     ).digest()
@@ -114,7 +123,7 @@ def verify_access_token(token: str) -> AuthenticatedUser:
     encoded_payload, encoded_sig = parts
     expected_sig = _b64encode(
         hmac.new(
-            settings.secret_key.encode("utf-8"),
+            _require_secret_key().encode("utf-8"),
             encoded_payload.encode("ascii"),
             hashlib.sha256,
         ).digest()

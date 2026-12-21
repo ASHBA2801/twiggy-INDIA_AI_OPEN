@@ -125,7 +125,7 @@ export default function OrderTrackingPage({
           />
 
           {/* Privacy invariant: ONLY the single assigned delivery partner name is shown */}
-          {assignedName && (
+          {assignedName ? (
             <section
               className="surface-card"
               data-testid="assigned-delivery-partner"
@@ -161,10 +161,19 @@ export default function OrderTrackingPage({
                 </div>
               </div>
               <span className="chip num" style={{ borderColor: "transparent", background: "var(--accent-soft)", color: "var(--accent)" }}>
-                {wsConnected ? "Live" : "Synced"}
+                {packet?.package_tracking_live ? "Live GPS" : wsConnected ? "Synced" : "Assigned"}
               </span>
             </section>
-          )}
+          ) : order.dispatch_status === "WAITING_FOR_PARTNER" ? (
+            <section className="surface-card" data-testid="waiting-partner-card">
+              <div style={{ fontWeight: 700, fontSize: 14 }}>
+                Assigning next available nearby delivery partner…
+              </div>
+              <div className="muted-copy" style={{ fontSize: 13, marginTop: 4 }}>
+                Your order is queued safely and will be picked up as soon as a nearby partner becomes available.
+              </div>
+            </section>
+          ) : null}
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>

@@ -9,14 +9,45 @@ demo CUSTOMER account (arjun@twiggy.local / TwiggyPass123!) for real login testi
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app.core.security import hash_password
 from app.database.db import get_connection
+from app.modules.restaurants.nutrition_agent import derive_dietary_tags_for_existing_dish
+from app.modules.restaurants.portal_service import (
+    ensure_business_day,
+    get_ist_business_date,
+)
 
 DEMO_CUSTOMER_ID = "11111111-1111-4111-8111-111111111111"
 DEMO_CUSTOMER_EMAIL = "arjun@twiggy.local"
 DEMO_CUSTOMER_PASSWORD = "TwiggyPass123!"
+
+DEMO_OWNER_ID = "22222222-2222-4222-8222-222222222222"
+DEMO_OWNER_EMAIL = "owner.dakshin@twiggy.local"
+DEMO_OWNER_PASSWORD = "TwiggyPass123!"
+
+DEMO_HANDLER_1_ID = "33333333-3333-4333-8333-333333333333"
+DEMO_HANDLER_1_EMAIL = "handler.kiran@twiggy.local"
+DEMO_HANDLER_1_PASSWORD = "TwiggyPass123!"
+
+DEMO_HANDLER_2_ID = "44444444-4444-4444-8444-444444444444"
+DEMO_HANDLER_2_EMAIL = "handler.divya@twiggy.local"
+DEMO_HANDLER_2_PASSWORD = "TwiggyPass123!"
+
+DEMO_SEED_CUSTOMER_ID = "55555555-5555-4555-8555-555555555555"
+DEMO_SEED_CUSTOMER_EMAIL = "kavya.seed@twiggy.local"
+
+SEED_RESTAURANT_ID = "rest-vidyarthi-tiffin"
+
+EXTRA_RESTAURANT_OWNERS = [
+    ("66666666-6666-4666-8666-666666666601", "owner.deccan@twiggy.local", "Imran Qureshi", "+91 98450 12001", "TwiggyPass123!", "rest-deccan-dum", "Owner · Dum Kitchen"),
+    ("66666666-6666-4666-8666-666666666602", "owner.hearth@twiggy.local", "Neha Kulkarni", "+91 98450 12002", "TwiggyPass123!", "rest-hearth-crust", "Owner · Wood-Fired Oven"),
+    ("66666666-6666-4666-8666-666666666603", "owner.botanical@twiggy.local", "Maya Deshpande", "+91 98450 12003", "TwiggyPass123!", "rest-botanical-bowls", "Owner · Harvest Kitchen"),
+    ("66666666-6666-4666-8666-666666666604", "owner.copper@twiggy.local", "Vikram Malhotra", "+91 98450 12004", "TwiggyPass123!", "rest-copper-tandoor", "Owner · Tandoor Line"),
+    ("66666666-6666-4666-8666-666666666605", "owner.malabar@twiggy.local", "Anitha Kurup", "+91 98450 12005", "TwiggyPass123!", "rest-malabar-coast", "Owner · Coastal Kitchen"),
+    ("66666666-6666-4666-8666-666666666606", "owner.saffron@twiggy.local", "Kabir Sen", "+91 98450 12006", "TwiggyPass123!", "rest-saffron-crumb", "Owner · Bakehouse"),
+]
 
 
 def _ing(name: str, quantity: str, note: str, is_allergen: bool = False) -> dict[str, object]:
@@ -34,6 +65,70 @@ DELIVERY_PARTNERS = [
     ("dp-003", "Farhan Siddiqui", "City Scooter · KA-05-HM-2940"),
     ("dp-004", "Meera Krishnan", "Electric Scooter · KA-01-EV-7734"),
 ]
+
+DELIVERY_PARTNER_ACCOUNTS = [
+    (
+        "dp-001",
+        "77777777-7777-4777-8777-777777777701",
+        "partner.karthik@twiggy.local",
+        "Karthik Nair",
+        "+91 98450 31001",
+        "TwiggyPass123!",
+        "Electric Scooter · KA-01-EV-4021",
+        4.9,
+        342,
+        12.9742,
+        77.6395,
+    ),
+    (
+        "dp-002",
+        "77777777-7777-4777-8777-777777777702",
+        "partner.rohan@twiggy.local",
+        "Rohan Deshmukh",
+        "+91 98450 31002",
+        "TwiggyPass123!",
+        "EV Bike · KA-03-EV-8812",
+        4.8,
+        285,
+        12.9720,
+        77.6415,
+    ),
+    (
+        "dp-003",
+        "77777777-7777-4777-8777-777777777703",
+        "partner.farhan@twiggy.local",
+        "Farhan Siddiqui",
+        "+91 98450 31003",
+        "TwiggyPass123!",
+        "City Scooter · KA-05-HM-2940",
+        4.7,
+        214,
+        12.9685,
+        77.6370,
+    ),
+    (
+        "dp-004",
+        "77777777-7777-4777-8777-777777777704",
+        "partner.meera@twiggy.local",
+        "Meera Krishnan",
+        "+91 98450 31004",
+        "TwiggyPass123!",
+        "Electric Scooter · KA-01-EV-7734",
+        4.9,
+        196,
+        12.9755,
+        77.6402,
+    ),
+]
+
+SEED_DELIVERY_TIPS = {
+    "TWG-SEED-001": 20,
+    "TWG-SEED-004": 30,
+    "TWG-SEED-006": 15,
+    "TWG-SEED-009": 25,
+    "TWG-SEED-101": 20,
+    "TWG-SEED-102": 15,
+}
 
 RESTAURANTS = [
     {
@@ -1375,15 +1470,27 @@ def seed_db() -> None:
                 ),
             )
 
-        # Menu items with full ingredient breakdowns
+        # Menu items with full ingredient breakdowns, AI dietary tags & opening stock
         for item in MENU_ITEMS:
+            tags = derive_dietary_tags_for_existing_dish(
+                is_veg=bool(item["is_veg"]),
+                allergens=list(item["allergens"]),
+                ingredients=list(item["ingredients"]),
+                calories=int(item["calories"]),
+                protein_g=int(item["protein_g"]),
+                carbs_g=int(item["carbs_g"]),
+                fiber_g=3,
+            )
             conn.execute(
                 """
                 INSERT OR IGNORE INTO menu_items (
                     id, restaurant_id, category, name, description, price, is_veg,
                     is_bestseller, spice_level, calories, protein_g, carbs_g, fat_g,
-                    rating, rating_count, ingredients_json, allergens_json, is_available
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                    fiber_g, serving_weight_g, rating, rating_count, ingredients_json,
+                    allergens_json, dietary_tags_json, nutrition_source, is_available,
+                    stock_quantity, reserved_quantity, opening_stock_quantity,
+                    picked_up_count, manual_out_of_stock, last_stocked_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 3, 250, ?, ?, ?, ?, ?, 'AI Agent · IFCT & USDA Culinary Reference', 1, 40, 0, 40, 0, 0, ?)
                 """,
                 (
                     item["id"],
@@ -1403,7 +1510,32 @@ def seed_db() -> None:
                     item["rating_count"],
                     json.dumps(item["ingredients"]),
                     json.dumps(item["allergens"]),
+                    json.dumps(tags),
+                    now,
                 ),
+            )
+
+        # Idempotent backfill for existing menu items missing dietary_tags_json
+        missing_tags = conn.execute(
+            """
+            SELECT id, is_veg, allergens_json, ingredients_json, calories, protein_g, carbs_g, fiber_g
+            FROM menu_items
+            WHERE dietary_tags_json IS NULL OR dietary_tags_json = '[]' OR dietary_tags_json = ''
+            """
+        ).fetchall()
+        for row in missing_tags:
+            derived = derive_dietary_tags_for_existing_dish(
+                is_veg=bool(row["is_veg"]),
+                allergens=json.loads(row["allergens_json"] or "[]"),
+                ingredients=json.loads(row["ingredients_json"] or "[]"),
+                calories=int(row["calories"] or 0),
+                protein_g=int(row["protein_g"] or 0),
+                carbs_g=int(row["carbs_g"] or 0),
+                fiber_g=int(row["fiber_g"] or 3),
+            )
+            conn.execute(
+                "UPDATE menu_items SET dietary_tags_json = ? WHERE id = ?",
+                (json.dumps(derived), row["id"]),
             )
 
         # Optional demo CUSTOMER account (standard PBKDF2 hash, verified through real login)
@@ -1451,3 +1583,385 @@ def seed_db() -> None:
                 """,
                 ("addr-demo-work", DEMO_CUSTOMER_ID, now),
             )
+
+        # Always run idempotent restaurant owner/handler portal seeding
+        _seed_restaurant_portal_data(conn, now)
+        # Always run idempotent delivery partner portal seeding
+        _seed_delivery_partner_data(conn, now)
+
+
+def _seed_restaurant_portal_data(conn, now_iso: str) -> None:
+    """Idempotently seed Owners for all 7 restaurants, 2 Handlers, reviews, historical orders, and live tickets."""
+    staff_users = [
+        (DEMO_OWNER_ID, DEMO_OWNER_EMAIL, "Raghavendra Rao", "+91 98450 11001", DEMO_OWNER_PASSWORD, SEED_RESTAURANT_ID, "OWNER", "Owner · Full Kitchen", DEMO_OWNER_ID),
+        (DEMO_HANDLER_1_ID, DEMO_HANDLER_1_EMAIL, "Kiran Shetty", "+91 98450 11002", DEMO_HANDLER_1_PASSWORD, SEED_RESTAURANT_ID, "HANDLER", "Dosa & Hot Tawa Line", DEMO_OWNER_ID),
+        (DEMO_HANDLER_2_ID, DEMO_HANDLER_2_EMAIL, "Divya Menon", "+91 98450 11003", DEMO_HANDLER_2_PASSWORD, SEED_RESTAURANT_ID, "HANDLER", "Packing & Dispatch Counter", DEMO_OWNER_ID),
+    ]
+    for uid, email, name, phone, pwd, rest_id, station in EXTRA_RESTAURANT_OWNERS:
+        staff_users.append((uid, email, name, phone, pwd, rest_id, "OWNER", station, uid))
+
+    for uid, email, name, phone, pwd, rest_id, role, station, created_by in staff_users:
+        existing_u = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+        if existing_u is None:
+            conn.execute(
+                """
+                INSERT INTO users (id, email, full_name, phone, password_hash, account_type, is_active, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, 'RESTAURANT', 1, ?, ?)
+                """,
+                (uid, email, name, phone, hash_password(pwd), now_iso, now_iso),
+            )
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO customer_profiles (user_id, diet_preference, allergens_json, allergen_ingredients_json, spice_level, default_budget, favourite_restaurant_ids_json, updated_at)
+                VALUES (?, 'ANY', '[]', '[]', 'MEDIUM', 450, '[]', ?)
+                """,
+                (uid, now_iso),
+            )
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO restaurant_memberships (
+                id, user_id, restaurant_id, membership_role, station_label,
+                is_active, created_by_user_id, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)
+            """,
+            (f"mem-seed-{uid[-12:]}", uid, rest_id, role, station, created_by, now_iso, now_iso),
+        )
+
+    # Separate seed customer for historical restaurant orders (never pollutes arjun@twiggy.local)
+    existing_sc = conn.execute(
+        "SELECT id FROM users WHERE email = ?", (DEMO_SEED_CUSTOMER_EMAIL,)
+    ).fetchone()
+    if existing_sc is None:
+        conn.execute(
+            """
+            INSERT INTO users (id, email, full_name, phone, password_hash, account_type, is_active, created_at, updated_at)
+            VALUES (?, ?, 'Kavya Subramanian', '+91 98450 55412', ?, 'CUSTOMER', 1, ?, ?)
+            """,
+            (DEMO_SEED_CUSTOMER_ID, DEMO_SEED_CUSTOMER_EMAIL, hash_password(DEMO_CUSTOMER_PASSWORD), now_iso, now_iso),
+        )
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO customer_profiles (user_id, diet_preference, allergens_json, allergen_ingredients_json, spice_level, default_budget, favourite_restaurant_ids_json, updated_at)
+            VALUES (?, 'VEG', '["Dairy"]', '[]', 'MEDIUM', 400, '[]', ?)
+            """,
+            (DEMO_SEED_CUSTOMER_ID, now_iso),
+        )
+
+    # Seed historical & live orders only once for this restaurant
+    seeded_check = conn.execute(
+        "SELECT COUNT(*) AS cnt FROM orders WHERE id LIKE 'TWG-SEED-%'"
+    ).fetchone()
+    if seeded_check and int(seeded_check["cnt"]) == 0:
+        now_dt = datetime.now(timezone.utc)
+        addr_json = json.dumps(
+            {
+                "label": "Home",
+                "line1": "14, 4th Cross, Defence Colony",
+                "landmark": "Near CMH Park",
+                "area": "Indiranagar",
+                "city": "Bengaluru",
+                "pincode": "560038",
+                "lat": 12.9718,
+                "lng": 77.6435,
+            }
+        )
+
+        # (suffix, days_ago, status, handler_id, item_list, discount, settlement_status, partner_id, note)
+        order_specs = [
+            ("001", 6, "DELIVERED", DEMO_HANDLER_1_ID, [("dish-ghee-podi-dosa", "Crispy Ghee Podi Roast Dosa", 145, 2, True, False, [])], 0, "CREDITED", "dp-001", ""),
+            ("002", 6, "DELIVERED", DEMO_HANDLER_2_ID, [("dish-open-butter-masala", "Davangere Benne Open Masala", 139, 3, True, False, [])], 40, "CREDITED", "dp-002", ""),
+            ("003", 5, "DELIVERED", DEMO_HANDLER_1_ID, [("dish-thatte-idli", "Mallige Thatte Idli with Podi", 99, 2, True, False, []), ("dish-filter-kaapi", "Degree Brass Filter Kaapi", 69, 2, True, False, [])], 0, "CREDITED", "dp-003", ""),
+            ("004", 5, "DELIVERED", DEMO_OWNER_ID, [("dish-ghee-podi-dosa", "Crispy Ghee Podi Roast Dosa", 145, 3, True, False, []), ("dish-kesari-bath", "Pineapple Rava Kesari Bath", 89, 1, True, False, [])], 50, "CREDITED", "dp-001", ""),
+            ("005", 4, "DELIVERED", DEMO_HANDLER_2_ID, [("dish-open-butter-masala", "Davangere Benne Open Masala", 139, 2, True, False, []), ("dish-filter-kaapi", "Degree Brass Filter Kaapi", 69, 2, True, False, [])], 0, "CREDITED", "dp-004", ""),
+            ("006", 4, "DELIVERED", DEMO_HANDLER_1_ID, [("dish-ghee-podi-dosa", "Crispy Ghee Podi Roast Dosa", 145, 4, True, False, [])], 60, "CREDITED", "dp-002", ""),
+            ("007", 3, "DELIVERED", DEMO_HANDLER_1_ID, [("dish-thatte-idli", "Mallige Thatte Idli with Podi", 99, 3, True, False, []), ("dish-kesari-bath", "Pineapple Rava Kesari Bath", 89, 2, True, False, [])], 0, "CREDITED", "dp-003", ""),
+            ("008", 3, "DELIVERED", DEMO_OWNER_ID, [("dish-ghee-podi-dosa", "Crispy Ghee Podi Roast Dosa", 145, 2, True, False, []), ("dish-open-butter-masala", "Davangere Benne Open Masala", 139, 2, True, False, [])], 50, "CREDITED", "dp-004", ""),
+            ("009", 2, "DELIVERED", DEMO_HANDLER_2_ID, [("dish-ghee-podi-dosa", "Crispy Ghee Podi Roast Dosa", 145, 3, True, False, []), ("dish-filter-kaapi", "Degree Brass Filter Kaapi", 69, 3, True, False, [])], 0, "CREDITED", "dp-001", ""),
+            ("010", 2, "DELIVERED", DEMO_HANDLER_1_ID, [("dish-open-butter-masala", "Davangere Benne Open Masala", 139, 4, True, False, [])], 50, "CREDITED", "dp-002", ""),
+            ("011", 1, "DELIVERED", DEMO_HANDLER_2_ID, [("dish-ghee-podi-dosa", "Crispy Ghee Podi Roast Dosa", 145, 3, True, False, []), ("dish-kesari-bath", "Pineapple Rava Kesari Bath", 89, 2, True, False, [])], 40, "CREDITED", "dp-003", ""),
+            ("012", 1, "DELIVERED", DEMO_OWNER_ID, [("dish-thatte-idli", "Mallige Thatte Idli with Podi", 99, 4, True, False, []), ("dish-filter-kaapi", "Degree Brass Filter Kaapi", 69, 2, True, False, [])], 0, "CREDITED", "dp-004", ""),
+            # Today delivered orders currently in CACHED status waiting for settlement / early claim
+            ("101", 0, "DELIVERED", DEMO_HANDLER_1_ID, [("dish-ghee-podi-dosa", "Crispy Ghee Podi Roast Dosa", 145, 2, True, False, []), ("dish-filter-kaapi", "Degree Brass Filter Kaapi", 69, 2, True, False, [])], 0, "CACHED", "dp-001", ""),
+            ("102", 0, "DELIVERED", DEMO_HANDLER_2_ID, [("dish-open-butter-masala", "Davangere Benne Open Masala", 139, 3, True, False, []), ("dish-kesari-bath", "Pineapple Rava Kesari Bath", 89, 1, True, False, [])], 30, "CACHED", "dp-002", ""),
+            # Live kitchen tickets
+            ("201", 0, "CONFIRMED", None, [("dish-ghee-podi-dosa", "Crispy Ghee Podi Roast Dosa", 145, 2, True, True, ["Ghee"]), ("dish-thatte-idli", "Mallige Thatte Idli with Podi", 99, 1, True, False, [])], 0, "PENDING", "dp-003", "Pack sambar separately and keep crisp"),
+            ("202", 0, "PREPARING", DEMO_HANDLER_1_ID, [("dish-open-butter-masala", "Davangere Benne Open Masala", 139, 2, True, False, []), ("dish-filter-kaapi", "Degree Brass Filter Kaapi", 69, 1, True, False, [])], 0, "PENDING", "dp-004", "Less spicy chutney please"),
+        ]
+
+        credited_total = 0
+        batch_id = "SETTLE-SEED-PREV"
+        prev_gross = 0
+        prev_comm = 0
+        prev_net = 0
+        prev_count = 0
+        prev_bdate = get_ist_business_date(now_dt - timedelta(days=1))
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO restaurant_settlement_batches (
+                id, restaurant_id, business_date, trigger_type, claim_number,
+                order_count, gross_total, commission_total, net_credited_amount,
+                initiated_by_user_id, created_at
+            ) VALUES (?, ?, ?, 'END_OF_DAY', NULL, 0, 0, 0, 0, NULL, ?)
+            """,
+            (batch_id, SEED_RESTAURANT_ID, prev_bdate, (now_dt - timedelta(days=1)).isoformat()),
+        )
+
+        for suffix, days_ago, st, h_id, raw_items, disc, settle_st, partner_id, cook_note in order_specs:
+            order_id = f"TWG-SEED-{suffix}"
+            ts_dt = now_dt - timedelta(days=days_ago, hours=1 if days_ago == 0 else 3)
+            ts = ts_dt.isoformat()
+            bdate = get_ist_business_date(ts_dt)
+            ensure_business_day(conn, SEED_RESTAURANT_ID, bdate)
+
+            items_payload = []
+            item_total = 0
+            food_cost = 0
+            for idx, (mid, nm, price, qty, is_veg, warn, matched) in enumerate(raw_items):
+                line_total = price * qty
+                item_total += line_total
+                food_cost += round(line_total * 0.36)
+                note = "For guest: severe ghee allergy — cook on clean pan" if (suffix == "201" and idx == 0) else ""
+                items_payload.append(
+                    {
+                        "menu_item_id": mid,
+                        "name": nm,
+                        "unit_price": price,
+                        "quantity": qty,
+                        "line_total": line_total,
+                        "is_veg": is_veg,
+                        "allergens": ["Dairy"] if is_veg else [],
+                        "dish_allergens": ["Dairy"] if is_veg else [],
+                        "matched_allergens": matched,
+                        "has_allergen_warning": warn,
+                        "allergen_note": note,
+                    }
+                )
+            gross = max(0, item_total - disc)
+            comm = round(gross * 0.12)
+            net = gross - comm
+            profit = net - food_cost
+            tax = round(gross * 0.05)
+            grand = gross + 29 + 6 + tax
+
+            conn.execute(
+                """
+                INSERT INTO orders (
+                    id, user_id, restaurant_id, address_snapshot_json, items_snapshot_json,
+                    item_total, delivery_fee, platform_fee, tax_amount, discount_amount,
+                    tip_amount, grand_total, coupon_code, payment_method,
+                    cooking_instructions, opt_out_cutlery, status, assigned_partner_id,
+                    handled_by_user_id, packed_at, ready_at, picked_up_at, delivered_at,
+                    settlement_status, placed_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 29, 6, ?, ?, 0, ?, NULL, 'UPI', ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    order_id,
+                    DEMO_SEED_CUSTOMER_ID,
+                    SEED_RESTAURANT_ID,
+                    addr_json,
+                    json.dumps(items_payload),
+                    item_total,
+                    tax,
+                    disc,
+                    grand,
+                    cook_note,
+                    st,
+                    partner_id,
+                    h_id,
+                    ts if st == "DELIVERED" else None,
+                    ts if st == "DELIVERED" else None,
+                    ts if st == "DELIVERED" else None,
+                    ts if st == "DELIVERED" else None,
+                    settle_st,
+                    ts,
+                    ts,
+                ),
+            )
+
+            if settle_st == "CREDITED":
+                prev_gross += gross
+                prev_comm += comm
+                prev_net += net
+                prev_count += 1
+                credited_total += net
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO restaurant_payment_cache (
+                        id, restaurant_id, business_date, order_id,
+                        gross_amount, commission_amount, food_cost_amount, net_amount, profit_amount,
+                        status, settlement_batch_id, cached_at, credited_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'CREDITED', ?, ?, ?)
+                    """,
+                    (
+                        f"cache-seed-{suffix}",
+                        SEED_RESTAURANT_ID,
+                        bdate,
+                        order_id,
+                        gross,
+                        comm,
+                        food_cost,
+                        net,
+                        profit,
+                        batch_id,
+                        ts,
+                        ts,
+                    ),
+                )
+            elif settle_st == "CACHED":
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO restaurant_payment_cache (
+                        id, restaurant_id, business_date, order_id,
+                        gross_amount, commission_amount, food_cost_amount, net_amount, profit_amount,
+                        status, cached_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'CACHED', ?)
+                    """,
+                    (
+                        f"cache-seed-{suffix}",
+                        SEED_RESTAURANT_ID,
+                        bdate,
+                        order_id,
+                        gross,
+                        comm,
+                        food_cost,
+                        net,
+                        profit,
+                        ts,
+                    ),
+                )
+
+        if prev_count > 0:
+            conn.execute(
+                """
+                UPDATE restaurant_settlement_batches
+                SET order_count = ?, gross_total = ?, commission_total = ?, net_credited_amount = ?
+                WHERE id = ?
+                """,
+                (prev_count, prev_gross, prev_comm, prev_net, batch_id),
+            )
+            conn.execute(
+                "UPDATE restaurants SET credited_balance = ? WHERE id = ?",
+                (credited_total, SEED_RESTAURANT_ID),
+            )
+
+    # Seed verified customer reviews
+    existing_rev = conn.execute(
+        "SELECT COUNT(*) AS cnt FROM restaurant_reviews WHERE restaurant_id = ?",
+        (SEED_RESTAURANT_ID,),
+    ).fetchone()
+    if existing_rev and int(existing_rev["cnt"]) == 0:
+        now_dt = datetime.now(timezone.utc)
+        reviews = [
+            ("rev-001", "Ananya Kulkarni", 5, "Crispy Ghee Podi Roast Dosa", "Arrived steaming crisp with generous podi and balanced coconut chutney.", 0),
+            ("rev-002", "Vikram Joshi", 5, "Davangere Benne Open Masala", "Best benne dosa in Indiranagar. Tamper-evident QR seal was intact on pickup.", 1),
+            ("rev-003", "Sneha Rao", 4, "Mallige Thatte Idli with Podi", "Super fluffy idlis! Slightly more sambar would make it a 5/5.", 2),
+            ("rev-004", "Harish Bhat", 5, "Degree Brass Filter Kaapi", "Strong, frothy decoction — packed hot without spilling a drop.", 2),
+            ("rev-005", "Neha Verma", 5, "Crispy Ghee Podi Roast Dosa", "Thank you for respecting my dairy allergen note on the packing slip!", 3),
+            ("rev-006", "Siddharth Nair", 4, "Pineapple Rava Kesari Bath", "Comforting sweet finish, not overly sugary.", 4),
+            ("rev-007", "Meenakshi S.", 5, "Davangere Benne Open Masala", "Consistently quick kitchen turnaround every weekend morning.", 5),
+            ("rev-008", "Pranav Menon", 3, "Mallige Thatte Idli with Podi", "Taste was good but delivery took a few extra minutes in rain.", 6),
+        ]
+        for rid, cname, rating, dish, comment, d_ago in reviews:
+            conn.execute(
+                """
+                INSERT INTO restaurant_reviews (id, restaurant_id, order_id, customer_name, rating, dish_highlight, comment, created_at)
+                VALUES (?, ?, NULL, ?, ?, ?, ?, ?)
+                """,
+                (rid, SEED_RESTAURANT_ID, cname, rating, dish, comment, (now_dt - timedelta(days=d_ago)).isoformat()),
+            )
+
+
+def _seed_delivery_partner_data(conn, now_iso: str) -> None:
+    """Idempotently seed DELIVERY_PARTNER accounts linked to delivery_partner_directory + payout/tip backfill."""
+    for (
+        dp_id,
+        uid,
+        email,
+        full_name,
+        phone,
+        password,
+        vehicle,
+        rating,
+        rating_count,
+        lat,
+        lng,
+    ) in DELIVERY_PARTNER_ACCOUNTS:
+        existing_u = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+        if existing_u is None:
+            conn.execute(
+                """
+                INSERT INTO users (id, email, full_name, phone, password_hash, account_type, is_active, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, 'DELIVERY_PARTNER', 1, ?, ?)
+                """,
+                (uid, email, full_name, phone, hash_password(password), now_iso, now_iso),
+            )
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO customer_profiles (user_id, diet_preference, allergens_json, allergen_ingredients_json, spice_level, default_budget, favourite_restaurant_ids_json, updated_at)
+            VALUES (?, 'ANY', '[]', '[]', 'MEDIUM', 450, '[]', ?)
+            """,
+            (uid, now_iso),
+        )
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO customer_addresses (id, user_id, label, line1, landmark, area, city, pincode, lat, lng, is_default, created_at)
+            VALUES (?, ?, 'Home', '100 Feet Road, Indiranagar', 'Near CMH Metro', 'Indiranagar', 'Bengaluru', '560038', ?, ?, 1, ?)
+            """,
+            (f"addr-seed-{dp_id}", uid, lat, lng, now_iso),
+        )
+        existing_dp = conn.execute(
+            "SELECT id, user_id FROM delivery_partner_directory WHERE id = ?", (dp_id,)
+        ).fetchone()
+        if existing_dp is None:
+            conn.execute(
+                """
+                INSERT INTO delivery_partner_directory (
+                    id, user_id, display_name, vehicle_label, rating, rating_count,
+                    availability_status, current_lat, current_lng, location_updated_at, is_active
+                ) VALUES (?, ?, ?, ?, ?, ?, 'AVAILABLE', ?, ?, ?, 1)
+                """,
+                (dp_id, uid, full_name, vehicle, rating, rating_count, lat, lng, now_iso),
+            )
+        elif not existing_dp["user_id"]:
+            conn.execute(
+                """
+                UPDATE delivery_partner_directory
+                SET user_id = ?, rating = ?, rating_count = ?,
+                    current_lat = ?, current_lng = ?,
+                    location_updated_at = COALESCE(location_updated_at, ?)
+                WHERE id = ?
+                """,
+                (uid, rating, rating_count, lat, lng, now_iso, dp_id),
+            )
+
+    # Idempotent backfill of partner payouts and customer tips on seeded orders
+    # (does not mutate restaurant gross/net/commission caches)
+    conn.execute(
+        """
+        UPDATE orders
+        SET partner_payout_amount = 35
+        WHERE id LIKE 'TWG-SEED-%' AND (partner_payout_amount IS NULL OR partner_payout_amount = 0)
+        """
+    )
+    conn.execute(
+        """
+        UPDATE orders
+        SET dispatch_status = CASE
+            WHEN status = 'DELIVERED' THEN 'DELIVERED'
+            WHEN status = 'CANCELLED' THEN 'CANCELLED'
+            WHEN status IN ('PICKED_UP', 'ON_THE_WAY') THEN 'PICKED_UP'
+            WHEN assigned_partner_id IS NULL THEN 'WAITING_FOR_PARTNER'
+            ELSE 'ASSIGNED'
+        END
+        WHERE id LIKE 'TWG-SEED-%' AND (dispatch_status IS NULL OR dispatch_status = '')
+        """
+    )
+    for oid, tip_amt in SEED_DELIVERY_TIPS.items():
+        conn.execute(
+            """
+            UPDATE orders
+            SET tip_amount = ?
+            WHERE id = ? AND (tip_amount IS NULL OR tip_amount = 0)
+            """,
+            (tip_amt, oid),
+        )

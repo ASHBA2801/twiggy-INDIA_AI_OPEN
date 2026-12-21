@@ -46,11 +46,26 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   // Keep the active workspace in sync with the current route (if authorized).
   useEffect(() => {
-    const fromPath: WorkspaceType | null = pathname.startsWith("/restaurant")
+    const isRestaurantPath =
+      pathname === "/restaurant" || pathname.startsWith("/restaurant/");
+    const isDeliveryPath =
+      pathname === "/delivery" || pathname.startsWith("/delivery/");
+    const isCustomerPath =
+      pathname === "/restaurants" ||
+      pathname.startsWith("/restaurants/") ||
+      pathname === "/orders" ||
+      pathname.startsWith("/orders/") ||
+      pathname === "/cart" ||
+      pathname === "/profile" ||
+      pathname === "/genie";
+
+    const fromPath: WorkspaceType | null = isRestaurantPath
       ? "RESTAURANT"
-      : pathname.startsWith("/delivery")
+      : isDeliveryPath
         ? "DELIVERY"
-        : null;
+        : isCustomerPath
+          ? "CUSTOMER"
+          : null;
     if (fromPath && allowedWorkspaces.includes(fromPath)) setActive(fromPath);
   }, [pathname, allowedWorkspaces]);
 
@@ -59,7 +74,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (!user || !allowedWorkspaces.includes(target)) return false;
       setActive(target);
       window.localStorage.setItem(storageKey(user.id), target);
-      router.push(WORKSPACES[target].defaultRoute);
+
+      let destination = WORKSPACES[target].defaultRoute;
+      if (target === "RESTAURANT") {
+        const isOwner = (user.restaurantMemberships ?? []).some(
+          (m) => m.role === "OWNER",
+        );
+        destination = isOwner ? "/restaurant/owner" : "/restaurant/handler";
+      }
+      router.push(destination);
       return true;
     },
     [user, allowedWorkspaces, router],

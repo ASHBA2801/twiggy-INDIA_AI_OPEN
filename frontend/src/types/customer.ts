@@ -19,13 +19,18 @@ export interface MenuItem {
   protein_g: number;
   carbs_g: number;
   fat_g: number;
+  fiber_g?: number;
+  serving_weight_g?: number;
   rating: number;
   rating_count: number;
   ingredients: IngredientItem[];
   allergens: string[];
+  dietary_tags?: string[];
+  nutrition_source?: string;
   matched_allergens?: string[];
   has_allergen_warning?: boolean;
   is_available: boolean;
+  available_stock?: number;
 }
 
 export interface RestaurantSummary {
@@ -92,6 +97,8 @@ export interface CartItem {
   matched_allergens?: string[];
   has_allergen_warning?: boolean;
   allergen_note?: string;
+  available_stock?: number;
+  is_available?: boolean;
 }
 
 export interface CartBill {
@@ -133,6 +140,8 @@ export interface CustomerOrder {
   cooking_instructions: string;
   opt_out_cutlery: boolean;
   status: string;
+  dispatch_status?: string;
+  package_tracking_live?: boolean;
   /** Only the single delivery partner assigned to THIS order is exposed. */
   delivery_partner_name: string | null;
   delivery_vehicle: string | null;
@@ -151,6 +160,8 @@ export interface TrackingTimelineStep {
 export interface TrackingPacket {
   order_id: string;
   status: string;
+  dispatch_status?: string;
+  package_tracking_live?: boolean;
   progress_pct: number;
   eta_minutes: number;
   rider_lat: number;

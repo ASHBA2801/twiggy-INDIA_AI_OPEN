@@ -1,11 +1,5 @@
-﻿import { PageShell } from "@/components/ui/page-shell";
+import { redirect } from "next/navigation";
 
 export default function Page() {
-  return (
-    <PageShell
-      title="Restaurant Orders"
-      description="Incoming order management."
-      planned={["Accept or reject orders", "Preparation status updates", "Order history"]}
-    />
-  );
+  redirect("/restaurant/owner/orders");
 }

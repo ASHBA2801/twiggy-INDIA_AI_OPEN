@@ -58,10 +58,15 @@ export function FoodCard({
   const isAllergenFlagged = Boolean(
     item.has_allergen_warning && item.matched_allergens && item.matched_allergens.length > 0,
   );
+  const availableStock = item.available_stock;
+  const hasStockInfo = typeof availableStock === "number";
+  const isOutOfStock = !item.is_available || (hasStockInfo && availableStock <= 0);
+  const isLowStock = !isOutOfStock && hasStockInfo && availableStock > 0 && availableStock <= 5;
+  const atStockCap = hasStockInfo && quantity >= availableStock;
 
   return (
     <article
-      className={`food-card${pressing ? " pressing" : ""}${isAllergenFlagged ? " allergen-greyed" : ""}`}
+      className={`food-card${pressing ? " pressing" : ""}${isAllergenFlagged ? " allergen-greyed" : ""}${isOutOfStock ? " out-of-stock" : ""}`}
       data-testid={`food-card-${item.id}`}
       data-allergen-flagged={isAllergenFlagged ? "true" : "false"}
       onPointerDown={handlePointerDown}
@@ -113,9 +118,18 @@ export function FoodCard({
                 <StarIcon size={12} /> {item.rating.toFixed(1)}
               </span>
               <span className="num" style={{ fontSize: 12, color: "var(--muted)" }}>
-                {item.calories} kcal
+                {item.calories} kcal · {item.protein_g}g P
               </span>
             </div>
+            {(item.dietary_tags ?? []).length > 0 && (
+              <div className="dietary-tags-row" style={{ marginTop: 6 }}>
+                {(item.dietary_tags ?? []).slice(0, 3).map((tag) => (
+                  <span key={tag} className="dietary-tag-pill">
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
           <button
@@ -134,11 +148,34 @@ export function FoodCard({
       </div>
 
       <div className="food-card-footer">
-        <span className="hold-hint">
-          {item.ingredients.length} ingredients · Hold or maximize
-        </span>
+        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          <span className="hold-hint">
+            {item.ingredients.length} ingredients · Hold or maximize
+          </span>
+          {hasStockInfo && (
+            <span
+              className={`num stock-hint${isOutOfStock ? " out" : isLowStock ? " low" : ""}`}
+              data-testid={`food-card-stock-${item.id}`}
+            >
+              {isOutOfStock
+                ? "Out of stock"
+                : isLowStock
+                  ? `Only ${availableStock} left`
+                  : `${availableStock} in stock`}
+            </span>
+          )}
+        </div>
 
-        {quantity === 0 ? (
+        {isOutOfStock ? (
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled
+            style={{ minHeight: 38, padding: "0 14px", opacity: 0.65, cursor: "not-allowed" }}
+          >
+            Out of Stock
+          </button>
+        ) : quantity === 0 ? (
           <button
             type="button"
             className="btn-secondary"
@@ -167,6 +204,8 @@ export function FoodCard({
             <button
               type="button"
               aria-label={`Add one more ${item.name}`}
+              disabled={atStockCap}
+              style={{ opacity: atStockCap ? 0.45 : 1, cursor: atStockCap ? "not-allowed" : "pointer" }}
               onClick={() => onAdd(item)}
             >
               +

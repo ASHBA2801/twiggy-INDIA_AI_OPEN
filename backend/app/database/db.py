@@ -1,44 +1,135 @@
-"""SQLite database initialization and connection helpers for Twiggy.
+"""Database connection & schema initialization for Twiggy.
 
-Uses short-lived connections per operation with WAL mode and foreign keys enabled.
-Respects settings.database_path (overrideable via TWIGGY_DB_PATH for tests).
+Primary runtime database: PostgreSQL (configured via `DATABASE_URL` in `backend/.env`)
+using `psycopg` 3 with `dict_row` rows.
+
+Isolated test override: when `TWIGGY_DB_PATH` is explicitly set (e.g. pytest `tmp_path`
+fixtures), a short-lived SQLite connection is used so automated tests never mutate the
+live PostgreSQL database.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 from app.core.config import settings
 
+_INSERT_OR_IGNORE_RE = re.compile(r"\bINSERT\s+OR\s+IGNORE\s+INTO\b", re.IGNORECASE)
+
+
+def _translate_sql_for_postgres(sql: str) -> str:
+    """Convert minimal SQLite parameter/insert idioms to PostgreSQL syntax."""
+    translated = _INSERT_OR_IGNORE_RE.sub("INSERT INTO", sql)
+    needs_on_conflict = translated != sql
+    translated = translated.replace("?", "%s")
+    if needs_on_conflict and "ON CONFLICT" not in translated.upper():
+        stripped = translated.rstrip()
+        if stripped.endswith(";"):
+            translated = stripped[:-1] + " ON CONFLICT DO NOTHING;"
+        else:
+            translated = stripped + " ON CONFLICT DO NOTHING"
+    return translated
+
+
+class _PgCompatConnection:
+    """Thin adapter giving `psycopg.Connection` the same `.execute()`/`.executescript()` interface."""
+
+    def __init__(self, conn: Any) -> None:
+        self._conn = conn
+
+    def execute(self, sql: str, params: Sequence[Any] | None = None) -> Any:
+        pg_sql = _translate_sql_for_postgres(sql)
+        if params is None:
+            return self._conn.execute(pg_sql)
+        return self._conn.execute(pg_sql, tuple(params))
+
+    def executescript(self, script: str) -> None:
+        for statement in script.split(";"):
+            stmt = statement.strip()
+            if stmt:
+                self._conn.execute(stmt)
+
+    def commit(self) -> None:
+        self._conn.commit()
+
+    def rollback(self) -> None:
+        self._conn.rollback()
+
+    def close(self) -> None:
+        self._conn.close()
+
+
+def using_postgres() -> bool:
+    """Use PostgreSQL whenever `TWIGGY_DB_PATH` is not explicitly set for isolated tests."""
+    if os.getenv("TWIGGY_DB_PATH"):
+        return False
+    db_url = os.getenv("DATABASE_URL") or settings.database_url
+    if not db_url:
+        raise RuntimeError(
+            "DATABASE_URL is not configured. Copy backend/.env.example to backend/.env "
+            "and set DATABASE_URL to your PostgreSQL connection string."
+        )
+    return True
+
+
+def resolve_database_url() -> str:
+    db_url = os.getenv("DATABASE_URL") or settings.database_url
+    if not db_url:
+        raise RuntimeError(
+            "DATABASE_URL is not configured. Copy backend/.env.example to backend/.env "
+            "and set DATABASE_URL to your PostgreSQL connection string."
+        )
+    return db_url
+
 
 def resolve_db_path() -> Path:
-    env_override = os.getenv("TWIGGY_DB_PATH")
-    return Path(env_override if env_override else settings.database_path)
+    env_override = os.getenv("TWIGGY_DB_PATH") or settings.database_path
+    if not env_override:
+        raise RuntimeError("TWIGGY_DB_PATH is not set.")
+    return Path(env_override)
 
 
 @contextmanager
-def get_connection() -> Iterator[sqlite3.Connection]:
+def get_connection() -> Iterator[Any]:
+    if using_postgres():
+        import psycopg
+        from psycopg.rows import dict_row
+
+        raw_conn = psycopg.connect(resolve_database_url(), row_factory=dict_row)
+        conn = _PgCompatConnection(raw_conn)
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        return
+
     db_path = resolve_db_path()
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_path), check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL;")
-    conn.execute("PRAGMA foreign_keys=ON;")
+    conn_sqlite = sqlite3.connect(str(db_path), check_same_thread=False)
+    conn_sqlite.row_factory = sqlite3.Row
+    conn_sqlite.execute("PRAGMA journal_mode=WAL;")
+    conn_sqlite.execute("PRAGMA foreign_keys=ON;")
     try:
-        yield conn
-        conn.commit()
+        yield conn_sqlite
+        conn_sqlite.commit()
     except Exception:
-        conn.rollback()
+        conn_sqlite.rollback()
         raise
     finally:
-        conn.close()
+        conn_sqlite.close()
 
 
-SCHEMA_SQL = """
+POSTGRES_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
     email TEXT UNIQUE NOT NULL,
@@ -71,8 +162,8 @@ CREATE TABLE IF NOT EXISTS customer_addresses (
     area TEXT NOT NULL,
     city TEXT NOT NULL DEFAULT 'Bengaluru',
     pincode TEXT NOT NULL DEFAULT '560038',
-    lat REAL NOT NULL,
-    lng REAL NOT NULL,
+    lat DOUBLE PRECISION NOT NULL,
+    lng DOUBLE PRECISION NOT NULL,
     is_default INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 );
@@ -82,19 +173,22 @@ CREATE TABLE IF NOT EXISTS restaurants (
     name TEXT NOT NULL,
     slug TEXT UNIQUE NOT NULL,
     cuisine_tags_json TEXT NOT NULL,
-    rating REAL NOT NULL,
+    rating DOUBLE PRECISION NOT NULL,
     rating_count INTEGER NOT NULL,
     delivery_time_mins INTEGER NOT NULL,
     cost_for_two INTEGER NOT NULL,
-    distance_base_km REAL NOT NULL,
-    lat REAL NOT NULL,
-    lng REAL NOT NULL,
+    distance_base_km DOUBLE PRECISION NOT NULL,
+    lat DOUBLE PRECISION NOT NULL,
+    lng DOUBLE PRECISION NOT NULL,
     locality TEXT NOT NULL,
     offer_text TEXT NOT NULL DEFAULT '',
     is_pure_veg INTEGER NOT NULL DEFAULT 0,
     fssai_license TEXT NOT NULL,
     hero_theme TEXT NOT NULL,
-    is_open INTEGER NOT NULL DEFAULT 1
+    is_open INTEGER NOT NULL DEFAULT 1,
+    credited_balance INTEGER NOT NULL DEFAULT 0,
+    commission_rate_pct INTEGER NOT NULL DEFAULT 12,
+    prep_sla_mins INTEGER NOT NULL DEFAULT 20
 );
 
 CREATE TABLE IF NOT EXISTS menu_items (
@@ -111,11 +205,22 @@ CREATE TABLE IF NOT EXISTS menu_items (
     protein_g INTEGER NOT NULL,
     carbs_g INTEGER NOT NULL,
     fat_g INTEGER NOT NULL,
-    rating REAL NOT NULL,
+    fiber_g INTEGER NOT NULL DEFAULT 3,
+    serving_weight_g INTEGER NOT NULL DEFAULT 250,
+    rating DOUBLE PRECISION NOT NULL,
     rating_count INTEGER NOT NULL,
     ingredients_json TEXT NOT NULL,
     allergens_json TEXT NOT NULL,
-    is_available INTEGER NOT NULL DEFAULT 1
+    dietary_tags_json TEXT NOT NULL DEFAULT '[]',
+    nutrition_source TEXT NOT NULL DEFAULT 'AI Agent · IFCT & USDA Culinary Reference',
+    is_available INTEGER NOT NULL DEFAULT 1,
+    food_cost_pct INTEGER NOT NULL DEFAULT 36,
+    stock_quantity INTEGER NOT NULL DEFAULT 35,
+    reserved_quantity INTEGER NOT NULL DEFAULT 0,
+    opening_stock_quantity INTEGER NOT NULL DEFAULT 35,
+    picked_up_count INTEGER NOT NULL DEFAULT 0,
+    manual_out_of_stock INTEGER NOT NULL DEFAULT 0,
+    last_stocked_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS carts (
@@ -136,13 +241,27 @@ CREATE TABLE IF NOT EXISTS cart_items (
     PRIMARY KEY (user_id, menu_item_id)
 );
 
--- Internal-only table used to assign ONE delivery partner to a customer's order.
--- Never exposed as a list/directory endpoint to customer users.
 CREATE TABLE IF NOT EXISTS delivery_partner_directory (
     id TEXT PRIMARY KEY,
+    user_id TEXT UNIQUE REFERENCES users(id),
     display_name TEXT NOT NULL,
     vehicle_label TEXT NOT NULL,
+    rating DOUBLE PRECISION NOT NULL DEFAULT 4.8,
+    rating_count INTEGER NOT NULL DEFAULT 120,
+    availability_status TEXT NOT NULL DEFAULT 'AVAILABLE' CHECK (availability_status IN ('AVAILABLE', 'BUSY', 'NOT_AVAILABLE')),
+    current_lat DOUBLE PRECISION NOT NULL DEFAULT 12.9716,
+    current_lng DOUBLE PRECISION NOT NULL DEFAULT 77.6412,
+    location_updated_at TEXT,
     is_active INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS delivery_location_logs (
+    id TEXT PRIMARY KEY,
+    partner_id TEXT NOT NULL REFERENCES delivery_partner_directory(id) ON DELETE CASCADE,
+    lat DOUBLE PRECISION NOT NULL,
+    lng DOUBLE PRECISION NOT NULL,
+    heading DOUBLE PRECISION,
+    recorded_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS orders (
@@ -162,32 +281,276 @@ CREATE TABLE IF NOT EXISTS orders (
     payment_method TEXT NOT NULL,
     cooking_instructions TEXT NOT NULL DEFAULT '',
     opt_out_cutlery INTEGER NOT NULL DEFAULT 0,
-    status TEXT NOT NULL CHECK (status IN ('CONFIRMED', 'PREPARING', 'PICKED_UP', 'ON_THE_WAY', 'DELIVERED', 'CANCELLED')),
+    status TEXT NOT NULL CHECK (status IN ('CONFIRMED', 'PREPARING', 'PACKED', 'ORDER_READY', 'PICKED_UP', 'ON_THE_WAY', 'DELIVERED', 'CANCELLED')),
     assigned_partner_id TEXT REFERENCES delivery_partner_directory(id),
+    handled_by_user_id TEXT REFERENCES users(id),
+    packed_at TEXT,
+    ready_at TEXT,
+    picked_up_at TEXT,
+    delivered_at TEXT,
+    settlement_status TEXT NOT NULL DEFAULT 'PENDING',
+    stock_state TEXT NOT NULL DEFAULT 'NONE',
+    dispatch_status TEXT NOT NULL DEFAULT 'ASSIGNED',
+    waitlist_reason TEXT NOT NULL DEFAULT '',
+    assigned_at TEXT,
+    partner_payout_amount INTEGER NOT NULL DEFAULT 0,
+    estimated_delivery_mins INTEGER NOT NULL DEFAULT 28,
     placed_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS restaurant_memberships (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+    membership_role TEXT NOT NULL CHECK (membership_role IN ('OWNER', 'HANDLER')),
+    station_label TEXT NOT NULL DEFAULT 'General Kitchen',
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_by_user_id TEXT REFERENCES users(id),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (user_id, restaurant_id)
+);
+
+CREATE TABLE IF NOT EXISTS pickup_qr_keys (
+    qr_key TEXT PRIMARY KEY CHECK (length(qr_key) = 6),
+    order_id TEXT UNIQUE NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+    qr_payload TEXT NOT NULL,
+    qr_svg TEXT NOT NULL,
+    label_pasted INTEGER NOT NULL DEFAULT 0,
+    generated_by_user_id TEXT REFERENCES users(id),
+    generated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS qr_key_recycle_pool (
+    qr_key TEXT PRIMARY KEY CHECK (length(qr_key) = 6),
+    last_order_id TEXT NOT NULL,
+    release_reason TEXT NOT NULL,
+    released_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS delivery_partner_notifications (
+    id TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+    assigned_partner_id TEXT REFERENCES delivery_partner_directory(id),
+    status TEXT NOT NULL CHECK (status IN ('NOTIFIED', 'PICKED_UP', 'CANCELLED')),
+    pickup_locality TEXT NOT NULL,
+    drop_area TEXT NOT NULL,
+    notified_at TEXT NOT NULL,
+    picked_up_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS restaurant_business_days (
+    id TEXT PRIMARY KEY,
+    restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+    business_date TEXT NOT NULL,
+    early_claims_used INTEGER NOT NULL DEFAULT 0 CHECK (early_claims_used BETWEEN 0 AND 2),
+    auto_credited_at TEXT,
+    closed_at TEXT,
+    opening_stock_recorded_at TEXT,
+    opening_stock_by_user_id TEXT REFERENCES users(id),
+    UNIQUE (restaurant_id, business_date)
+);
+
+CREATE TABLE IF NOT EXISTS restaurant_settlement_batches (
+    id TEXT PRIMARY KEY,
+    restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+    business_date TEXT NOT NULL,
+    trigger_type TEXT NOT NULL CHECK (trigger_type IN ('EARLY_CLAIM', 'KITCHEN_CLOSED', 'END_OF_DAY')),
+    claim_number INTEGER,
+    order_count INTEGER NOT NULL,
+    gross_total INTEGER NOT NULL,
+    commission_total INTEGER NOT NULL,
+    net_credited_amount INTEGER NOT NULL,
+    initiated_by_user_id TEXT REFERENCES users(id),
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS restaurant_payment_cache (
+    id TEXT PRIMARY KEY,
+    restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+    business_date TEXT NOT NULL,
+    order_id TEXT UNIQUE NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    gross_amount INTEGER NOT NULL,
+    commission_amount INTEGER NOT NULL,
+    food_cost_amount INTEGER NOT NULL,
+    net_amount INTEGER NOT NULL,
+    profit_amount INTEGER NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('CACHED', 'CREDITED')),
+    settlement_batch_id TEXT REFERENCES restaurant_settlement_batches(id),
+    cached_at TEXT NOT NULL,
+    credited_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS restaurant_reviews (
+    id TEXT PRIMARY KEY,
+    restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+    order_id TEXT,
+    customer_name TEXT NOT NULL,
+    rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    dish_highlight TEXT NOT NULL DEFAULT '',
+    comment TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+"""
+
+SCHEMA_SQL = POSTGRES_SCHEMA_SQL.replace("DOUBLE PRECISION", "REAL")
+
+POSTGRES_ALTER_MIGRATIONS_SQL = """
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS fiber_g INTEGER NOT NULL DEFAULT 3;
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS serving_weight_g INTEGER NOT NULL DEFAULT 250;
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS dietary_tags_json TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS nutrition_source TEXT NOT NULL DEFAULT 'AI Agent · IFCT & USDA Culinary Reference';
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS stock_quantity INTEGER NOT NULL DEFAULT 35;
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS reserved_quantity INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS opening_stock_quantity INTEGER NOT NULL DEFAULT 35;
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS picked_up_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS manual_out_of_stock INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS last_stocked_at TEXT;
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS stock_state TEXT NOT NULL DEFAULT 'NONE';
+
+ALTER TABLE restaurant_business_days ADD COLUMN IF NOT EXISTS opening_stock_recorded_at TEXT;
+ALTER TABLE restaurant_business_days ADD COLUMN IF NOT EXISTS opening_stock_by_user_id TEXT REFERENCES users(id);
+
+ALTER TABLE delivery_partner_directory ADD COLUMN IF NOT EXISTS user_id TEXT UNIQUE REFERENCES users(id);
+ALTER TABLE delivery_partner_directory ADD COLUMN IF NOT EXISTS rating DOUBLE PRECISION NOT NULL DEFAULT 4.8;
+ALTER TABLE delivery_partner_directory ADD COLUMN IF NOT EXISTS rating_count INTEGER NOT NULL DEFAULT 120;
+ALTER TABLE delivery_partner_directory ADD COLUMN IF NOT EXISTS availability_status TEXT NOT NULL DEFAULT 'AVAILABLE';
+ALTER TABLE delivery_partner_directory ADD COLUMN IF NOT EXISTS current_lat DOUBLE PRECISION NOT NULL DEFAULT 12.9716;
+ALTER TABLE delivery_partner_directory ADD COLUMN IF NOT EXISTS current_lng DOUBLE PRECISION NOT NULL DEFAULT 77.6412;
+ALTER TABLE delivery_partner_directory ADD COLUMN IF NOT EXISTS location_updated_at TEXT;
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS dispatch_status TEXT NOT NULL DEFAULT 'ASSIGNED';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS waitlist_reason TEXT NOT NULL DEFAULT '';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS assigned_at TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS partner_payout_amount INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS estimated_delivery_mins INTEGER NOT NULL DEFAULT 28;
 """
 
 
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, ddl: str) -> None:
+    cols = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+
+
+def _migrate_orders_table_if_needed(conn: sqlite3.Connection) -> None:
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'orders'"
+    ).fetchone()
+    if row is None or not row["sql"]:
+        return
+    if "ORDER_READY" in row["sql"]:
+        return
+
+    existing_cols = {
+        r["name"] for r in conn.execute("PRAGMA table_info(orders)").fetchall()
+    }
+    base_cols = [
+        "id", "user_id", "restaurant_id", "address_snapshot_json", "items_snapshot_json",
+        "item_total", "delivery_fee", "platform_fee", "tax_amount", "discount_amount",
+        "tip_amount", "grand_total", "coupon_code", "payment_method",
+        "cooking_instructions", "opt_out_cutlery", "status", "assigned_partner_id",
+        "placed_at", "updated_at",
+    ]
+    copy_cols = [c for c in base_cols if c in existing_cols]
+    col_list = ", ".join(copy_cols)
+
+    conn.execute("PRAGMA foreign_keys=OFF;")
+    try:
+        conn.execute("DROP TABLE IF EXISTS orders_new")
+        conn.execute(
+            """
+            CREATE TABLE orders_new (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                restaurant_id TEXT NOT NULL REFERENCES restaurants(id),
+                address_snapshot_json TEXT NOT NULL,
+                items_snapshot_json TEXT NOT NULL,
+                item_total INTEGER NOT NULL,
+                delivery_fee INTEGER NOT NULL,
+                platform_fee INTEGER NOT NULL,
+                tax_amount INTEGER NOT NULL,
+                discount_amount INTEGER NOT NULL,
+                tip_amount INTEGER NOT NULL,
+                grand_total INTEGER NOT NULL,
+                coupon_code TEXT,
+                payment_method TEXT NOT NULL,
+                cooking_instructions TEXT NOT NULL DEFAULT '',
+                opt_out_cutlery INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL CHECK (status IN ('CONFIRMED', 'PREPARING', 'PACKED', 'ORDER_READY', 'PICKED_UP', 'ON_THE_WAY', 'DELIVERED', 'CANCELLED')),
+                assigned_partner_id TEXT REFERENCES delivery_partner_directory(id),
+                handled_by_user_id TEXT REFERENCES users(id),
+                packed_at TEXT,
+                ready_at TEXT,
+                picked_up_at TEXT,
+                delivered_at TEXT,
+                settlement_status TEXT NOT NULL DEFAULT 'PENDING',
+                stock_state TEXT NOT NULL DEFAULT 'NONE',
+                dispatch_status TEXT NOT NULL DEFAULT 'ASSIGNED',
+                waitlist_reason TEXT NOT NULL DEFAULT '',
+                assigned_at TEXT,
+                partner_payout_amount INTEGER NOT NULL DEFAULT 0,
+                estimated_delivery_mins INTEGER NOT NULL DEFAULT 28,
+                placed_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(f"INSERT INTO orders_new ({col_list}) SELECT {col_list} FROM orders")
+        conn.execute("DROP TABLE orders")
+        conn.execute("ALTER TABLE orders_new RENAME TO orders")
+    finally:
+        conn.execute("PRAGMA foreign_keys=ON;")
+
+
 def init_db() -> None:
+    if using_postgres():
+        with get_connection() as conn:
+            conn.executescript(POSTGRES_SCHEMA_SQL)
+            conn.executescript(POSTGRES_ALTER_MIGRATIONS_SQL)
+        return
+
     with get_connection() as conn:
         conn.executescript(SCHEMA_SQL)
-
-        profile_cols = {
-            row["name"]
-            for row in conn.execute("PRAGMA table_info(customer_profiles)").fetchall()
-        }
-        if "allergen_ingredients_json" not in profile_cols:
-            conn.execute(
-                "ALTER TABLE customer_profiles ADD COLUMN allergen_ingredients_json TEXT NOT NULL DEFAULT '[]'"
-            )
-
-        cart_item_cols = {
-            row["name"]
-            for row in conn.execute("PRAGMA table_info(cart_items)").fetchall()
-        }
-        if "allergen_note" not in cart_item_cols:
-            conn.execute(
-                "ALTER TABLE cart_items ADD COLUMN allergen_note TEXT NOT NULL DEFAULT ''"
-            )
+        _ensure_column(conn, "customer_profiles", "allergen_ingredients_json", "TEXT NOT NULL DEFAULT '[]'")
+        _ensure_column(conn, "cart_items", "allergen_note", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "restaurants", "credited_balance", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "restaurants", "commission_rate_pct", "INTEGER NOT NULL DEFAULT 12")
+        _ensure_column(conn, "restaurants", "prep_sla_mins", "INTEGER NOT NULL DEFAULT 20")
+        _ensure_column(conn, "menu_items", "food_cost_pct", "INTEGER NOT NULL DEFAULT 36")
+        _ensure_column(conn, "menu_items", "fiber_g", "INTEGER NOT NULL DEFAULT 3")
+        _ensure_column(conn, "menu_items", "serving_weight_g", "INTEGER NOT NULL DEFAULT 250")
+        _ensure_column(conn, "menu_items", "dietary_tags_json", "TEXT NOT NULL DEFAULT '[]'")
+        _ensure_column(conn, "menu_items", "nutrition_source", "TEXT NOT NULL DEFAULT 'AI Agent · IFCT & USDA Culinary Reference'")
+        _ensure_column(conn, "menu_items", "stock_quantity", "INTEGER NOT NULL DEFAULT 35")
+        _ensure_column(conn, "menu_items", "reserved_quantity", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "menu_items", "opening_stock_quantity", "INTEGER NOT NULL DEFAULT 35")
+        _ensure_column(conn, "menu_items", "picked_up_count", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "menu_items", "manual_out_of_stock", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "menu_items", "last_stocked_at", "TEXT")
+        _migrate_orders_table_if_needed(conn)
+        _ensure_column(conn, "orders", "handled_by_user_id", "TEXT REFERENCES users(id)")
+        _ensure_column(conn, "orders", "packed_at", "TEXT")
+        _ensure_column(conn, "orders", "ready_at", "TEXT")
+        _ensure_column(conn, "orders", "picked_up_at", "TEXT")
+        _ensure_column(conn, "orders", "delivered_at", "TEXT")
+        _ensure_column(conn, "orders", "settlement_status", "TEXT NOT NULL DEFAULT 'PENDING'")
+        _ensure_column(conn, "orders", "stock_state", "TEXT NOT NULL DEFAULT 'NONE'")
+        _ensure_column(conn, "orders", "dispatch_status", "TEXT NOT NULL DEFAULT 'ASSIGNED'")
+        _ensure_column(conn, "orders", "waitlist_reason", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "orders", "assigned_at", "TEXT")
+        _ensure_column(conn, "orders", "partner_payout_amount", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "orders", "estimated_delivery_mins", "INTEGER NOT NULL DEFAULT 28")
+        _ensure_column(conn, "delivery_partner_directory", "user_id", "TEXT")
+        _ensure_column(conn, "delivery_partner_directory", "rating", "REAL NOT NULL DEFAULT 4.8")
+        _ensure_column(conn, "delivery_partner_directory", "rating_count", "INTEGER NOT NULL DEFAULT 120")
+        _ensure_column(conn, "delivery_partner_directory", "availability_status", "TEXT NOT NULL DEFAULT 'AVAILABLE'")
+        _ensure_column(conn, "delivery_partner_directory", "current_lat", "REAL NOT NULL DEFAULT 12.9716")
+        _ensure_column(conn, "delivery_partner_directory", "current_lng", "REAL NOT NULL DEFAULT 77.6412")
+        _ensure_column(conn, "delivery_partner_directory", "location_updated_at", "TEXT")
+        _ensure_column(conn, "restaurant_business_days", "opening_stock_recorded_at", "TEXT")
+        _ensure_column(conn, "restaurant_business_days", "opening_stock_by_user_id", "TEXT REFERENCES users(id)")

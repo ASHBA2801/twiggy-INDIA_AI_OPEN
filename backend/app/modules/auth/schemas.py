@@ -1,6 +1,6 @@
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.permissions import AccountType, WorkspaceType
+from app.core.permissions import AccountType, RestaurantMembershipRole, WorkspaceType
 
 
 class PublicRegisterRequest(BaseModel):
@@ -22,6 +22,14 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class RestaurantMembershipSummary(BaseModel):
+    restaurant_id: str
+    restaurant_name: str
+    role: RestaurantMembershipRole
+    station_label: str = "General Kitchen"
+    is_open: bool = True
+
+
 class CurrentUserResponse(BaseModel):
     """Response for GET /api/auth/me (server-derived values only)."""
 
@@ -31,6 +39,7 @@ class CurrentUserResponse(BaseModel):
     phone: str = ""
     account_type: AccountType
     allowed_workspaces: list[WorkspaceType]
+    restaurant_memberships: list[RestaurantMembershipSummary] = []
 
 
 class AuthTokenResponse(BaseModel):
