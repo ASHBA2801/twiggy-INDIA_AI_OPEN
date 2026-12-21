@@ -1,0 +1,96 @@
+# Agent Logs (`AgentLogs.md`)
+
+Chronological log of all changes performed by AI agents on the **Twiggy** repository.
+**Purpose:** Allow future agents to understand recent work and repository state quickly without reading the entire codebase. See [`Agents.md`](Agents.md) for mandatory instructions and [`ARCHITECTURE.md`](ARCHITECTURE.md) for the full codebase & function reference.
+
+## Entry Template
+
+```markdown
+## [YYYY-MM-DD HH:MM TZ] <Short Task Title>
+- **Summary:** What was requested and accomplished.
+- **Files Created:**
+  - `path/to/file` — purpose / key symbols
+- **Files Modified:**
+  - `path/to/file` — what changed
+- **Files Deleted:** (omit if none)
+- **Verification:** Commands run and results.
+- **Notes / Open Items:** Warnings, caveats, or deferred items.
+```
+
+---
+
+## [2026-12-21 09:06 IST] Agent Documentation System (`Agents.md`, `AgentLogs.md`, Expanded `ARCHITECTURE.md`)
+- **Summary:** Created `Agents.md` (mandatory agent workflow rules) and `AgentLogs.md` (change log for future agents), and expanded `ARCHITECTURE.md` with a complete codebase inventory detailing every file, class, enum, function, dependency, schema, hook, provider, component, route, and test with their uses.
+- **Files Created:**
+  - `Agents.md` — mandatory pre-work, in-work, and post-work rules for every agent.
+  - `AgentLogs.md` — this log file, seeded with the initial scaffolding entry and this entry.
+- **Files Modified:**
+  - `ARCHITECTURE.md` — expanded from high-level RBAC overview to full architecture + detailed file/function catalog covering both `backend/` and `frontend/`.
+- **Verification:** Documentation-only changes; no application code modified. Verified file listing via PowerShell `Get-ChildItem`.
+- **Notes / Open Items:** Future agents must read `AgentLogs.md` and `ARCHITECTURE.md` first and update both after any code changes.
+
+---
+
+## [2026-12-21 08:56 IST] Initial RBAC & Workspace Management Scaffolding
+- **Summary:** Scaffolded the foundational RBAC and workspace management architecture across the FastAPI modular monolith (`backend/`) and Next.js App Router frontend (`frontend/`), plus unit tests and initial documentation. No auth bypasses, no mock users, and no fake `200 OK` placeholder `/api/*` endpoints were introduced.
+- **Files Created:**
+  - Root: `.gitignore`, `README.md`, `ARCHITECTURE.md`
+  - Backend core:
+    - `backend/requirements.txt` (`fastapi>=0.115.0`, `pydantic>=2.9.0`, `pytest>=8.3.0`, `httpx>=0.27.0`)
+    - `backend/app/__init__.py`, `backend/app/main.py` (`create_app`, `app`, `GET /health`)
+    - `backend/app/core/__init__.py`, `backend/app/core/config.py` (`Settings`, `settings`)
+    - `backend/app/core/permissions.py` (`AccountType`, `WorkspaceType`, `RestaurantMembershipRole`, `Permission`, permission sets, `WORKSPACE_ACCESS_MATRIX`, `get_allowed_workspaces`, `can_access_workspace`, `validate_workspace_switch`, `get_account_base_permissions`, `get_restaurant_role_permissions`, `has_permission`)
+    - `backend/app/core/security.py` (`AuthenticatedUser`, `extract_bearer_token`, `verify_access_token` [raises `NotImplementedError`])
+    - `backend/app/core/authorization.py` (`bearer_scheme`, `RestaurantMembershipRepository`, `DeliveryAssignmentRepository`, `get_current_user`, `require_account_type`, `require_workspace_access`, `require_permission`, `require_restaurant_membership`, `require_restaurant_owner`, `require_delivery_assignment`, `require_resource_ownership`)
+  - Backend modules & layers:
+    - `backend/app/modules/__init__.py`
+    - `backend/app/modules/auth/__init__.py`, `schemas.py` (`PublicRegisterRequest` with `extra="forbid"` and no `account_type`, `CurrentUserResponse`)
+    - `backend/app/modules/users/__init__.py`, `schemas.py` (`UserSummary`)
+    - `backend/app/modules/rbac/__init__.py`, `service.py` (`evaluate_workspace_access`, `evaluate_permission`, `ensure_mutually_exclusive_roles`)
+    - `backend/app/modules/workspaces/__init__.py`, `schemas.py` (`WorkspaceListResponse`, `ActiveWorkspaceResponse`, `UpdateActiveWorkspaceRequest`), `service.py` (`WorkspaceService.resolve_active_workspace`)
+    - `backend/app/modules/restaurant_memberships/__init__.py`, `schemas.py` (`RestaurantMembershipSchema`, `validate_membership_account_type`)
+    - `backend/app/modules/delivery_partners/__init__.py`, `schemas.py` (`DeliveryPartnerProfileSchema`, `validate_delivery_profile_account_type`)
+    - Module boundary packages (`__init__.py` only): `customers`, `restaurants`, `menus`, `carts`, `orders`, `confirmations`, `delivery_assignments`, `guardrails`, `agent`, `workers`
+    - `backend/app/mcp/__init__.py`, `authorization.py` (`MANDATORY_MCP_TOOLS`, `MCP_TOOL_PERMISSIONS`, `can_invoke_mcp_tool`)
+    - `backend/app/database/__init__.py`, `schema_spec.py` (`PROPOSED_SCHEMA` for 6 tables)
+  - Backend tests:
+    - `backend/tests/conftest.py`
+    - `backend/tests/test_workspace_access.py`
+    - `backend/tests/test_permissions.py`
+    - `backend/tests/test_authorization_dependencies.py`
+    - `backend/tests/test_mcp_authorization.py`
+  - Frontend config & root:
+    - `frontend/package.json`, `frontend/tsconfig.json`, `frontend/next.config.ts`
+    - `frontend/src/app/layout.tsx`, `frontend/src/app/globals.css`
+  - Frontend types:
+    - `frontend/src/types/auth.ts` (`AccountType`, `RestaurantMembershipRole`, `RestaurantMembership`, `AuthUser`, `AuthState`)
+    - `frontend/src/types/workspace.ts` (`WorkspaceType`, `WorkspaceMetadata`, `WorkspaceNavItem`, `WORKSPACES`, `WORKSPACE_NAV`)
+    - `frontend/src/types/permissions.ts` (UX-only mirror of backend permissions & matrix + `getAllowedWorkspaces`, `canAccessWorkspace`, `getRestaurantRolePermissions`, `hasPermission`)
+  - Frontend providers & hooks:
+    - `frontend/src/providers/auth-provider.tsx` (`AuthContext`, `AuthProvider` — defaults to unauthenticated)
+    - `frontend/src/providers/workspace-provider.tsx` (`WorkspaceContext`, `WorkspaceProvider` — `localStorage` persistence per user id, revalidated)
+    - `frontend/src/hooks/use-auth.ts`, `use-workspace.ts`, `use-permissions.ts`
+  - Frontend components:
+    - `frontend/src/components/workspace/workspace-switcher.tsx` (`WorkspaceSwitcher`)
+    - `frontend/src/components/workspace/workspace-navigation.tsx` (`WorkspaceNavigation`)
+    - `frontend/src/components/workspace/workspace-guard.tsx` (`WorkspaceGuard`)
+    - `frontend/src/components/ui/page-shell.tsx` (`PageShell`), `index.ts`
+    - Boundary `index.ts` files in `components/{auth,customer,restaurant,delivery}/`
+  - Frontend App Router routes:
+    - `(public)/page.tsx`
+    - `(auth)/login/page.tsx`, `(auth)/register/page.tsx`
+    - `(authenticated)/layout.tsx`
+    - `(authenticated)/(customer)/layout.tsx` + `genie`, `restaurants`, `cart`, `orders`, `profile` pages
+    - `(authenticated)/restaurant/layout.tsx` + `dashboard`, `menu`, `orders`, `analytics`, `staff`, `settings` pages
+    - `(authenticated)/delivery/layout.tsx` + `dashboard`, `assignments`, `active-delivery`, `history`, `earnings` pages
+  - Frontend tests:
+    - `frontend/tests/workspace-access.test.mjs`
+- **Verification:**
+  - `backend`: `python -m pytest tests -q` → **81 passed** (system Python 3.14.7, pytest 9.1.1).
+  - `frontend`: `npm test` → **3 passed**; `npm run typecheck` → **passed**; `npm run build` → **22/22 static pages generated**.
+- **Notes / Open Items:**
+  - Used system Python instead of creating `backend/.venv`.
+  - `npm install` reported 2 vulnerabilities (1 moderate, 1 high) — not investigated.
+  - `npm test` emits a harmless `MODULE_TYPELESS_PACKAGE_JSON` warning for `src/types/permissions.ts`.
+  - Manual checks of `/health` and `/api/*` returning `404` were not run yet; `git status` was not run.
+  - Production auth, database models/migrations, membership/assignment lookups, MCP server, and `POST /api/eval/token` are all **planned** (not implemented).

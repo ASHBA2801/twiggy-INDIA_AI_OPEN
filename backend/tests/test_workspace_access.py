@@ -1,0 +1,64 @@
+import pytest
+
+from app.core.permissions import (
+    AccountType,
+    WorkspaceType,
+    can_access_workspace,
+    get_allowed_workspaces,
+    validate_workspace_switch,
+)
+from app.modules.workspaces.service import WorkspaceService
+
+A, W = AccountType, WorkspaceType
+
+MATRIX = {
+    (A.CUSTOMER, W.CUSTOMER): True,
+    (A.CUSTOMER, W.RESTAURANT): False,
+    (A.CUSTOMER, W.DELIVERY): False,
+    (A.RESTAURANT, W.CUSTOMER): True,
+    (A.RESTAURANT, W.RESTAURANT): True,
+    (A.RESTAURANT, W.DELIVERY): False,
+    (A.DELIVERY_PARTNER, W.CUSTOMER): True,
+    (A.DELIVERY_PARTNER, W.RESTAURANT): False,
+    (A.DELIVERY_PARTNER, W.DELIVERY): True,
+}
+
+
+def test_enum_values_are_exact():
+    assert {a.value for a in A} == {"CUSTOMER", "RESTAURANT", "DELIVERY_PARTNER"}
+    assert {w.value for w in W} == {"CUSTOMER", "RESTAURANT", "DELIVERY"}
+
+
+@pytest.mark.parametrize("account,workspace", list(MATRIX))
+def test_access_matrix(account, workspace):
+    assert can_access_workspace(account, workspace) is MATRIX[(account, workspace)]
+
+
+@pytest.mark.parametrize("account", list(A))
+def test_customer_workspace_always_allowed_and_exclusive(account):
+    allowed = get_allowed_workspaces(account)
+    assert W.CUSTOMER in allowed
+    assert not {W.RESTAURANT, W.DELIVERY} <= allowed
+
+
+def test_unknown_inputs_denied():
+    assert get_allowed_workspaces("ADMIN") == frozenset()
+    assert can_access_workspace(A.RESTAURANT, "ADMIN") is False
+
+
+@pytest.mark.parametrize("account,workspace", list(MATRIX))
+def test_switch_validation(account, workspace):
+    if MATRIX[(account, workspace)]:
+        assert validate_workspace_switch(account, workspace) == workspace
+        assert WorkspaceService.resolve_active_workspace(account, workspace) == workspace
+    else:
+        with pytest.raises(PermissionError):
+            validate_workspace_switch(account, workspace)
+        with pytest.raises(PermissionError):
+            WorkspaceService.resolve_active_workspace(account, workspace)
+
+
+def test_switch_does_not_change_account_type():
+    account = A.RESTAURANT
+    WorkspaceService.resolve_active_workspace(account, W.CUSTOMER)
+    assert account == A.RESTAURANT
