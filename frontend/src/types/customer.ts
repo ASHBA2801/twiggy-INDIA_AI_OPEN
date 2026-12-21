@@ -1,0 +1,177 @@
+export interface IngredientItem {
+  name: string;
+  quantity: string;
+  note: string;
+  is_allergen: boolean;
+}
+
+export interface MenuItem {
+  id: string;
+  restaurant_id: string;
+  category: string;
+  name: string;
+  description: string;
+  price: number;
+  is_veg: boolean;
+  is_bestseller: boolean;
+  spice_level: string;
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  rating: number;
+  rating_count: number;
+  ingredients: IngredientItem[];
+  allergens: string[];
+  is_available: boolean;
+}
+
+export interface RestaurantSummary {
+  id: string;
+  name: string;
+  slug: string;
+  cuisine_tags: string[];
+  rating: number;
+  rating_count: number;
+  delivery_time_mins: number;
+  cost_for_two: number;
+  distance_km: number;
+  lat: number;
+  lng: number;
+  locality: string;
+  offer_text: string;
+  is_pure_veg: boolean;
+  fssai_license: string;
+  hero_theme: string;
+  is_open: boolean;
+  is_favourite: boolean;
+}
+
+export interface RestaurantDetail extends RestaurantSummary {
+  menu_categories: string[];
+  menu_items: MenuItem[];
+}
+
+export interface CustomerAddress {
+  id: string;
+  label: string;
+  line1: string;
+  landmark: string;
+  area: string;
+  city: string;
+  pincode: string;
+  lat: number;
+  lng: number;
+  is_default: boolean;
+}
+
+export interface CustomerProfile {
+  user_id: string;
+  email: string;
+  full_name: string;
+  phone: string;
+  diet_preference: string;
+  allergens: string[];
+  spice_level: string;
+  default_budget: number;
+  favourite_restaurant_ids: string[];
+}
+
+export interface CartItem {
+  menu_item_id: string;
+  name: string;
+  price: number;
+  quantity: number;
+  line_total: number;
+  is_veg: boolean;
+  category: string;
+}
+
+export interface CartBill {
+  item_total: number;
+  delivery_fee: number;
+  platform_fee: number;
+  tax_amount: number;
+  discount_amount: number;
+  tip_amount: number;
+  grand_total: number;
+}
+
+export interface CartState {
+  restaurant_id: string | null;
+  restaurant_name: string | null;
+  restaurant_locality: string | null;
+  items: CartItem[];
+  item_count: number;
+  coupon_code: string | null;
+  coupon_error: string | null;
+  tip_amount: number;
+  opt_out_cutlery: boolean;
+  cooking_instructions: string;
+  bill: CartBill;
+}
+
+export interface CustomerOrder {
+  id: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  restaurant_locality: string;
+  restaurant_lat: number;
+  restaurant_lng: number;
+  address: Omit<CustomerAddress, "id" | "is_default">;
+  items: CartItem[];
+  bill: CartBill;
+  coupon_code: string | null;
+  payment_method: string;
+  cooking_instructions: string;
+  opt_out_cutlery: boolean;
+  status: string;
+  /** Only the single delivery partner assigned to THIS order is exposed. */
+  delivery_partner_name: string | null;
+  delivery_vehicle: string | null;
+  placed_at: string;
+  updated_at: string;
+}
+
+export interface TrackingTimelineStep {
+  key: string;
+  label: string;
+  detail: string;
+  completed: boolean;
+  active: boolean;
+}
+
+export interface TrackingPacket {
+  order_id: string;
+  status: string;
+  progress_pct: number;
+  eta_minutes: number;
+  rider_lat: number;
+  rider_lng: number;
+  restaurant_lat: number;
+  restaurant_lng: number;
+  customer_lat: number;
+  customer_lng: number;
+  route_polyline: Array<{ lat: number; lng: number }>;
+  delivery_partner_name: string | null;
+  delivery_vehicle: string | null;
+  timeline: TrackingTimelineStep[];
+  timestamp: string;
+}
+
+export interface GenieActionCard {
+  type: string;
+  id: string;
+  title: string;
+  subtitle: string;
+  meta: string;
+  href: string;
+}
+
+export interface GenieChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  toolUsed?: string;
+  actionCards?: GenieActionCard[];
+}

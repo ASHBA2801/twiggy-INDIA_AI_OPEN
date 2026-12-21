@@ -7,7 +7,7 @@ import { canAccessWorkspace } from "@/types/permissions";
 import type { WorkspaceType } from "@/types/workspace";
 
 /**
- * UX-ONLY guard. It hides workspace UI from users who cannot use it; it is NOT a
+ * UX-ONLY guard. It hides UI from users who cannot use it; it is NOT a
  * security boundary. The backend authorizes every request independently.
  */
 export function WorkspaceGuard({
@@ -19,24 +19,45 @@ export function WorkspaceGuard({
 }) {
   const { user, isLoading } = useAuth();
 
-  if (isLoading) return <p className="notice">Loading…</p>;
+  if (isLoading) {
+    return (
+      <div className="auth-stage">
+        <p className="muted-copy">Loading Twiggy…</p>
+      </div>
+    );
+  }
 
   if (!user) {
     return (
-      <div className="notice">
-        <h2>Authentication required</h2>
-        <p>Sign-in is not implemented yet (scaffolding phase).</p>
-        <Link href="/login">Go to login</Link>
-      </div>
+      <main className="auth-stage">
+        <section className="surface-card auth-card">
+          <h1>Sign in to continue</h1>
+          <p className="muted-copy">
+            Please sign in with your Twiggy account to browse restaurants, manage your cart, and track orders.
+          </p>
+          <div style={{ display: "flex", gap: 10 }}>
+            <Link href="/login" className="btn-primary" style={{ flex: 1 }}>
+              Sign in
+            </Link>
+            <Link href="/register" className="btn-secondary" style={{ flex: 1 }}>
+              Register
+            </Link>
+          </div>
+        </section>
+      </main>
     );
   }
 
   if (!canAccessWorkspace(user.accountType, requiredWorkspace)) {
     return (
       <div className="notice denied">
-        <h2>Workspace access denied</h2>
-        <p>Your account type does not have access to this workspace.</p>
-        <Link href="/genie">Return to the Customer workspace</Link>
+        <h2>Access denied</h2>
+        <p className="muted-copy" style={{ marginBottom: 14 }}>
+          Your account does not have access to this area.
+        </p>
+        <Link href="/restaurants" className="btn-primary">
+          Return to Twiggy
+        </Link>
       </div>
     );
   }

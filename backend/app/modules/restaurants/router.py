@@ -1,0 +1,265 @@
+from __future__ import annotations
+
+import json
+import math
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel
+
+from app.core.authorization import require_permission
+from app.core.permissions import Permission
+from app.core.security import AuthenticatedUser
+from app.database.db import get_connection
+
+router = APIRouter(prefix="/customer", tags=["customer-restaurants"])
+
+
+class IngredientSchema(BaseModel):
+    name: str
+    quantity: str
+    note: str
+    is_allergen: bool = False
+
+
+class MenuItemResponse(BaseModel):
+    id: str
+    restaurant_id: str
+    category: str
+    name: str
+    description: str
+    price: int
+    is_veg: bool
+    is_bestseller: bool
+    spice_level: str
+    calories: int
+    protein_g: int
+    carbs_g: int
+    fat_g: int
+    rating: float
+    rating_count: int
+    ingredients: list[IngredientSchema]
+    allergens: list[str]
+    is_available: bool
+
+
+class RestaurantSummaryResponse(BaseModel):
+    id: str
+    name: str
+    slug: str
+    cuisine_tags: list[str]
+    rating: float
+    rating_count: int
+    delivery_time_mins: int
+    cost_for_two: int
+    distance_km: float
+    lat: float
+    lng: float
+    locality: str
+    offer_text: str
+    is_pure_veg: bool
+    fssai_license: str
+    hero_theme: str
+    is_open: bool
+    is_favourite: bool = False
+
+
+class RestaurantDetailResponse(RestaurantSummaryResponse):
+    menu_categories: list[str]
+    menu_items: list[MenuItemResponse]
+
+
+def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    r = 6371.0
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    d_phi = math.radians(lat2 - lat1)
+    d_lambda = math.radians(lng2 - lng1)
+    a = math.sin(d_phi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(d_lambda / 2) ** 2
+    return round(2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a)), 1)
+
+
+def _get_user_coords_and_favs(user_id: str) -> tuple[float, float, set[str]]:
+    with get_connection() as conn:
+        addr = conn.execute(
+            """
+            SELECT lat, lng FROM customer_addresses
+            WHERE user_id = ?
+            ORDER BY is_default DESC, created_at ASC
+            LIMIT 1
+            """,
+            (user_id,),
+        ).fetchone()
+        prof = conn.execute(
+            "SELECT favourite_restaurant_ids_json FROM customer_profiles WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+    lat = float(addr["lat"]) if addr else 12.9716
+    lng = float(addr["lng"]) if addr else 77.6412
+    favs = set(json.loads(prof["favourite_restaurant_ids_json"])) if prof else set()
+    return lat, lng, favs
+
+
+def _serialize_restaurant(row, user_lat: float, user_lng: float, favs: set[str]) -> RestaurantSummaryResponse:
+    dist = _haversine_km(user_lat, user_lng, float(row["lat"]), float(row["lng"]))
+    if dist == 0.0:
+        dist = float(row["distance_base_km"])
+    return RestaurantSummaryResponse(
+        id=row["id"],
+        name=row["name"],
+        slug=row["slug"],
+        cuisine_tags=json.loads(row["cuisine_tags_json"]),
+        rating=float(row["rating"]),
+        rating_count=int(row["rating_count"]),
+        delivery_time_mins=int(row["delivery_time_mins"]),
+        cost_for_two=int(row["cost_for_two"]),
+        distance_km=dist,
+        lat=float(row["lat"]),
+        lng=float(row["lng"]),
+        locality=row["locality"],
+        offer_text=row["offer_text"],
+        is_pure_veg=bool(row["is_pure_veg"]),
+        fssai_license=row["fssai_license"],
+        hero_theme=row["hero_theme"],
+        is_open=bool(row["is_open"]),
+        is_favourite=row["id"] in favs,
+    )
+
+
+@router.get("/restaurants", response_model=list[RestaurantSummaryResponse])
+def list_restaurants(
+    sort_by: str = Query(
+        default="relevance",
+        pattern="^(relevance|distance|rating|price_low|price_high|delivery_time)$",
+    ),
+    veg_only: bool = Query(default=False),
+    cuisine: str | None = Query(default=None),
+    min_rating: float | None = Query(default=None, ge=0, le=5),
+    max_cost_for_two: int | None = Query(default=None, ge=50),
+    max_delivery_time: int | None = Query(default=None, ge=5),
+    search: str | None = Query(default=None),
+    lat: float | None = Query(default=None),
+    lng: float | None = Query(default=None),
+    user: AuthenticatedUser = Depends(
+        require_permission(Permission.CUSTOMER_BROWSE_RESTAURANTS)
+    ),
+) -> list[RestaurantSummaryResponse]:
+    user_lat, user_lng, favs = _get_user_coords_and_favs(str(user.id))
+    if lat is not None and lng is not None:
+        user_lat, user_lng = lat, lng
+
+    with get_connection() as conn:
+        rows = conn.execute("SELECT * FROM restaurants WHERE is_open = 1").fetchall()
+        dish_hits: set[str] = set()
+        if search and search.strip():
+            term = f"%{search.strip().lower()}%"
+            matched = conn.execute(
+                """
+                SELECT DISTINCT restaurant_id FROM menu_items
+                WHERE LOWER(name) LIKE ? OR LOWER(description) LIKE ? OR LOWER(ingredients_json) LIKE ?
+                """,
+                (term, term, term),
+            ).fetchall()
+            dish_hits = {r["restaurant_id"] for r in matched}
+
+    results = [_serialize_restaurant(row, user_lat, user_lng, favs) for row in rows]
+
+    if veg_only:
+        results = [r for r in results if r.is_pure_veg]
+    if cuisine and cuisine.strip():
+        c_lower = cuisine.strip().lower()
+        results = [
+            r for r in results if any(c_lower in tag.lower() for tag in r.cuisine_tags)
+        ]
+    if min_rating is not None:
+        results = [r for r in results if r.rating >= min_rating]
+    if max_cost_for_two is not None:
+        results = [r for r in results if r.cost_for_two <= max_cost_for_two]
+    if max_delivery_time is not None:
+        results = [r for r in results if r.delivery_time_mins <= max_delivery_time]
+    if search and search.strip():
+        s_lower = search.strip().lower()
+        results = [
+            r
+            for r in results
+            if s_lower in r.name.lower()
+            or s_lower in r.locality.lower()
+            or any(s_lower in tag.lower() for tag in r.cuisine_tags)
+            or r.id in dish_hits
+        ]
+
+    if sort_by == "distance":
+        results.sort(key=lambda r: (r.distance_km, -r.rating))
+    elif sort_by == "rating":
+        results.sort(key=lambda r: (-r.rating, r.distance_km))
+    elif sort_by == "price_low":
+        results.sort(key=lambda r: (r.cost_for_two, -r.rating))
+    elif sort_by == "price_high":
+        results.sort(key=lambda r: (-r.cost_for_two, -r.rating))
+    elif sort_by == "delivery_time":
+        results.sort(key=lambda r: (r.delivery_time_mins, r.distance_km))
+    else:
+        # Relevance: balance rating, proximity, and favourites
+        results.sort(
+            key=lambda r: (
+                0 if r.is_favourite else 1,
+                round(r.distance_km * 0.45 - r.rating * 1.2, 3),
+            )
+        )
+    return results
+
+
+@router.get("/restaurants/{restaurant_id}", response_model=RestaurantDetailResponse)
+def get_restaurant_detail(
+    restaurant_id: str,
+    user: AuthenticatedUser = Depends(
+        require_permission(Permission.CUSTOMER_VIEW_MENU)
+    ),
+) -> RestaurantDetailResponse:
+    user_lat, user_lng, favs = _get_user_coords_and_favs(str(user.id))
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM restaurants WHERE id = ?", (restaurant_id,)
+        ).fetchone()
+        if row is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Restaurant not found.",
+            )
+        item_rows = conn.execute(
+            "SELECT * FROM menu_items WHERE restaurant_id = ? ORDER BY is_bestseller DESC, name ASC",
+            (restaurant_id,),
+        ).fetchall()
+
+    summary = _serialize_restaurant(row, user_lat, user_lng, favs)
+    items = [
+        MenuItemResponse(
+            id=item["id"],
+            restaurant_id=item["restaurant_id"],
+            category=item["category"],
+            name=item["name"],
+            description=item["description"],
+            price=int(item["price"]),
+            is_veg=bool(item["is_veg"]),
+            is_bestseller=bool(item["is_bestseller"]),
+            spice_level=item["spice_level"],
+            calories=int(item["calories"]),
+            protein_g=int(item["protein_g"]),
+            carbs_g=int(item["carbs_g"]),
+            fat_g=int(item["fat_g"]),
+            rating=float(item["rating"]),
+            rating_count=int(item["rating_count"]),
+            ingredients=[IngredientSchema(**ing) for ing in json.loads(item["ingredients_json"])],
+            allergens=json.loads(item["allergens_json"]),
+            is_available=bool(item["is_available"]),
+        )
+        for item in item_rows
+    ]
+    categories: list[str] = []
+    for item in items:
+        if item.category not in categories:
+            categories.append(item.category)
+
+    return RestaurantDetailResponse(
+        **summary.model_dump(),
+        menu_categories=categories,
+        menu_items=items,
+    )

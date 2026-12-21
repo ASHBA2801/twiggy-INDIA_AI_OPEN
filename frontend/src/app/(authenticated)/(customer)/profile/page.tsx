@@ -1,11 +1,388 @@
-﻿import { PageShell } from "@/components/ui/page-shell";
+"use client";
 
-export default function Page() {
+import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/hooks/use-auth";
+import { useCart } from "@/providers/cart-provider";
+import { usePwa } from "@/providers/pwa-provider";
+import type { CustomerProfile } from "@/types/customer";
+import { DownloadIcon, MapPinIcon } from "@/components/customer/icons";
+
+const ALLERGENS = ["Dairy", "Gluten", "Peanuts", "Tree Nuts", "Soy", "Sesame", "Eggs", "Fish", "Shellfish"];
+const DIETS = [
+  { value: "ANY", label: "Everything" },
+  { value: "VEG", label: "Vegetarian" },
+  { value: "VEGAN", label: "Vegan" },
+  { value: "HIGH_PROTEIN", label: "High Protein" },
+  { value: "EGGETARIAN", label: "Eggetarian" },
+];
+
+export default function ProfilePage() {
+  const { token, logout, refreshUser } = useAuth();
+  const router = useRouter();
+  const { addresses, refreshAddresses, showToast } = useCart();
+  const { canInstall, isInstalled, promptInstall } = usePwa();
+
+  const [tab, setTab] = useState<"overview" | "addresses" | "preferences" | "settings">("overview");
+  const [profile, setProfile] = useState<CustomerProfile | null>(null);
+  const [fullName, setFullName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [diet, setDiet] = useState("ANY");
+  const [allergens, setAllergens] = useState<string[]>([]);
+  const [spiceLevel, setSpiceLevel] = useState("MEDIUM");
+  const [budget, setBudget] = useState(450);
+
+  const [addrLabel, setAddrLabel] = useState("Home");
+  const [addrLine1, setAddrLine1] = useState("");
+  const [addrArea, setAddrArea] = useState("");
+  const [addrPincode, setAddrPincode] = useState("560038");
+
+  useEffect(() => {
+    if (!token) return;
+    apiFetch<CustomerProfile>("/api/customer/profile", { token }).then((p) => {
+      setProfile(p);
+      setFullName(p.full_name);
+      setPhone(p.phone);
+      setDiet(p.diet_preference);
+      setAllergens(p.allergens);
+      setSpiceLevel(p.spice_level);
+      setBudget(p.default_budget);
+    });
+  }, [token]);
+
+  const saveProfile = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    const updated = await apiFetch<CustomerProfile>("/api/customer/profile", {
+      method: "PATCH",
+      token,
+      body: JSON.stringify({
+        full_name: fullName,
+        phone,
+        diet_preference: diet,
+        allergens,
+        spice_level: spiceLevel,
+        default_budget: budget,
+      }),
+    });
+    setProfile(updated);
+    await refreshUser();
+    showToast("Profile saved");
+  };
+
+  const toggleAllergen = (name: string) => {
+    setAllergens((prev) =>
+      prev.includes(name) ? prev.filter((a) => a !== name) : [...prev, name],
+    );
+  };
+
+  const handleAddAddress = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    await apiFetch("/api/customer/addresses", {
+      method: "POST",
+      token,
+      body: JSON.stringify({
+        label: addrLabel,
+        line1: addrLine1,
+        area: addrArea,
+        city: "Bengaluru",
+        pincode: addrPincode,
+        is_default: true,
+      }),
+    });
+    setAddrLine1("");
+    setAddrArea("");
+    await refreshAddresses();
+    showToast("Address saved");
+  };
+
+  const handleDeleteAddress = async (id: string) => {
+    if (!token) return;
+    await apiFetch(`/api/customer/addresses/${id}`, { method: "DELETE", token });
+    await refreshAddresses();
+    showToast("Address deleted");
+  };
+
   return (
-    <PageShell
-      title="Profile"
-      description="Customer profile available to all account types."
-      planned={["Addresses", "Dietary and allergen preferences", "Default budget"]}
-    />
+    <div className="page-container">
+      <div className="page-head">
+        <div>
+          <h1>{profile?.full_name || "Your profile"}</h1>
+          <p className="muted-copy" style={{ marginTop: 4, fontSize: 14 }}>
+            {profile?.email}
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={() => {
+            logout();
+            router.push("/login");
+          }}
+        >
+          Sign out
+        </button>
+      </div>
+
+      <div className="profile-tabs" role="tablist" aria-label="Profile sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "overview"}
+          className={`chip${tab === "overview" ? " active" : ""}`}
+          onClick={() => setTab("overview")}
+        >
+          Profile Details
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "addresses"}
+          className={`chip${tab === "addresses" ? " active" : ""}`}
+          onClick={() => setTab("addresses")}
+        >
+          Saved Addresses ({addresses.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "preferences"}
+          className={`chip${tab === "preferences" ? " active" : ""}`}
+          onClick={() => setTab("preferences")}
+        >
+          Dietary &amp; Allergens
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "settings"}
+          className={`chip${tab === "settings" ? " active" : ""}`}
+          onClick={() => setTab("settings")}
+        >
+          App &amp; Orders
+        </button>
+      </div>
+
+      {tab === "overview" && (
+        <form onSubmit={(e) => void saveProfile(e)} className="surface-card" style={{ maxWidth: 560, display: "flex", flexDirection: "column", gap: 14 }}>
+          <h2 style={{ margin: 0, fontSize: 18 }}>Personal Details</h2>
+          <div className="field-group">
+            <label htmlFor="prof-name">Full name</label>
+            <input
+              id="prof-name"
+              className="field-input"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+            />
+          </div>
+          <div className="field-group">
+            <label htmlFor="prof-phone">Phone number</label>
+            <input
+              id="prof-phone"
+              className="field-input"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
+          </div>
+          <button type="submit" className="btn-primary" style={{ width: "fit-content" }}>
+            Save changes
+          </button>
+        </form>
+      )}
+
+      {tab === "addresses" && (
+        <div style={{ display: "grid", gap: 16, maxWidth: 680 }}>
+          {addresses.map((addr) => (
+            <div
+              key={addr.id}
+              className="surface-card"
+              style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}
+            >
+              <div>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700 }}>
+                  <MapPinIcon size={15} /> {addr.label}
+                  {addr.is_default && (
+                    <span className="chip active" style={{ minHeight: 24, fontSize: 11, padding: "0 8px" }}>
+                      Default
+                    </span>
+                  )}
+                </div>
+                <p className="muted-copy" style={{ marginTop: 4, fontSize: 13.5 }}>
+                  {addr.line1}, {addr.area}, {addr.city} – {addr.pincode}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn-danger"
+                style={{ minHeight: 36, fontSize: 12.5, padding: "0 12px" }}
+                onClick={() => void handleDeleteAddress(addr.id)}
+              >
+                Delete
+              </button>
+            </div>
+          ))}
+
+          <form onSubmit={(e) => void handleAddAddress(e)} className="surface-card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <h2 style={{ margin: 0, fontSize: 17 }}>Add new address</h2>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <div className="field-group">
+                <label htmlFor="addr-label">Label</label>
+                <input
+                  id="addr-label"
+                  className="field-input"
+                  value={addrLabel}
+                  onChange={(e) => setAddrLabel(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="field-group">
+                <label htmlFor="addr-pin">Pincode</label>
+                <input
+                  id="addr-pin"
+                  className="field-input"
+                  value={addrPincode}
+                  onChange={(e) => setAddrPincode(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+            <div className="field-group">
+              <label htmlFor="addr-line1">Flat / Street</label>
+              <input
+                id="addr-line1"
+                className="field-input"
+                placeholder="e.g., 14, 4th Cross, Koramangala"
+                value={addrLine1}
+                onChange={(e) => setAddrLine1(e.target.value)}
+                required
+              />
+            </div>
+            <div className="field-group">
+              <label htmlFor="addr-area">Area</label>
+              <input
+                id="addr-area"
+                className="field-input"
+                placeholder="Indiranagar"
+                value={addrArea}
+                onChange={(e) => setAddrArea(e.target.value)}
+                required
+              />
+            </div>
+            <button type="submit" className="btn-primary" style={{ width: "fit-content" }}>
+              Save address
+            </button>
+          </form>
+        </div>
+      )}
+
+      {tab === "preferences" && (
+        <form onSubmit={(e) => void saveProfile(e)} className="surface-card" style={{ maxWidth: 640, display: "flex", flexDirection: "column", gap: 18 }}>
+          <div>
+            <h2 style={{ margin: "0 0 8px", fontSize: 17 }}>Dietary Preference</h2>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {DIETS.map((d) => (
+                <button
+                  key={d.value}
+                  type="button"
+                  className={`chip${diet === d.value ? " active" : ""}`}
+                  onClick={() => setDiet(d.value)}
+                >
+                  {d.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <h2 style={{ margin: "0 0 8px", fontSize: 17 }}>Allergens to Flag</h2>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {ALLERGENS.map((a) => (
+                <button
+                  key={a}
+                  type="button"
+                  className={`chip${allergens.includes(a) ? " active" : ""}`}
+                  onClick={() => toggleAllergen(a)}
+                >
+                  {a}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <h2 style={{ margin: "0 0 8px", fontSize: 17 }}>Spice Tolerance</h2>
+            <div style={{ display: "flex", gap: 8 }}>
+              {["MILD", "MEDIUM", "HOT"].map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  className={`chip${spiceLevel === s ? " active" : ""}`}
+                  onClick={() => setSpiceLevel(s)}
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="field-group" style={{ maxWidth: 260 }}>
+            <label htmlFor="pref-budget">Default Meal Budget (₹)</label>
+            <input
+              id="pref-budget"
+              type="number"
+              min={100}
+              max={5000}
+              step={50}
+              className="field-input num"
+              value={budget}
+              onChange={(e) => setBudget(Number(e.target.value))}
+            />
+          </div>
+
+          <button type="submit" className="btn-primary" style={{ width: "fit-content" }}>
+            Save preferences
+          </button>
+        </form>
+      )}
+
+      {tab === "settings" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 560 }}>
+          <div className="surface-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <h2 style={{ margin: 0, fontSize: 17 }}>Install Twiggy PWA</h2>
+            <p className="muted-copy" style={{ fontSize: 13.5 }}>
+              {isInstalled
+                ? "Twiggy is installed as a standalone app on this device."
+                : "Install Twiggy on your phone or laptop home screen for faster launching and offline shell caching."}
+            </p>
+            {canInstall && (
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ width: "fit-content" }}
+                onClick={() => void promptInstall()}
+              >
+                <DownloadIcon size={16} />
+                Install Twiggy App
+              </button>
+            )}
+          </div>
+
+          <div className="surface-card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div>
+              <h2 style={{ margin: 0, fontSize: 17 }}>Order History &amp; Tracking</h2>
+              <p className="muted-copy" style={{ fontSize: 13.5 }}>
+                View past receipts and active deliveries.
+              </p>
+            </div>
+            <Link href="/orders" className="btn-secondary">
+              View orders
+            </Link>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

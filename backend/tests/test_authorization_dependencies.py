@@ -96,9 +96,31 @@ def test_no_credentials_is_401(client):
     assert client.get("/me").status_code == 401
 
 
-def test_any_token_fails_closed_501(client):
+def test_invalid_token_rejected_401(client):
     r = client.get("/me", headers={"Authorization": "Bearer anything"})
-    assert r.status_code == 501
+    assert r.status_code == 401
+
+
+def test_valid_token_resolves_current_user(client, tmp_path, monkeypatch):
+    from app.core.security import create_access_token, hash_password
+    from app.database.db import get_connection, init_db
+
+    db_file = tmp_path / "auth_test.sqlite3"
+    monkeypatch.setenv("TWIGGY_DB_PATH", str(db_file))
+    init_db()
+    user = make_user(A.CUSTOMER)
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO users (id, email, full_name, phone, password_hash, account_type, is_active, created_at, updated_at)
+            VALUES (?, ?, 'Test User', '', ?, 'CUSTOMER', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')
+            """,
+            (str(user.id), user.email, hash_password("secret123")),
+        )
+    token = create_access_token(user)
+    r = client.get("/me", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200
+    assert r.json()["id"] == str(user.id)
 
 
 def test_account_type(app, client):

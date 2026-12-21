@@ -1,14 +1,11 @@
-﻿import type { ReactNode } from "react";
+import type { ReactNode } from "react";
 import { WorkspaceGuard } from "@/components/workspace/workspace-guard";
-import { WorkspaceNavigation } from "@/components/workspace/workspace-navigation";
+import { CustomerShell } from "@/components/customer/customer-shell";
 
 export default function Layout({ children }: { children: ReactNode }) {
   return (
     <WorkspaceGuard requiredWorkspace="CUSTOMER">
-      <div className="layout">
-        <WorkspaceNavigation workspace="CUSTOMER" />
-        <main className="content">{children}</main>
-      </div>
+      <CustomerShell>{children}</CustomerShell>
     </WorkspaceGuard>
   );
 }

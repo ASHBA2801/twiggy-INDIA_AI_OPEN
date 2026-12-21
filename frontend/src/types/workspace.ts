@@ -12,18 +12,18 @@ export interface WorkspaceNavItem {
 }
 
 export const WORKSPACES: Record<WorkspaceType, WorkspaceMetadata> = {
-  CUSTOMER: { type: "CUSTOMER", label: "Customer", defaultRoute: "/genie" },
+  CUSTOMER: { type: "CUSTOMER", label: "Customer", defaultRoute: "/restaurants" },
   RESTAURANT: { type: "RESTAURANT", label: "Restaurant", defaultRoute: "/restaurant/dashboard" },
   DELIVERY: { type: "DELIVERY", label: "Delivery", defaultRoute: "/delivery/dashboard" },
 };
 
 export const WORKSPACE_NAV: Record<WorkspaceType, WorkspaceNavItem[]> = {
   CUSTOMER: [
-    { label: "Genie", href: "/genie" },
     { label: "Restaurants", href: "/restaurants" },
-    { label: "Cart", href: "/cart" },
     { label: "Orders", href: "/orders" },
+    { label: "Cart", href: "/cart" },
     { label: "Profile", href: "/profile" },
+    { label: "Genie", href: "/genie" },
   ],
   RESTAURANT: [
     { label: "Dashboard", href: "/restaurant/dashboard" },

@@ -11,11 +11,18 @@ export interface RestaurantMembership {
 export interface AuthUser {
   id: string;
   email: string;
+  fullName?: string;
+  phone?: string;
   accountType: AccountType;
 }
 
 export interface AuthState {
   user: AuthUser | null;
+  token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  login: (email: string, password: string) => Promise<void>;
+  register: (fullName: string, email: string, password: string, phone?: string) => Promise<void>;
+  logout: () => void;
+  refreshUser: () => Promise<void>;
 }

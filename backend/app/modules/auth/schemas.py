@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.permissions import AccountType, WorkspaceType
 
@@ -9,14 +9,31 @@ class PublicRegisterRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    email: str
-    password: str
+    email: str = Field(min_length=3, max_length=255)
+    password: str = Field(min_length=6, max_length=128)
+    full_name: str = Field(default="", max_length=120)
+    phone: str = Field(default="", max_length=32)
+
+
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3, max_length=255)
+    password: str = Field(min_length=1, max_length=128)
 
 
 class CurrentUserResponse(BaseModel):
-    """Planned response for GET /api/auth/me (server-derived values only)."""
+    """Response for GET /api/auth/me (server-derived values only)."""
 
     id: str
     email: str
+    full_name: str = ""
+    phone: str = ""
     account_type: AccountType
     allowed_workspaces: list[WorkspaceType]
+
+
+class AuthTokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: CurrentUserResponse

@@ -1,16 +1,49 @@
-from fastapi import FastAPI
+from contextlib import asynccontextmanager
 
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.agent.router import router as genie_router
 from app.core.config import settings
+from app.database.db import init_db
+from app.database.seed import seed_db
+from app.modules.auth.router import router as auth_router
+from app.modules.carts.router import router as carts_router
+from app.modules.customers.router import router as customers_router
+from app.modules.orders.router import router as orders_router
+from app.modules.restaurants.router import router as restaurants_router
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_db()
+    seed_db()
+    yield
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title=settings.app_name)
+    app = FastAPI(title=settings.app_name, lifespan=lifespan)
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(settings.cors_origins),
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
     @app.get("/health")
     def health() -> dict[str, str]:
-        return {"status": "ok", "phase": "rbac-scaffolding"}
+        return {"status": "ok", "phase": "customer-pwa-workflow"}
 
-    # No placeholder /api/* routes are mounted: planned routes are documented in ARCHITECTURE.md.
+    # Auth + Customer domain routes (Restaurant/Delivery admin APIs remain unmounted & fail-closed)
+    app.include_router(auth_router, prefix=settings.api_prefix)
+    app.include_router(restaurants_router, prefix=settings.api_prefix)
+    app.include_router(customers_router, prefix=settings.api_prefix)
+    app.include_router(carts_router, prefix=settings.api_prefix)
+    app.include_router(orders_router, prefix=settings.api_prefix)
+    app.include_router(genie_router, prefix=settings.api_prefix)
+
     return app
 
 

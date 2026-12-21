@@ -19,7 +19,7 @@ from app.core.permissions import (
     can_access_workspace,
     has_permission,
 )
-from app.core.security import AuthenticatedUser, verify_access_token
+from app.core.security import AuthenticatedUser, InvalidTokenError, verify_access_token
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -57,6 +57,12 @@ def get_current_user(
         )
     try:
         return verify_access_token(credentials.credentials)
+    except InvalidTokenError:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired authentication token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     except NotImplementedError:
         raise _not_implemented(
             "Authentication verification is not implemented in the initial scaffolding phase."

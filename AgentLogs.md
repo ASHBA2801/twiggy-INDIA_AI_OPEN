@@ -19,6 +19,32 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 
 ---
 
+## [2026-12-21 10:50 IST] Customer PWA Workflow, Genie Side Panel, & Live WebSocket Tracking
+- **Summary:** Implemented the end-to-end Customer PWA workflow with a Botanical Herb Emerald & Warm Oat Paper design system (distinct from Swiggy/Zomato, guided by Impeccable skill `craft-floor.md`), docked Genie AI chat side panel (drawer on mobile), Swiggy/Zomato-style menu/cart/profile flows, Maximize button (laptop) + `450ms` long-press (mobile) dish ingredient modal, Google Maps SDK + live coordinate fallback tracking over authenticated WebSockets, strict customer role isolation, single assigned delivery partner name privacy, real SQLite-backed auth & customer APIs, and Playwright E2E + UI audit across laptop and mobile viewports.
+- **Files Created:**
+  - Design & tooling: `PRODUCT.md`, `DESIGN.md`, `.agents/skills/impeccable/` (installed via `npx skills add pbakaus/impeccable`), `frontend/playwright.config.ts`, `frontend/e2e/customer-workflow.spec.ts`
+  - Backend DB & routers: `backend/app/database/db.py`, `backend/app/database/seed.py`, `backend/app/modules/auth/router.py`, `backend/app/modules/restaurants/router.py`, `backend/app/modules/customers/router.py`, `backend/app/modules/carts/router.py`, `backend/app/modules/orders/router.py`, `backend/app/agent/router.py`, `backend/tests/test_customer_workflow.py`
+  - Frontend PWA & core: `frontend/src/app/manifest.ts`, `frontend/public/sw.js`, `frontend/public/icons/{icon-192.png,icon-512.png,icon-maskable-512.png,apple-touch-icon.png,icon.svg}`, `frontend/src/app/offline/page.tsx`, `frontend/src/types/customer.ts`, `frontend/src/lib/api.ts`, `frontend/src/providers/{cart-provider.tsx,genie-provider.tsx,pwa-provider.tsx}`
+  - Frontend customer components & routes: `frontend/src/components/customer/{icons.tsx,customer-shell.tsx,genie-side-panel.tsx,food-card.tsx,dish-ingredients-modal.tsx,order-tracking-map.tsx}`, `frontend/src/app/(authenticated)/(customer)/restaurants/[restaurantId]/page.tsx`, `frontend/src/app/(authenticated)/(customer)/orders/[orderId]/page.tsx`
+- **Files Modified:**
+  - Config/docs: `C:\Users\ashwi\.gemini\config\mcp_config.json` (added `@playwright/mcp` alongside `Neon`), `backend/requirements.txt` (added `uvicorn`, `websockets`), `frontend/package.json` (added `@playwright/test` devDependency), `frontend/next.config.ts` (`/api/*` proxy rewrite), `ARCHITECTURE.md`
+  - Backend core & tests: `backend/app/core/{config.py,security.py,authorization.py}`, `backend/app/modules/auth/schemas.py`, `backend/app/main.py`, `backend/tests/test_authorization_dependencies.py`
+  - Frontend app & shell: `frontend/src/app/{layout.tsx,globals.css}`, `frontend/src/types/{auth.ts,workspace.ts}`, `frontend/src/providers/auth-provider.tsx`, `frontend/src/components/workspace/{workspace-switcher.tsx,workspace-guard.tsx}`, `frontend/src/app/(public)/page.tsx`, `frontend/src/app/(auth)/{login,register}/page.tsx`, `frontend/src/app/(authenticated)/layout.tsx`, `frontend/src/app/(authenticated)/(customer)/{layout.tsx,restaurants/page.tsx,cart/page.tsx,orders/page.tsx,profile/page.tsx,genie/page.tsx}`, `frontend/src/app/(authenticated)/{restaurant,delivery}/layout.tsx`
+- **Verification:**
+  - `backend`: `python -m pytest tests -v` → **86 passed** (4.91s), covering RBAC invariants, real token verification, sorting, full ingredients, cart/coupon/bill, single-partner privacy, cross-user `403`, WebSocket auth + live tracking packets, and Genie MCP tool routing.
+  - `frontend`: `npm test` → **3 passed**; `npm run typecheck` → **passed**; `npm run build` → **24/24 pages generated**.
+  - `frontend` Playwright E2E + UI Audit: `npx playwright test` → **4 passed (24.6s)** across `laptop-chromium` (`1440×900`) and `mobile-pwa` (`390×844`, touch).
+- **Bug Fixed During Verification:**
+  - Playwright `mobile-pwa` caught that `GenieProvider` defaulted `isPanelOpen` to `true`, which opened the slide-over Genie drawer on mobile initial load and intercepted clicks on restaurant cards. Fixed in `frontend/src/providers/genie-provider.tsx` to dock open only on desktop (`>= 1024px`) and start closed on mobile (`< 1024px`).
+  - Replaced `next/font/google` build-time fetch (failed offline with `ENOTFOUND fonts.googleapis.com`) with build-safe `<link>` loading + system fallbacks in `layout.tsx`/`globals.css`.
+- **Notes / Open Items:**
+  - Payment processing is simulated in the UI and labeled clearly (`Simulated payment — gateway planned`).
+  - Google Maps JS SDK loads dynamically when `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` is configured; otherwise the live coordinate vector map fallback renders clearly labeled.
+  - Restaurant Owner/Handler and Delivery Partner APIs remain unmounted and fail closed (`501`) ready for the next phase.
+  - Pre-existing `npm test` `MODULE_TYPELESS_PACKAGE_JSON` warning and `npm install` vulnerability summary (1 moderate, 1 high) remain unchanged.
+
+---
+
 ## [2026-12-21 09:06 IST] Agent Documentation System (`Agents.md`, `AgentLogs.md`, Expanded `ARCHITECTURE.md`)
 - **Summary:** Created `Agents.md` (mandatory agent workflow rules) and `AgentLogs.md` (change log for future agents), and expanded `ARCHITECTURE.md` with a complete codebase inventory detailing every file, class, enum, function, dependency, schema, hook, provider, component, route, and test with their uses.
 - **Files Created:**

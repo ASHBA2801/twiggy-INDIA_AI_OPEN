@@ -6,19 +6,15 @@ import { WORKSPACES } from "@/types/workspace";
 
 /**
  * Reusable workspace switcher.
- * - CUSTOMER accounts: a static label, no controls.
- * - RESTAURANT / DELIVERY_PARTNER: switch only among the allowed workspaces.
- * Only lists workspaces the account may access, so the opposite one is never rendered.
- * Switching changes UI context only, never identity or account type.
+ * - CUSTOMER accounts: renders nothing (zero visibility of other roles or workspace concepts).
+ * - Multi-workspace accounts: switches only among allowed workspaces.
  */
 export function WorkspaceSwitcher() {
   const { user } = useAuth();
   const { activeWorkspace, allowedWorkspaces, switchWorkspace } = useWorkspace();
 
-  if (!user) return null;
-
-  if (allowedWorkspaces.length <= 1) {
-    return <span className="workspace-label">{WORKSPACES.CUSTOMER.label}</span>;
+  if (!user || allowedWorkspaces.length <= 1) {
+    return null;
   }
 
   return (

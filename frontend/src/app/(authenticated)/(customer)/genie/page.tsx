@@ -1,11 +1,17 @@
-﻿import { PageShell } from "@/components/ui/page-shell";
+import { GenieSidePanel } from "@/components/customer/genie-side-panel";
 
-export default function Page() {
+export default function GeniePage() {
   return (
-    <PageShell
-      title="Genie"
-      description="AI assistant for ordering. Available to every account type in its own personal customer context."
-      planned={["Conversational restaurant discovery", "Cart and order placement via MCP tools"]}
-    />
+    <div className="page-container">
+      <div className="page-head">
+        <div>
+          <h1>Genie Assistant</h1>
+          <p className="muted-copy" style={{ marginTop: 4, fontSize: 14 }}>
+            Discover dishes, check exact ingredients, manage your cart, and track orders conversationally.
+          </p>
+        </div>
+      </div>
+      <GenieSidePanel variant="page" />
+    </div>
   );
 }
