@@ -17,6 +17,21 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-22 16:10 IST] Deploy Twiggy Demo
+
+- **Summary:** Created the Vercel frontend, Render API and Singapore Neon database. Configured API rewrites, WebSockets, CORS and a deployment-only password for newly seeded demo accounts.
+- **Files Modified:**
+  - `ARCHITECTURE.md` — documented hosting, environment settings and seed behavior.
+  - `AgentLogs.md` — recorded deployment and verification.
+- **Verification:**
+  - Render deployment reported live for commit `949484b`; startup ran migrations and application lifespan seeding.
+  - Neon SQL count query returned 7 restaurants, 42 menu items, 15 users, 16 orders and 8 migrations.
+  - Vercel production build reported READY. Vercel URL fetch returned 200 for the homepage and 401 for the unauthenticated restaurant API through the proxy.
+- **Notes / Open Items:**
+  - Vercel Git integration could not resolve the repository, so deployment used tracked frontend files. Future changes require another upload or a working Git integration.
+  - Demo account passwords are in the Render `TWIGGY_DEMO_PASSWORD` environment variable. The seed creates privileged demo accounts. No map or LLM provider keys were configured.
+  - Render CORS redeploy reported live.
+
 ## [2026-12-22 15:55 IST] Complete Spiced Vermilion Theme Reconstruction, Real Seeded Food Photography & Mobile UI Audit Fixes
 - **Summary:** Reconstructed the entire Twiggy color system from Botanical Herb Emerald (`#0D6B53`) to **Spiced Vermilion (`#D13B1F`) & Saffron-Marigold (`#C46A0E`) on Warm Sesame Ivory (`#FFF9F5`) & Tandoor Charcoal (`#1F1614`)** — delivering Swiggy/Zomato-style Indian culinary warmth without copying either brand's exact hexes and eliminating **all green** outside the statutory 16px Indian FSSAI vegetarian food-safety dot. Fetched and cropped **49 real plated food photographs** (7 restaurant covers + 42 dishes) via Wikipedia `pageimages` API, regenerated all 4 branded Spiced Vermilion PWA PNG icons + SVG + `twiggy-shell-v2` SW cache, migrated/backfilled PostgreSQL `image_url` and warm `hero_theme` slugs, and audited & fixed all **9 mobile UI defects** across customer and portal screens (including a real `OwnerDishComposerModal` form-reset bug).
 - **Files Created:**

@@ -6,6 +6,15 @@
 
 ---
 
+## Hosting
+
+The deployed demo uses Vercel for the Next.js frontend, Render for the FastAPI service, and Neon PostgreSQL in Singapore.
+
+- Frontend: https://twiggy-virid.vercel.app. Vercel builds from the tracked `frontend/` files. Set `BACKEND_ORIGIN` to the Render HTTPS origin and `NEXT_PUBLIC_BACKEND_WS_URL` to its WSS origin before building. The Next.js rewrite proxies HTTP requests to the API. Source uploads require a new deployment after changes.
+- API: https://twiggy-api-0ho2.onrender.com. Render builds `backend/` with `pip install -r requirements.txt`, runs `python scripts/db.py migrate`, and starts Uvicorn on `PORT`. The health check is `/health`. Set `TWIGGY_CORS_ORIGINS` to the allowed frontend origins.
+- Database: Neon project `twiggy`, database `twiggy`. Render stores `DATABASE_URL` and `TWIGGY_SECRET_KEY` as environment variables. The startup command replaces the seed module's password hasher with one using the deployment-only `TWIGGY_DEMO_PASSWORD` before the application lifespan calls `seed_db()`. This applies to newly created demo accounts. Existing account passwords are unchanged. Keep these values private in Render.
+- The demo seed includes restaurant and delivery accounts with privileged access. Restrict access to the demo password. Render's free service may spin down between requests.
+
 ## 1. Account Types & Invariants
 
 Three mutually exclusive account types — every user has exactly one **[Implemented]**:
