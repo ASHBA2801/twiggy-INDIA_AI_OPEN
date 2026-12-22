@@ -532,3 +532,167 @@ def test_claude_mcp_client_multi_tool_loop_and_configs(mcp_env):
     code_cfg = build_claude_code_config("http://127.0.0.1:8000/api/mcp", "twg_mcp_demo")
     assert code_cfg["mcpServers"]["twiggy"]["type"] == "http"
     assert code_cfg["mcpServers"]["twiggy"]["headers"]["Authorization"] == "Bearer twg_mcp_demo"
+
+
+def test_mcp_zero_header_connect_url_security_and_transports(mcp_env):
+    client, _ = mcp_env
+    alice_jwt, _ = _register_and_login(client, "alice.connect@twiggy.local", "Alice Connect")
+    bob_jwt, _ = _register_and_login(client, "bob.connect@twiggy.local", "Bob Connect")
+
+    created = client.post(
+        "/api/customer/mcp/tokens",
+        headers={"Authorization": f"Bearer {alice_jwt}"},
+        json={"name": "Alice Quick Connect", "client_target": "CLAUDE", "expires_in_days": 90},
+    )
+    assert created.status_code == 201
+    alice_tok = created.json()["token"]
+    token_id = created.json()["id"]
+
+    bob_tok = client.post(
+        "/api/customer/mcp/tokens",
+        headers={"Authorization": f"Bearer {bob_jwt}"},
+        json={"name": "Bob Quick Connect", "client_target": "ANY"},
+    ).json()["token"]
+
+    # 1. Fail-closed: Portal JWT is strictly rejected on URL-token routes
+    jwt_res = client.post(
+        f"/api/mcp/connect/{alice_jwt}",
+        json={"jsonrpc": "2.0", "id": 1, "method": "ping"},
+    )
+    assert jwt_res.status_code == 401
+
+    # 2. Fail-closed: Unknown token rejected
+    assert (
+        client.post(
+            "/api/mcp/connect/twg_mcp_doesnotexist12345",
+            json={"jsonrpc": "2.0", "id": 1, "method": "ping"},
+        ).status_code
+        == 401
+    )
+
+    # 3. Fail-closed: Conflicting Authorization header rejected
+    conflict_res = client.post(
+        f"/api/mcp/connect/{alice_tok}",
+        headers={"Authorization": f"Bearer {bob_tok}"},
+        json={"jsonrpc": "2.0", "id": 1, "method": "ping"},
+    )
+    assert conflict_res.status_code == 401
+
+    # 4. Security invariant: twg_mcp_* still rejected on portal endpoints
+    assert (
+        client.get(
+            "/api/restaurant/memberships",
+            headers={"Authorization": f"Bearer {alice_tok}"},
+        ).status_code
+        == 401
+    )
+
+    # 5. Streamable HTTP POST works with NO Authorization header and emits no-store headers
+    init_res = client.post(
+        f"/api/mcp/connect/{alice_tok}",
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "citizen"}},
+        },
+    )
+    assert init_res.status_code == 200
+    assert init_res.headers.get("cache-control") == "no-store"
+    assert init_res.headers.get("referrer-policy") == "no-referrer"
+    sid = init_res.headers.get("Mcp-Session-Id")
+    assert sid
+
+    # Tool listing (14 tools)
+    list_res = client.post(
+        f"/api/mcp/connect/{alice_tok}",
+        headers={"Mcp-Session-Id": sid},
+        json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+    )
+    assert list_res.status_code == 200
+    assert len(list_res.json()["result"]["tools"]) == 14
+
+    # Cross-user session hijack rejected (403)
+    hijack = client.post(
+        f"/api/mcp/connect/{bob_tok}",
+        headers={"Mcp-Session-Id": sid},
+        json={"jsonrpc": "2.0", "id": 3, "method": "ping"},
+    )
+    assert hijack.status_code == 403
+
+    # Add item and verify confirm=true safety gate on place_order
+    client.post(
+        f"/api/mcp/connect/{alice_tok}",
+        json={
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {"name": "add_to_cart", "arguments": {"menu_item_id": "dish-ghee-podi-dosa", "quantity": 1}},
+        },
+    )
+    gate_res = client.post(
+        f"/api/mcp/connect/{alice_tok}",
+        json={
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {"name": "place_order", "arguments": {"payment_method": "UPI"}},
+        },
+    )
+    assert gate_res.status_code == 200
+    assert gate_res.json()["result"]["structuredContent"]["confirmation_required"] is True
+
+    # DELETE session works cleanly with no-store header
+    del_res = client.delete(
+        f"/api/mcp/connect/{alice_tok}",
+        headers={"Mcp-Session-Id": sid},
+    )
+    assert del_res.status_code == 204
+    assert del_res.headers.get("cache-control") == "no-store"
+
+    # Legacy SSE endpoint check using _SSE_SESSIONS directly (without blocking on infinite stream)
+    import asyncio
+    from app.mcp import router as mcp_router
+
+    sse_sid = "test_sse_connect_sid"
+    queue: asyncio.Queue[str] = asyncio.Queue()
+    alice_user_id = client.get(
+        "/api/auth/me", headers={"Authorization": f"Bearer {alice_jwt}"}
+    ).json()["id"]
+    mcp_router._SSE_SESSIONS[sse_sid] = (str(alice_user_id), queue)
+    try:
+        # Cross-user SSE message post rejected
+        assert (
+            client.post(
+                f"/api/mcp/connect/{bob_tok}/messages?session_id={sse_sid}",
+                json={"jsonrpc": "2.0", "id": 10, "method": "ping"},
+            ).status_code
+            == 403
+        )
+        # Owner SSE message post accepted
+        sse_ok = client.post(
+            f"/api/mcp/connect/{alice_tok}/messages?session_id={sse_sid}",
+            json={"jsonrpc": "2.0", "id": 11, "method": "ping"},
+        )
+        assert sse_ok.status_code == 202
+        assert sse_ok.headers.get("cache-control") == "no-store"
+        queued_msg = json.loads(queue.get_nowait())
+        assert queued_msg["id"] == 11
+    finally:
+        mcp_router._SSE_SESSIONS.pop(sse_sid, None)
+
+    # 6. Revoking token immediately blocks zero-header connect URL (401)
+    assert (
+        client.delete(
+            f"/api/customer/mcp/tokens/{token_id}",
+            headers={"Authorization": f"Bearer {alice_jwt}"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"/api/mcp/connect/{alice_tok}",
+            json={"jsonrpc": "2.0", "id": 12, "method": "ping"},
+        ).status_code
+        == 401
+    )

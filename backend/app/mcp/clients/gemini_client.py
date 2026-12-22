@@ -373,3 +373,15 @@ def build_gemini_cli_config(
             },
         }
     }
+
+
+def build_gemini_portable_config(personal_mcp_url: str) -> dict[str, Any]:
+    """Generate a portable `.gemini/settings.json` using the personal zero-header MCP URL."""
+    return {
+        "mcpServers": {
+            "twiggy": {
+                "httpUrl": personal_mcp_url,
+                "timeout": 30000,
+            }
+        }
+    }

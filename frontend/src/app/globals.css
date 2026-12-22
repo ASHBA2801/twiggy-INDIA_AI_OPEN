@@ -3781,6 +3781,191 @@ textarea:focus-visible {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.mcp-accordion-head {
+  width: 100%;
+  justify-content: space-between;
+  font-size: 14px;
+  color: var(--fg);
+}
+.mcp-accordion-head:hover {
+  text-decoration: none;
+  color: var(--brand-strong);
+}
+.mcp-step-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.mcp-step-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+}
+.mcp-step-head h3 {
+  margin: 0;
+  font-size: 15.5px;
+  color: var(--fg);
+}
+.mcp-step-badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--brand);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.mcp-one-click-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.mcp-one-click-btn {
+  min-height: 44px;
+  padding: 0 20px;
+  font-size: 14px;
+}
+.mcp-link-field-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--brand-strong);
+}
+.mcp-link-copy-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.mcp-link-input {
+  font-family: var(--font-mono), monospace;
+  font-size: 12.5px;
+  background: var(--card);
+  color: var(--fg);
+}
+.mcp-copy-primary-btn {
+  min-height: 42px;
+  padding: 0 16px;
+  white-space: nowrap;
+}
+.mcp-helper-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mcp-helper-btn {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+.mcp-safety-line {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--brand-strong);
+}
+.mcp-local-notice {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.mcp-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mcp-subtab {
+  font-size: 12.5px;
+  min-height: 34px;
+}
+.mcp-checklist {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--fg);
+}
+.mcp-checklist code {
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  background: var(--bg-subtle);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.mcp-try-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.mcp-try-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.mcp-try-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.mcp-try-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+.mcp-try-pill:hover {
+  border-color: var(--brand);
+  color: var(--brand-strong);
+  background: var(--brand-soft);
+}
+.mcp-dev-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .mcp-link-copy-row {
+    grid-template-columns: 1fr;
+  }
+  .mcp-copy-primary-btn,
+  .mcp-one-click-btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .mcp-link-input {
+    font-size: 16px;
+  }
+}
 
 /* Customer Support & Service Request Tracker */
 .support-stats-row {

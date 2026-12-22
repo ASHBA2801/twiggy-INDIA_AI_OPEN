@@ -8,6 +8,12 @@ Endpoints:
 - Legacy HTTP+SSE MCP transport:
     GET    /api/mcp/sse
     POST   /api/mcp/messages?session_id=...
+- Zero-header personal MCP connector links (URL-carried `twg_mcp_*` tokens only):
+    POST/GET/DELETE /api/mcp/connect/{mcp_token}
+    GET             /api/mcp/connect/{mcp_token}/sse
+    POST            /api/mcp/connect/{mcp_token}/messages?session_id=...
+    GET             /api/mcp/connect/{mcp_token}/openai/openapi.json
+    POST            /api/mcp/connect/{mcp_token}/openai/actions/{tool_name}
 - Personal revocable MCP access tokens (portal bearer auth required):
     GET    /api/customer/mcp/tokens
     POST   /api/customer/mcp/tokens
@@ -18,6 +24,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import re
 import secrets
 from pathlib import Path
 from typing import Any
@@ -35,12 +43,14 @@ from app.mcp.clients.claude_client import (
     ClaudeMCPAgentClient,
     build_claude_code_config,
     build_claude_desktop_config,
+    build_claude_portable_desktop_config,
     get_claude_provider_status,
 )
 from app.mcp.clients.gemini_client import (
     GeminiMCPAgentClient,
     GeminiMCPConfigError,
     build_gemini_cli_config,
+    build_gemini_portable_config,
     get_gemini_provider_status,
 )
 from app.mcp.clients.openai_client import (
@@ -53,6 +63,7 @@ from app.mcp.clients.openai_client import (
 from app.mcp.protocol import ERR_PARSE, jsonrpc_error, mcp_server
 from app.mcp.tokens import (
     authenticate_mcp_request,
+    authenticate_mcp_url_token,
     create_mcp_access_token,
     list_mcp_access_tokens,
     revoke_mcp_access_token,
@@ -66,10 +77,51 @@ from app.mcp.tools import (
 
 router = APIRouter(tags=["mcp"])
 
+_NO_STORE_HEADERS: dict[str, str] = {
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+}
+_HOST_HEADER_RE = re.compile(r"^[A-Za-z0-9.\-:\[\]]+$")
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]", "testserver"}
+
 # In-memory session registry scoped strictly to authenticated user ID.
-# Maps session_id -> (owner_user_id, asyncio.Queue)
+# Maps session_id -> owner_user_id (HTTP) or (owner_user_id, asyncio.Queue) (SSE)
 _HTTP_SESSIONS: dict[str, str] = {}
 _SSE_SESSIONS: dict[str, tuple[str, asyncio.Queue[str]]] = {}
+
+
+def _extract_hostname(host: str) -> str:
+    clean = host.strip().lower()
+    if clean.startswith("["):
+        end = clean.find("]")
+        return clean[: end + 1] if end != -1 else clean
+    return clean.split(":", 1)[0]
+
+
+def _resolve_public_base_url(request: Request) -> str:
+    configured = os.getenv("TWIGGY_PUBLIC_URL", "").strip()
+    if configured:
+        return configured.rstrip("/")
+
+    fwd_host = request.headers.get("x-forwarded-host", "").split(",", 1)[0].strip()
+    host = fwd_host if fwd_host and _HOST_HEADER_RE.match(fwd_host) else request.url.netloc
+    if not host or not _HOST_HEADER_RE.match(host):
+        return str(request.base_url).rstrip("/")
+
+    fwd_proto = request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower()
+    scheme = fwd_proto if fwd_proto in ("http", "https") else (request.url.scheme or "http").lower()
+    if scheme not in ("http", "https"):
+        scheme = "http"
+
+    hostname = _extract_hostname(host)
+    if hostname not in _LOCAL_HOSTS and (
+        scheme == "https"
+        or hostname.endswith(".onrender.com")
+        or hostname.endswith(".vercel.app")
+    ):
+        scheme = "https"
+
+    return f"{scheme}://{host}".rstrip("/")
 
 
 class CreateMcpTokenRequest(BaseModel):
@@ -137,13 +189,13 @@ def api_revoke_mcp_token(
     return revoke_mcp_access_token(user_id=str(user.id), token_id=token_id)
 
 
-# --- Streamable HTTP MCP Transport (`/api/mcp`) ---
+# --- Shared Transport Handlers ---
 
 
-@router.post("/mcp")
-async def mcp_streamable_http_post(
+async def _handle_streamable_http_post(
     request: Request,
-    user: AuthenticatedUser = Depends(authenticate_mcp_request),
+    user: AuthenticatedUser,
+    extra_headers: dict[str, str] | None = None,
 ) -> Response:
     try:
         payload = await request.json()
@@ -151,6 +203,7 @@ async def mcp_streamable_http_post(
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,
             content=jsonrpc_error(None, ERR_PARSE, "Invalid JSON request body."),
+            headers=extra_headers or None,
         )
 
     incoming_sid = request.headers.get("Mcp-Session-Id") or request.headers.get("mcp-session-id")
@@ -168,18 +221,18 @@ async def mcp_streamable_http_post(
         _HTTP_SESSIONS[session_id] = str(user.id)
 
     response_payload = mcp_server.handle_payload(user, payload)
-    headers = {"Mcp-Session-Id": session_id}
+    headers = {"Mcp-Session-Id": session_id, **(extra_headers or {})}
 
     if response_payload is None:
         return Response(status_code=status.HTTP_202_ACCEPTED, headers=headers)
     return JSONResponse(content=response_payload, headers=headers)
 
 
-@router.get("/mcp")
-async def mcp_streamable_http_get(
-    user: AuthenticatedUser = Depends(authenticate_mcp_request),
+async def _handle_streamable_http_get(
+    user: AuthenticatedUser,
+    extra_headers: dict[str, str] | None = None,
 ) -> StreamingResponse:
-    """Optional SSE stream for Streamable HTTP clients validating GET /api/mcp."""
+    """Optional SSE stream for Streamable HTTP clients validating GET."""
     async def event_stream():
         yield ": twiggy-mcp-ready\n\n"
         try:
@@ -197,14 +250,15 @@ async def mcp_streamable_http_get(
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
+            **(extra_headers or {}),
         },
     )
 
 
-@router.delete("/mcp")
-async def mcp_streamable_http_delete(
+async def _handle_streamable_http_delete(
     request: Request,
-    user: AuthenticatedUser = Depends(authenticate_mcp_request),
+    user: AuthenticatedUser,
+    extra_headers: dict[str, str] | None = None,
 ) -> Response:
     sid = request.headers.get("Mcp-Session-Id") or request.headers.get("mcp-session-id")
     if sid:
@@ -215,23 +269,21 @@ async def mcp_streamable_http_delete(
                 detail="MCP session belongs to another user.",
             )
         _HTTP_SESSIONS.pop(sid, None)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return Response(status_code=status.HTTP_204_NO_CONTENT, headers=extra_headers or None)
 
 
-# --- Legacy HTTP+SSE MCP Transport (`/api/mcp/sse` + `/api/mcp/messages`) ---
-
-
-@router.get("/mcp/sse")
-async def mcp_legacy_sse(
+async def _handle_legacy_sse(
     request: Request,
-    user: AuthenticatedUser = Depends(authenticate_mcp_request),
+    user: AuthenticatedUser,
+    messages_base_path: str,
+    extra_headers: dict[str, str] | None = None,
 ) -> StreamingResponse:
     session_id = secrets.token_hex(16)
     queue: asyncio.Queue[str] = asyncio.Queue()
     _SSE_SESSIONS[session_id] = (str(user.id), queue)
 
     # Emit relative messages endpoint so reverse proxies and localhost ports both work.
-    endpoint_uri = f"/api/mcp/messages?session_id={session_id}"
+    endpoint_uri = f"{messages_base_path}?session_id={session_id}"
 
     async def event_stream():
         try:
@@ -256,15 +308,16 @@ async def mcp_legacy_sse(
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
+            **(extra_headers or {}),
         },
     )
 
 
-@router.post("/mcp/messages")
-async def mcp_legacy_sse_messages(
+async def _handle_legacy_sse_messages(
     request: Request,
-    session_id: str = Query(..., min_length=1),
-    user: AuthenticatedUser = Depends(authenticate_mcp_request),
+    session_id: str,
+    user: AuthenticatedUser,
+    extra_headers: dict[str, str] | None = None,
 ) -> Response:
     entry = _SSE_SESSIONS.get(session_id)
     if entry is None:
@@ -285,31 +338,21 @@ async def mcp_legacy_sse_messages(
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,
             content=jsonrpc_error(None, ERR_PARSE, "Invalid JSON request body."),
+            headers=extra_headers or None,
         )
 
     response_payload = mcp_server.handle_payload(user, payload)
     if response_payload is not None:
         await queue.put(json.dumps(response_payload, ensure_ascii=False))
-    return Response(status_code=status.HTTP_202_ACCEPTED)
+    return Response(status_code=status.HTTP_202_ACCEPTED, headers=extra_headers or None)
 
 
-# --- OpenAI / ChatGPT Custom GPT Actions OpenAPI 3.1 Bridge ---
-
-
-@router.get("/mcp/openai/openapi.json")
-def mcp_openai_actions_openapi(request: Request) -> dict[str, Any]:
-    """Public OpenAPI 3.1.0 schema for ChatGPT Custom GPT Actions (execution requires Bearer auth)."""
-    base_url = str(request.base_url).rstrip("/")
-    return build_openai_actions_openapi_schema(base_url, list(MCP_TOOL_SPECS))
-
-
-@router.post("/mcp/openai/actions/{tool_name}")
-async def mcp_openai_action_execute(
+async def _handle_openai_action_execute(
     tool_name: str,
     request: Request,
-    user: AuthenticatedUser = Depends(authenticate_mcp_request),
+    user: AuthenticatedUser,
+    extra_headers: dict[str, str] | None = None,
 ) -> JSONResponse:
-    """Execute one Twiggy customer MCP tool from ChatGPT Custom GPT Actions."""
     raw_body = await request.body()
     if raw_body.strip():
         try:
@@ -330,7 +373,8 @@ async def mcp_openai_action_execute(
     try:
         data = execute_mcp_tool(user, tool_name, args)
         return JSONResponse(
-            content={"tool_name": tool_name, "is_error": False, "result": data}
+            content={"tool_name": tool_name, "is_error": False, "result": data},
+            headers=extra_headers or None,
         )
     except MCPToolUnauthorizedError as exc:
         raise HTTPException(
@@ -343,8 +387,173 @@ async def mcp_openai_action_execute(
                 "tool_name": tool_name,
                 "is_error": True,
                 "result": {"error": exc.message, "code": exc.code},
-            }
+            },
+            headers=extra_headers or None,
         )
+
+
+# --- Streamable HTTP MCP Transport (`/api/mcp`) ---
+
+
+@router.post("/mcp")
+async def mcp_streamable_http_post(
+    request: Request,
+    user: AuthenticatedUser = Depends(authenticate_mcp_request),
+) -> Response:
+    return await _handle_streamable_http_post(request, user)
+
+
+@router.get("/mcp")
+async def mcp_streamable_http_get(
+    user: AuthenticatedUser = Depends(authenticate_mcp_request),
+) -> StreamingResponse:
+    return await _handle_streamable_http_get(user)
+
+
+@router.delete("/mcp")
+async def mcp_streamable_http_delete(
+    request: Request,
+    user: AuthenticatedUser = Depends(authenticate_mcp_request),
+) -> Response:
+    return await _handle_streamable_http_delete(request, user)
+
+
+# --- Legacy HTTP+SSE MCP Transport (`/api/mcp/sse` + `/api/mcp/messages`) ---
+
+
+@router.get("/mcp/sse")
+async def mcp_legacy_sse(
+    request: Request,
+    user: AuthenticatedUser = Depends(authenticate_mcp_request),
+) -> StreamingResponse:
+    return await _handle_legacy_sse(request, user, "/api/mcp/messages")
+
+
+@router.post("/mcp/messages")
+async def mcp_legacy_sse_messages(
+    request: Request,
+    session_id: str = Query(..., min_length=1),
+    user: AuthenticatedUser = Depends(authenticate_mcp_request),
+) -> Response:
+    return await _handle_legacy_sse_messages(request, session_id, user)
+
+
+# --- OpenAI / ChatGPT Custom GPT Actions OpenAPI 3.1 Bridge ---
+
+
+@router.get("/mcp/openai/openapi.json")
+def mcp_openai_actions_openapi(request: Request) -> dict[str, Any]:
+    """Public OpenAPI 3.1.0 schema for ChatGPT Custom GPT Actions (execution requires Bearer auth)."""
+    base_url = _resolve_public_base_url(request)
+    return build_openai_actions_openapi_schema(base_url, list(MCP_TOOL_SPECS))
+
+
+@router.post("/mcp/openai/actions/{tool_name}")
+async def mcp_openai_action_execute(
+    tool_name: str,
+    request: Request,
+    user: AuthenticatedUser = Depends(authenticate_mcp_request),
+) -> JSONResponse:
+    """Execute one Twiggy customer MCP tool from ChatGPT Custom GPT Actions."""
+    return await _handle_openai_action_execute(tool_name, request, user)
+
+
+# --- Zero-Header Personal MCP Connector Links (`/api/mcp/connect/{mcp_token}*`) ---
+
+
+@router.post("/mcp/connect/{mcp_token}")
+async def mcp_connect_streamable_http_post(
+    mcp_token: str,
+    request: Request,
+    user: AuthenticatedUser = Depends(authenticate_mcp_url_token),
+) -> Response:
+    _ = mcp_token
+    return await _handle_streamable_http_post(request, user, extra_headers=_NO_STORE_HEADERS)
+
+
+@router.get("/mcp/connect/{mcp_token}")
+async def mcp_connect_streamable_http_get(
+    mcp_token: str,
+    user: AuthenticatedUser = Depends(authenticate_mcp_url_token),
+) -> StreamingResponse:
+    _ = mcp_token
+    return await _handle_streamable_http_get(user, extra_headers=_NO_STORE_HEADERS)
+
+
+@router.delete("/mcp/connect/{mcp_token}")
+async def mcp_connect_streamable_http_delete(
+    mcp_token: str,
+    request: Request,
+    user: AuthenticatedUser = Depends(authenticate_mcp_url_token),
+) -> Response:
+    _ = mcp_token
+    return await _handle_streamable_http_delete(request, user, extra_headers=_NO_STORE_HEADERS)
+
+
+@router.get("/mcp/connect/{mcp_token}/sse")
+async def mcp_connect_legacy_sse(
+    mcp_token: str,
+    request: Request,
+    user: AuthenticatedUser = Depends(authenticate_mcp_url_token),
+) -> StreamingResponse:
+    return await _handle_legacy_sse(
+        request,
+        user,
+        f"/api/mcp/connect/{mcp_token.strip()}/messages",
+        extra_headers=_NO_STORE_HEADERS,
+    )
+
+
+@router.post("/mcp/connect/{mcp_token}/messages")
+async def mcp_connect_legacy_sse_messages(
+    mcp_token: str,
+    request: Request,
+    session_id: str = Query(..., min_length=1),
+    user: AuthenticatedUser = Depends(authenticate_mcp_url_token),
+) -> Response:
+    _ = mcp_token
+    return await _handle_legacy_sse_messages(
+        request,
+        session_id,
+        user,
+        extra_headers=_NO_STORE_HEADERS,
+    )
+
+
+@router.get("/mcp/connect/{mcp_token}/openai/openapi.json")
+def mcp_connect_openai_actions_openapi(
+    mcp_token: str,
+    request: Request,
+    user: AuthenticatedUser = Depends(authenticate_mcp_url_token),
+) -> JSONResponse:
+    """Personal OpenAPI 3.1.0 schema requiring zero header setup in ChatGPT Custom GPT Actions."""
+    _ = user
+    base_url = _resolve_public_base_url(request)
+    clean_token = mcp_token.strip()
+    schema = build_openai_actions_openapi_schema(
+        base_url,
+        list(MCP_TOOL_SPECS),
+        action_path_prefix=f"/api/mcp/connect/{clean_token}/openai/actions",
+        require_bearer_header=False,
+    )
+    return JSONResponse(content=schema, headers=_NO_STORE_HEADERS)
+
+
+@router.post("/mcp/connect/{mcp_token}/openai/actions/{tool_name}")
+async def mcp_connect_openai_action_execute(
+    mcp_token: str,
+    tool_name: str,
+    request: Request,
+    user: AuthenticatedUser = Depends(authenticate_mcp_url_token),
+) -> JSONResponse:
+    """Execute one Twiggy customer MCP tool from a personal zero-header Custom GPT Action URL."""
+    _ = mcp_token
+    return await _handle_openai_action_execute(
+        tool_name,
+        request,
+        user,
+        extra_headers=_NO_STORE_HEADERS,
+    )
 
 
 # --- Customer MCP Client Configs & Built-in Interactive Test Runner ---
@@ -369,12 +578,18 @@ def api_get_mcp_client_configs(
 ) -> dict[str, Any]:
     """Return non-sensitive provider statuses and ready-to-copy MCP configs for Claude, Gemini, and OpenAI."""
     _ = user
-    base_url = str(request.base_url).rstrip("/")
+    base_url = _resolve_public_base_url(request)
     repo_root = str(Path(__file__).resolve().parents[3])
     mcp_http_url = f"{base_url}/api/mcp"
     mcp_sse_url = f"{base_url}/api/mcp/sse"
     openapi_url = f"{base_url}/api/mcp/openai/openapi.json"
     token_placeholder = "YOUR_TWIGGY_MCP_TOKEN"
+
+    personal_url = f"{base_url}/api/mcp/connect/{token_placeholder}"
+    personal_sse_url = f"{base_url}/api/mcp/connect/{token_placeholder}/sse"
+    personal_openapi_url = f"{base_url}/api/mcp/connect/{token_placeholder}/openai/openapi.json"
+    host_only = _extract_hostname(base_url.split("://", 1)[-1].split("/", 1)[0])
+    is_local_url = host_only in _LOCAL_HOSTS
 
     return {
         "mcp_http_url": mcp_http_url,
@@ -411,6 +626,21 @@ def api_get_mcp_client_configs(
             "claude": f"python backend/scripts/mcp_client.py --agent claude --transport http --mcp-url {mcp_http_url} --token {token_placeholder} --prompt \"Find top rated veg restaurants\"",
             "gemini": f"python backend/scripts/mcp_client.py --agent gemini --transport http --mcp-url {mcp_http_url} --token {token_placeholder} --prompt \"Show my cart and coupons\"",
             "openai": f"python backend/scripts/mcp_client.py --agent openai --transport http --mcp-url {mcp_http_url} --token {token_placeholder} --prompt \"Track my latest order\"",
+        },
+        "quick_connect": {
+            "is_local_url": is_local_url,
+            "personal_mcp_url_template": personal_url,
+            "personal_sse_url_template": personal_sse_url,
+            "personal_openai_openapi_url_template": personal_openapi_url,
+            "portable_configs": {
+                "claude_desktop": build_claude_portable_desktop_config(personal_url),
+                "gemini_cli": build_gemini_portable_config(personal_url),
+            },
+            "one_line_commands": {
+                "claude": f'claude mcp add --transport http twiggy "{personal_url}"',
+                "gemini": f'gemini mcp add --transport http twiggy "{personal_url}"',
+                "openai": f'codex mcp add twiggy --url "{personal_url}"',
+            },
         },
     }
 

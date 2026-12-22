@@ -302,60 +302,67 @@ def build_chatgpt_mcp_connector_config(
 def build_openai_actions_openapi_schema(
     base_url: str,
     tools: list[MCPToolSpec],
+    *,
+    action_path_prefix: str = "/api/mcp/openai/actions",
+    require_bearer_header: bool = True,
 ) -> dict[str, Any]:
     """Build an OpenAPI 3.1.0 schema exposing all customer MCP tools for ChatGPT Custom GPT Actions."""
     clean_base = base_url.rstrip("/")
+    clean_prefix = action_path_prefix.rstrip("/")
     paths: dict[str, Any] = {}
     for spec in tools:
-        paths[f"/api/mcp/openai/actions/{spec.name}"] = {
-            "post": {
-                "operationId": spec.name,
-                "summary": spec.name.replace("_", " ").title(),
-                "description": spec.description,
-                "security": [{"BearerAuth": []}],
-                "requestBody": {
-                    "required": False,
+        operation: dict[str, Any] = {
+            "operationId": spec.name,
+            "summary": spec.name.replace("_", " ").title(),
+            "description": spec.description,
+            "requestBody": {
+                "required": False,
+                "content": {
+                    "application/json": {
+                        "schema": spec.input_schema,
+                    }
+                },
+            },
+            "responses": {
+                "200": {
+                    "description": "Structured MCP tool execution result.",
                     "content": {
                         "application/json": {
-                            "schema": spec.input_schema,
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "tool_name": {"type": "string"},
+                                    "is_error": {"type": "boolean"},
+                                    "result": {"type": "object"},
+                                },
+                            }
                         }
                     },
                 },
-                "responses": {
-                    "200": {
-                        "description": "Structured MCP tool execution result.",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "tool_name": {"type": "string"},
-                                        "is_error": {"type": "boolean"},
-                                        "result": {"type": "object"},
-                                    },
-                                }
-                            }
-                        },
-                    },
-                    "401": {"description": "Missing, invalid, expired, or revoked Bearer token."},
-                    "403": {"description": "Tool not authorized for this account."},
-                },
-            }
+                "401": {"description": "Missing, invalid, expired, or revoked MCP token."},
+                "403": {"description": "Tool not authorized for this account."},
+            },
         }
+        if require_bearer_header:
+            operation["security"] = [{"BearerAuth": []}]
+        paths[f"{clean_prefix}/{spec.name}"] = {"post": operation}
 
-    return {
+    schema: dict[str, Any] = {
         "openapi": "3.1.0",
         "info": {
             "title": "Twiggy Customer MCP Actions",
             "version": "1.0.0",
             "description": (
                 "Personal customer actions for Twiggy food ordering. All operations run strictly "
-                "inside the authenticated Bearer token owner's personal customer context. "
+                "inside the authenticated MCP token owner's personal customer context. "
                 "Safety gate: place_order and cancel_order require confirm=true."
             ),
         },
         "servers": [{"url": clean_base}],
-        "components": {
+        "paths": paths,
+    }
+    if require_bearer_header:
+        schema["components"] = {
             "securitySchemes": {
                 "BearerAuth": {
                     "type": "http",
@@ -363,7 +370,6 @@ def build_openai_actions_openapi_schema(
                     "bearerFormat": "twg_mcp_token",
                 }
             }
-        },
-        "security": [{"BearerAuth": []}],
-        "paths": paths,
-    }
+        }
+        schema["security"] = [{"BearerAuth": []}]
+    return schema

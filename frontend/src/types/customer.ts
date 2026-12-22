@@ -356,6 +356,18 @@ export interface McpToolSummaryDto {
   requires_confirmation: boolean;
 }
 
+export interface McpQuickConnectDto {
+  is_local_url: boolean;
+  personal_mcp_url_template: string;
+  personal_sse_url_template: string;
+  personal_openai_openapi_url_template: string;
+  portable_configs: {
+    claude_desktop: Record<string, unknown>;
+    gemini_cli: Record<string, unknown>;
+  };
+  one_line_commands: Record<McpAgentProvider, string>;
+}
+
 export interface McpClientConfigsResponse {
   mcp_http_url: string;
   mcp_sse_url: string;
@@ -370,6 +382,7 @@ export interface McpClientConfigsResponse {
     openai_chatgpt: Record<string, unknown>;
   };
   cli_commands: Record<McpAgentProvider, string>;
+  quick_connect?: McpQuickConnectDto;
 }
 
 export interface McpToolCallTraceDto {

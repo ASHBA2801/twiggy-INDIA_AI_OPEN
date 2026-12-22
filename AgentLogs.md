@@ -17,6 +17,37 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-22 17:33 IST] 1-Click Citizen MCP Setup & Zero-Header Personal Connector Links
+
+- **Summary:** Simplified external MCP setup for everyday users across **ChatGPT** (Connectors & Custom GPT), **Google Gemini** (Connected Apps & CLI), and **Claude** (Web/Desktop Connectors & Free Desktop config download) from a 7-step header/JSON workflow to **1 Click + Copy 1 Personal Link + Paste**. Added zero-header URL-token endpoints (`/api/mcp/connect/{mcp_token}*`) that accept strictly `twg_mcp_*` tokens (never portal JWTs), omit `securitySchemes` on personal OpenAPI schemas for headerless Custom GPT Import-from-URL, preserve `confirm=true` safety gates, return `Cache-Control: no-store` / `Referrer-Policy: no-referrer`, and resolve public HTTPS origins behind Render/Vercel proxies. Redesigned `McpConnectorsHub` into a plain-English 2-step wizard with 1-click config downloads, 1-line CLI commands, tap-to-copy sample prompts, 1-click `Disconnect`, and collapsible developer tools, plus added `MCP_CONNECT_GUIDE.md`.
+- **Files Created:**
+  - `MCP_CONNECT_GUIDE.md` — plain-English 3-step guide for connecting Twiggy to ChatGPT, Google Gemini, and Claude, with safety rules and troubleshooting.
+- **Files Modified:**
+  - Backend:
+    - `backend/app/mcp/tokens.py` — added `authenticate_mcp_url_token` (strictly `twg_mcp_*` only, rejects portal JWTs and conflicting Bearer headers with `401`, re-verifies hash/expiry/revocation/active user on every call).
+    - `backend/app/mcp/clients/claude_client.py` — added `build_claude_portable_desktop_config` (`npx -y mcp-remote <personal_url>`).
+    - `backend/app/mcp/clients/gemini_client.py` — added `build_gemini_portable_config` (`httpUrl` zero-header config).
+    - `backend/app/mcp/clients/openai_client.py` — extended `build_openai_actions_openapi_schema` with `action_path_prefix` and `require_bearer_header` (backward-compatible defaults).
+    - `backend/app/mcp/router.py` — added `_NO_STORE_HEADERS`, `_resolve_public_base_url`, shared transport helpers, zero-header `/api/mcp/connect/{mcp_token}*` routes (Streamable HTTP, legacy SSE, OpenAPI 3.1.0, Custom GPT Actions), and `quick_connect` block in `GET /api/customer/mcp/clients/configs`.
+    - `backend/tests/test_mcp_server_and_claude.py` — added `test_mcp_zero_header_connect_url_security_and_transports`.
+    - `backend/tests/test_mcp_openai_client.py` — added `test_openai_zero_header_custom_gpt_and_quick_connect_configs`.
+  - Frontend:
+    - `frontend/src/types/customer.ts` — added `McpQuickConnectDto` and optional `quick_connect` on `McpClientConfigsResponse`.
+    - `frontend/src/components/customer/icons.tsx` — added `CopyIcon` and `LinkIcon`.
+    - `frontend/src/components/customer/mcp-connectors-hub.tsx` — redesigned into a 2-step citizen setup wizard (`ChatGPT` / `Google Gemini` / `Claude` tabs, 1-click link creation, copy/download helpers, ChatGPT Option A/B switcher, 3-step checklists, sample prompt pills, `Active Connections` with 1-click `Disconnect`, and collapsible developer sandbox & Bearer configs).
+    - `frontend/src/app/(authenticated)/(customer)/profile/page.tsx` — added `"Connect ChatGPT, Gemini & Claude"` quick-link card on the default Profile overview tab.
+    - `frontend/src/app/(authenticated)/(customer)/genie/page.tsx` — updated sidebar link text to `"Connect ChatGPT, Gemini & Claude →"` pointing to `/profile?tab=settings#mcp-settings`.
+    - `frontend/src/app/globals.css` — added responsive Spiced Vermilion styles for the 2-step MCP wizard, copy row, checklists, prompt pills, and mobile layout.
+  - Docs:
+    - `ARCHITECTURE.md` — documented `/api/mcp/connect/{mcp_token}*`, `authenticate_mcp_url_token`, `_resolve_public_base_url`, portable config builders, `MCP_CONNECT_GUIDE.md`, new icons, and redesigned `McpConnectorsHub`.
+- **Verification:**
+  - `backend`: `python -m pytest tests` → **132 passed in 103.53s**.
+  - `frontend`: `npm test` → **3 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **passed**; `npm run build` → **34/34 pages generated** (`EXIT test=0 typecheck=0 build=0`).
+  - `impeccable detect --json --changed` → **0 new issues** (1 pre-existing warning on statutory FSSAI triangle `border-bottom: 7px solid`).
+- **Notes / Open Items:**
+  - Cloud AI web apps (`chatgpt.com`, `gemini.google.com`, `claude.ai`) require a publicly reachable HTTPS deployment (e.g., Render/Vercel) rather than `localhost`; the UI automatically shows a friendly note when accessed locally.
+  - Note from prior deployment log: Vercel Git integration requires re-uploading tracked frontend files when pushing UI changes live.
+
 ## [2026-12-22 16:10 IST] Deploy Twiggy Demo
 
 - **Summary:** Created the Vercel frontend, Render API and Singapore Neon database. Configured API rewrites, WebSockets, CORS and a deployment-only password for newly seeded demo accounts.

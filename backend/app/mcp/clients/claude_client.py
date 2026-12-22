@@ -261,3 +261,15 @@ def build_claude_code_config(
             }
         }
     }
+
+
+def build_claude_portable_desktop_config(personal_mcp_url: str) -> dict[str, Any]:
+    """Generate a portable `claude_desktop_config.json` requiring no local repo clone."""
+    return {
+        "mcpServers": {
+            "twiggy": {
+                "command": "npx",
+                "args": ["-y", "mcp-remote", personal_mcp_url],
+            }
+        }
+    }

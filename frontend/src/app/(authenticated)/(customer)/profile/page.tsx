@@ -339,6 +339,26 @@ function ProfilePageInner() {
           <section className="surface-card" aria-label="Allergen ingredients">
             {renderAllergenIngredientsEditor("allergen-ingredient-input")}
           </section>
+
+          <section
+            className="surface-card"
+            style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 14, flexWrap: "wrap" }}
+            aria-label="Connect external AI assistants"
+          >
+            <div style={{ minWidth: 220, flex: 1 }}>
+              <h2 style={{ margin: 0, fontSize: 17 }}>Connect ChatGPT, Gemini &amp; Claude</h2>
+              <p className="muted-copy" style={{ margin: "4px 0 0", fontSize: 13.5, lineHeight: 1.45 }}>
+                Get a 1-click private link to browse menus, check your cart, and track Twiggy orders from your favorite AI assistant.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => selectTab("settings")}
+            >
+              Set Up in 1 Click →
+            </button>
+          </section>
         </div>
       )}
 

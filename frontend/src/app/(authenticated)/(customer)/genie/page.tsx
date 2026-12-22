@@ -185,12 +185,12 @@ export default function GeniePage() {
                 Open Support Desk
               </Link>
               <Link
-                href="/profile?tab=settings"
+                href="/profile?tab=settings#mcp-settings"
                 className="btn-ghost"
                 style={{ width: "100%", justifyContent: "flex-start" }}
               >
                 <SettingsIcon size={15} />
-                MCP Settings in App Settings →
+                Connect ChatGPT, Gemini &amp; Claude →
               </Link>
             </div>
           </section>

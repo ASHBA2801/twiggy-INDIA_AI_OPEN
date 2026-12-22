@@ -261,3 +261,44 @@ def authenticate_mcp_request(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Account is inactive.",
         ) from exc
+
+
+def authenticate_mcp_url_token(
+    mcp_token: str,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> AuthenticatedUser:
+    """Authenticate a personal `twg_mcp_*` token carried in a `/api/mcp/connect/{mcp_token}` path.
+
+    Security invariants:
+    - Portal JWTs are strictly rejected (401) in URL paths; only `twg_mcp_*` tokens are allowed.
+    - If an Authorization: Bearer header is also supplied, it must match the URL token or fail closed (401).
+    - Every request re-verifies SHA-256 hash, expiry, revocation status, and active account status in DB.
+    """
+    clean_token = (mcp_token or "").strip()
+    if not clean_token or not clean_token.startswith(MCP_TOKEN_PREFIX):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid MCP connection link token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if credentials is not None and credentials.credentials:
+        if credentials.credentials.strip() != clean_token:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Conflicting Authorization header and MCP connection URL token.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+    try:
+        user = verify_mcp_access_token(clean_token)
+    except InvalidTokenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=str(exc) or "Invalid or expired MCP token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is inactive.",
+        )
+    return user

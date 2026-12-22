@@ -353,3 +353,72 @@ def test_mcp_client_configs_chat_endpoints_and_cli(openai_env, monkeypatch):
     assert proc.returncode == 0, proc.stderr
     cli_out = json.loads(proc.stdout)
     assert cli_out["toolCount"] == 14
+
+
+def test_openai_zero_header_custom_gpt_and_quick_connect_configs(openai_env, monkeypatch):
+    client, jwt_tok, mcp_tok, _, _ = openai_env
+    auth_headers = {"Authorization": f"Bearer {jwt_tok}"}
+
+    # Zero-header OpenAPI schema rejects portal JWTs and unknown tokens
+    assert client.get(f"/api/mcp/connect/{jwt_tok}/openai/openapi.json").status_code == 401
+    assert client.get("/api/mcp/connect/twg_mcp_invalid/openai/openapi.json").status_code == 401
+
+    # Valid personal token returns OpenAPI 3.1.0 schema with NO securitySchemes (Auth = None in Custom GPT)
+    schema_res = client.get(
+        f"/api/mcp/connect/{mcp_tok}/openai/openapi.json",
+        headers={"x-forwarded-host": "twiggy-api-0ho2.onrender.com", "x-forwarded-proto": "https"},
+    )
+    assert schema_res.status_code == 200
+    assert schema_res.headers.get("cache-control") == "no-store"
+    assert schema_res.headers.get("referrer-policy") == "no-referrer"
+    schema = schema_res.json()
+    assert schema["openapi"] == "3.1.0"
+    assert "components" not in schema
+    assert "security" not in schema
+    assert schema["servers"][0]["url"] == "https://twiggy-api-0ho2.onrender.com"
+    assert f"/api/mcp/connect/{mcp_tok}/openai/actions/view_cart" in schema["paths"]
+    assert len(schema["paths"]) == 14
+
+    # Execute actions with zero Authorization header + safety gate preserved
+    add_res = client.post(
+        f"/api/mcp/connect/{mcp_tok}/openai/actions/add_to_cart",
+        json={"menu_item_id": "dish-ghee-podi-dosa", "quantity": 1},
+    )
+    assert add_res.status_code == 200
+    assert add_res.headers.get("cache-control") == "no-store"
+    assert add_res.json()["is_error"] is False
+    assert add_res.json()["result"]["cart"]["item_count"] == 1
+
+    gate_res = client.post(
+        f"/api/mcp/connect/{mcp_tok}/openai/actions/place_order",
+        json={"payment_method": "UPI", "confirm": False},
+    )
+    assert gate_res.status_code == 200
+    assert gate_res.json()["result"]["confirmation_required"] is True
+
+    # quick_connect fields & x-forwarded-proto HTTPS detection on /clients/configs
+    monkeypatch.delenv("TWIGGY_PUBLIC_URL", raising=False)
+    cfg_res = client.get(
+        "/api/customer/mcp/clients/configs",
+        headers={
+            **auth_headers,
+            "x-forwarded-host": "twiggy-api-0ho2.onrender.com",
+            "x-forwarded-proto": "https",
+        },
+    )
+    assert cfg_res.status_code == 200
+    qc = cfg_res.json()["quick_connect"]
+    assert qc["is_local_url"] is False
+    assert qc["personal_mcp_url_template"].startswith(
+        "https://twiggy-api-0ho2.onrender.com/api/mcp/connect/"
+    )
+    assert qc["personal_openai_openapi_url_template"].endswith("/openai/openapi.json")
+    assert qc["portable_configs"]["claude_desktop"]["mcpServers"]["twiggy"]["command"] == "npx"
+    assert "httpUrl" in qc["portable_configs"]["gemini_cli"]["mcpServers"]["twiggy"]
+    assert "claude mcp add" in qc["one_line_commands"]["claude"]
+    assert "gemini mcp add" in qc["one_line_commands"]["gemini"]
+    assert "codex mcp add" in qc["one_line_commands"]["openai"]
+
+    # Localhost request sets is_local_url=True
+    local_qc = client.get("/api/customer/mcp/clients/configs", headers=auth_headers).json()["quick_connect"]
+    assert local_qc["is_local_url"] is True
