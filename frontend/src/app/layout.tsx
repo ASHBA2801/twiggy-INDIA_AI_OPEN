@@ -6,6 +6,7 @@ import { WorkspaceProvider } from "@/providers/workspace-provider";
 import { CartProvider } from "@/providers/cart-provider";
 import { GenieProvider } from "@/providers/genie-provider";
 import { PwaProvider } from "@/providers/pwa-provider";
+import { SessionExpiryBanner } from "@/components/auth/session-expiry-banner";
 
 export const metadata: Metadata = {
   title: "Twiggy — Fresh Food & Genie Assistant",
@@ -48,7 +49,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <WorkspaceProvider>
             <CartProvider>
               <GenieProvider>
-                <PwaProvider>{children}</PwaProvider>
+                <PwaProvider>
+                  <SessionExpiryBanner />
+                  {children}
+                </PwaProvider>
               </GenieProvider>
             </CartProvider>
           </WorkspaceProvider>

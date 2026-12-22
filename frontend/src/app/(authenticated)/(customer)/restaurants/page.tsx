@@ -90,7 +90,11 @@ function RestaurantsContent() {
     try {
       const data = await apiFetch<RestaurantSummary[]>(
         `/api/customer/restaurants?${params.toString()}`,
-        { token },
+        {
+          token,
+          cacheTtlMs: 15_000,
+          cacheTags: ["catalog"],
+        },
       );
       setRestaurants(data);
     } catch (err) {

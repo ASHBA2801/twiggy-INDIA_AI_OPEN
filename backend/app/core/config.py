@@ -33,6 +33,21 @@ class Settings:
     access_token_ttl_seconds: int = int(
         os.getenv("TWIGGY_TOKEN_TTL_SECONDS", "86400")
     )
+    session_idle_timeout_seconds: int = int(
+        os.getenv("TWIGGY_SESSION_IDLE_TIMEOUT_SECONDS", "3600")
+    )
+    session_max_active: int = int(
+        os.getenv("TWIGGY_SESSION_MAX_ACTIVE", "5")
+    )
+    google_client_id: str = os.getenv("GOOGLE_CLIENT_ID", "")
+    google_client_secret: str = os.getenv("GOOGLE_CLIENT_SECRET", "")
+    google_redirect_uri: str = os.getenv("GOOGLE_REDIRECT_URI", "")
+    cache_default_ttl_seconds: int = int(
+        os.getenv("TWIGGY_CACHE_TTL_SECONDS", "30")
+    )
+    cache_max_entries: int = int(
+        os.getenv("TWIGGY_CACHE_MAX_ENTRIES", "2048")
+    )
     database_url: str = os.getenv("DATABASE_URL", "")
     database_path: str = os.getenv("TWIGGY_DB_PATH", "")
     google_maps_api_key: str = os.getenv(

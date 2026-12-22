@@ -37,7 +37,11 @@ export default function RestaurantMenuPage({
   useEffect(() => {
     if (!token) return;
     setLoading(true);
-    apiFetch<RestaurantDetail>(`/api/customer/restaurants/${restaurantId}`, { token })
+    apiFetch<RestaurantDetail>(`/api/customer/restaurants/${restaurantId}`, {
+      token,
+      cacheTtlMs: 15_000,
+      cacheTags: ["catalog", `restaurant:${restaurantId}`],
+    })
       .then((data) => {
         setRestaurant(data);
         setError(null);

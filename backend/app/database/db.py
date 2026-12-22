@@ -138,9 +138,31 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,
     account_type TEXT NOT NULL CHECK (account_type IN ('CUSTOMER', 'RESTAURANT', 'DELIVERY_PARTNER')),
     is_active INTEGER NOT NULL DEFAULT 1,
+    google_sub TEXT,
+    auth_provider TEXT NOT NULL DEFAULT 'PASSWORD',
+    avatar_url TEXT NOT NULL DEFAULT '',
+    email_verified INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS user_sessions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT UNIQUE NOT NULL,
+    auth_method TEXT NOT NULL DEFAULT 'PASSWORD' CHECK (auth_method IN ('PASSWORD', 'GOOGLE')),
+    user_agent TEXT NOT NULL DEFAULT '',
+    ip_address TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    last_activity_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    idle_expires_at TEXT NOT NULL,
+    revoked_at TEXT,
+    revoked_reason TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_expires_at ON user_sessions(expires_at);
 
 CREATE TABLE IF NOT EXISTS customer_profiles (
     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -520,6 +542,12 @@ ALTER TABLE order_support_tickets ADD COLUMN IF NOT EXISTS resolved_at TEXT;
 
 ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS image_url TEXT NOT NULL DEFAULT '';
 ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS image_url TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider TEXT NOT NULL DEFAULT 'PASSWORD';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified INTEGER NOT NULL DEFAULT 0;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;
 """
 
 
@@ -654,3 +682,10 @@ def init_db() -> None:
         _ensure_column(conn, "order_support_tickets", "resolved_at", "TEXT")
         _ensure_column(conn, "restaurants", "image_url", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "menu_items", "image_url", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "users", "google_sub", "TEXT")
+        _ensure_column(conn, "users", "auth_provider", "TEXT NOT NULL DEFAULT 'PASSWORD'")
+        _ensure_column(conn, "users", "avatar_url", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "users", "email_verified", "INTEGER NOT NULL DEFAULT 0")
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL"
+        )

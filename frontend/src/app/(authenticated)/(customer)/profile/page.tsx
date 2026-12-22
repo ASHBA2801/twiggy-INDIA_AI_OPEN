@@ -10,6 +10,7 @@ import { usePwa } from "@/providers/pwa-provider";
 import type { CustomerProfile } from "@/types/customer";
 import { DownloadIcon, MapPinIcon } from "@/components/customer/icons";
 import { McpConnectorsHub } from "@/components/customer/mcp-connectors-hub";
+import { SessionCachePanel } from "@/components/auth/session-cache-panel";
 
 type ProfileTab = "overview" | "addresses" | "preferences" | "settings";
 
@@ -261,8 +262,7 @@ function ProfilePageInner() {
           type="button"
           className="btn-secondary"
           onClick={() => {
-            logout();
-            router.push("/login");
+            void logout().finally(() => router.push("/login?reason=signed_out"));
           }}
         >
           Sign out
@@ -559,6 +559,8 @@ function ProfilePageInner() {
               </div>
             </div>
           </div>
+
+          <SessionCachePanel />
 
           <McpConnectorsHub />
         </div>

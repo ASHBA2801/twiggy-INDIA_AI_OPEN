@@ -24,7 +24,11 @@ _PBKDF2_ITERATIONS = 120_000
 
 
 class InvalidTokenError(ValueError):
-    """Raised when a bearer token is malformed, expired, unsigned, or unknown."""
+    """Raised when a bearer token is malformed, expired, unsigned, revoked, or unknown."""
+
+    def __init__(self, message: str, *, reason: str = "invalid") -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 class AuthenticatedUser(BaseModel):
@@ -36,6 +40,7 @@ class AuthenticatedUser(BaseModel):
     email: str
     account_type: AccountType
     is_active: bool = True
+    session_id: str | None = None
 
 
 def _b64encode(data: bytes) -> str:
@@ -85,15 +90,23 @@ def _require_secret_key() -> str:
 
 
 def create_access_token(
-    user: AuthenticatedUser, ttl_seconds: int | None = None
+    user: AuthenticatedUser,
+    ttl_seconds: int | None = None,
+    *,
+    session_id: str | None = None,
+    jti: str | None = None,
 ) -> str:
     ttl = ttl_seconds if ttl_seconds is not None else settings.access_token_ttl_seconds
-    payload = {
+    payload: dict[str, object] = {
         "sub": str(user.id),
         "email": user.email,
         "account_type": user.account_type.value,
         "exp": int(time.time()) + ttl,
     }
+    if session_id:
+        payload["sid"] = session_id
+    if jti:
+        payload["jti"] = jti
     encoded_payload = _b64encode(
         json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
     )
@@ -139,9 +152,16 @@ def verify_access_token(token: str) -> AuthenticatedUser:
         raise InvalidTokenError("Invalid access token payload.") from exc
 
     if exp <= int(time.time()):
-        raise InvalidTokenError("Access token has expired.")
+        raise InvalidTokenError("Access token has expired.", reason="expired")
 
-    # Load authoritative account record from the database; never trust token claims alone.
+    session_id = payload.get("sid")
+    if session_id:
+        from app.modules.auth.sessions import validate_and_touch_session
+
+        return validate_and_touch_session(str(session_id), str(user_id), token)
+
+    # Fallback for direct unit-test tokens without a server session ID:
+    # Always re-load authoritative account record from DB; never trust token claims alone.
     from app.database.db import get_connection
 
     with get_connection() as conn:
@@ -151,7 +171,7 @@ def verify_access_token(token: str) -> AuthenticatedUser:
         ).fetchone()
 
     if row is None:
-        raise InvalidTokenError("User account no longer exists.")
+        raise InvalidTokenError("User account no longer exists.", reason="invalid")
 
     return AuthenticatedUser(
         id=UUID(row["id"]),

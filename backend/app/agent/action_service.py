@@ -2073,6 +2073,9 @@ def resolve_pending_action(
                         (new_m, mc + 1, str(menu_item_id)),
                     )
         review_submitted = True
+        from app.core.cache import invalidate_restaurant_cache
+
+        invalidate_restaurant_cache(rest_id)
         result_meta = {"review_id": review_id, "rating": final_rating}
         reply = (
             f"Your {final_rating}-star review for {payload['dish_highlight']} at {payload['restaurant_name']} has been posted."
@@ -2145,6 +2148,9 @@ def resolve_pending_action(
                     """,
                     (json.dumps(favs), budget, json.dumps(allergen_ings), now_iso, user_id),
                 )
+        from app.core.cache import invalidate_user_cache
+
+        invalidate_user_cache(user_id)
         reply = "Your customer profile preferences have been updated."
         action_cards = [
             {

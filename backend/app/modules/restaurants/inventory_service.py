@@ -26,6 +26,7 @@ from typing import Any
 
 from fastapi import HTTPException, status
 
+from app.core.cache import invalidate_restaurant_cache
 from app.modules.restaurants.portal_service import ensure_business_day
 
 
@@ -49,7 +50,7 @@ def reserve_stock_on_order_placed(conn: Any, items: list[dict[str, Any]], now_is
             continue
         row = conn.execute(
             """
-            SELECT id, name, stock_quantity, reserved_quantity, manual_out_of_stock, is_available
+            SELECT id, restaurant_id, name, stock_quantity, reserved_quantity, manual_out_of_stock, is_available
             FROM menu_items WHERE id = ?
             """,
             (menu_item_id,),
@@ -72,7 +73,9 @@ def reserve_stock_on_order_placed(conn: Any, items: list[dict[str, Any]], now_is
             )
         validated.append((menu_item_id, qty, row))
 
+    touched_restaurants: set[str] = set()
     for menu_item_id, qty, row in validated:
+        touched_restaurants.add(str(row["restaurant_id"]))
         new_stock = int(row["stock_quantity"]) - qty
         new_reserved = int(row["reserved_quantity"]) + qty
         new_avail = 1 if compute_effective_availability(new_stock, row["manual_out_of_stock"]) else 0
@@ -84,6 +87,8 @@ def reserve_stock_on_order_placed(conn: Any, items: list[dict[str, Any]], now_is
             """,
             (new_stock, new_reserved, new_avail, menu_item_id),
         )
+    for rid in touched_restaurants:
+        invalidate_restaurant_cache(rid)
 
 
 def finalize_stock_on_partner_pickup(conn: Any, order_id: str, now_iso: str) -> None:
@@ -167,6 +172,11 @@ def release_stock_on_order_cancelled(conn: Any, order_id: str, now_iso: str) -> 
             )
 
     conn.execute("UPDATE orders SET stock_state = 'RELEASED' WHERE id = ?", (order_id,))
+    rest_row = conn.execute(
+        "SELECT restaurant_id FROM orders WHERE id = ?", (order_id,)
+    ).fetchone()
+    if rest_row is not None:
+        invalidate_restaurant_cache(str(rest_row["restaurant_id"]))
 
 
 def record_morning_opening_stock(
@@ -229,6 +239,7 @@ def record_morning_opening_stock(
     rest = conn.execute(
         "SELECT is_open FROM restaurants WHERE id = ?", (restaurant_id,)
     ).fetchone()
+    invalidate_restaurant_cache(restaurant_id)
     return {
         "business_date": business_date,
         "is_open": bool(rest["is_open"]) if rest else False,
@@ -284,6 +295,7 @@ def adjust_menu_item_stock(
         """,
         (new_stock, new_opening, new_manual, new_avail, now_iso, menu_item_id, restaurant_id),
     )
+    invalidate_restaurant_cache(restaurant_id)
 
 
 def set_manual_dish_availability(
@@ -315,6 +327,7 @@ def set_manual_dish_availability(
             """,
             (menu_item_id, restaurant_id),
         )
+        invalidate_restaurant_cache(restaurant_id)
         return
 
     if restock_quantity is not None and int(restock_quantity) > 0:
@@ -337,3 +350,4 @@ def set_manual_dish_availability(
         """,
         (cur_stock, new_opening, now_iso, menu_item_id, restaurant_id),
     )
+    invalidate_restaurant_cache(restaurant_id)

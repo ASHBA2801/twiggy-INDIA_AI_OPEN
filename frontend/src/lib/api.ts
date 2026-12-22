@@ -1,10 +1,27 @@
+import {
+  buildClientCacheKey,
+  clientCache,
+  getInvalidationTagsForMutation,
+} from "@/lib/cache";
+import type { SessionInfo } from "@/types/auth";
+
 export const TOKEN_STORAGE_KEY = "twiggy:access_token";
+export const SESSION_META_STORAGE_KEY = "twiggy:session_meta";
+export const SESSION_EXPIRED_EVENT = "twiggy:session-expired";
+
+export interface SessionExpiredEventDetail {
+  reason: string;
+  message: string;
+}
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  sessionStatus?: string;
+
+  constructor(status: number, message: string, sessionStatus?: string) {
     super(message);
     this.status = status;
+    this.sessionStatus = sessionStatus;
   }
 }
 
@@ -19,34 +36,156 @@ export function setStoredToken(token: string | null): void {
   else window.localStorage.removeItem(TOKEN_STORAGE_KEY);
 }
 
+export function getStoredSessionMeta(): SessionInfo | null {
+  if (typeof window === "undefined") return null;
+  const raw = window.localStorage.getItem(SESSION_META_STORAGE_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as SessionInfo;
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredSessionMeta(session: SessionInfo | null): void {
+  if (typeof window === "undefined") return;
+  if (session) {
+    window.localStorage.setItem(SESSION_META_STORAGE_KEY, JSON.stringify(session));
+  } else {
+    window.localStorage.removeItem(SESSION_META_STORAGE_KEY);
+  }
+}
+
+export function emitSessionExpired(reason: string, message: string): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent<SessionExpiredEventDetail>(SESSION_EXPIRED_EVENT, {
+      detail: { reason, message },
+    }),
+  );
+}
+
+const PUBLIC_AUTH_PATHS = new Set([
+  "/api/auth/login",
+  "/api/auth/register",
+  "/api/auth/google",
+  "/api/auth/google/exchange",
+  "/api/auth/providers",
+]);
+
+export interface ApiFetchOptions extends RequestInit {
+  token?: string | null;
+  /** Opt-in client TTL cache duration in ms (GET requests only). */
+  cacheTtlMs?: number;
+  /** Semantic invalidation tags for client cache entries. */
+  cacheTags?: string[];
+  /** Skip cached response and force a fresh network fetch. */
+  bypassCache?: boolean;
+}
+
 export async function apiFetch<T>(
   path: string,
-  options: RequestInit & { token?: string | null } = {},
+  options: ApiFetchOptions = {},
 ): Promise<T> {
-  const { token, headers, ...rest } = options;
+  const {
+    token,
+    headers,
+    cacheTtlMs,
+    cacheTags,
+    bypassCache = false,
+    ...rest
+  } = options;
+  const method = (rest.method ?? "GET").toUpperCase();
   const resolvedToken = token !== undefined ? token : getStoredToken();
-  const res = await fetch(path, {
-    ...rest,
-    headers: {
+  const isCacheableGet =
+    method === "GET" && typeof cacheTtlMs === "number" && cacheTtlMs > 0;
+  const cacheKey = isCacheableGet ? buildClientCacheKey(path, resolvedToken) : null;
+
+  if (isCacheableGet && cacheKey && !bypassCache) {
+    const fresh = clientCache.getFresh<T>(cacheKey);
+    if (fresh !== undefined) {
+      return fresh;
+    }
+    const existingFlight = clientCache.getInFlight<T>(cacheKey);
+    if (existingFlight) {
+      return existingFlight;
+    }
+  }
+
+  const staleEntry =
+    isCacheableGet && cacheKey && !bypassCache
+      ? clientCache.getStale<T>(cacheKey)
+      : undefined;
+
+  const requestPromise = (async (): Promise<T> => {
+    const reqHeaders: Record<string, string> = {
       "Content-Type": "application/json",
       ...(resolvedToken ? { Authorization: `Bearer ${resolvedToken}` } : {}),
-      ...(headers ?? {}),
-    },
-  });
+      ...(staleEntry?.etag ? { "If-None-Match": staleEntry.etag } : {}),
+      ...((headers as Record<string, string> | undefined) ?? {}),
+    };
 
-  if (res.status === 204) return undefined as T;
+    const res = await fetch(path, {
+      ...rest,
+      method,
+      headers: reqHeaders,
+    });
 
-  const isJson = (res.headers.get("content-type") ?? "").includes("application/json");
-  const body = isJson ? await res.json() : null;
+    if (res.status === 304 && staleEntry && cacheKey && cacheTtlMs) {
+      clientCache.touch(cacheKey, cacheTtlMs, res.headers.get("etag") ?? staleEntry.etag);
+      return staleEntry.value;
+    }
 
-  if (!res.ok) {
-    const detail =
-      body && typeof body === "object" && "detail" in body
-        ? String((body as { detail: unknown }).detail)
-        : `Request failed (${res.status})`;
-    throw new ApiError(res.status, detail);
+    if (res.status === 204) {
+      if (method !== "GET") {
+        const inv = getInvalidationTagsForMutation(path);
+        if (inv.clearAll) clientCache.clear();
+        else if (inv.tags.length > 0) clientCache.invalidateTags(inv.tags);
+      }
+      return undefined as T;
+    }
+
+    const isJson = (res.headers.get("content-type") ?? "").includes("application/json");
+    const body = isJson ? await res.json() : null;
+
+    if (!res.ok) {
+      const detail =
+        body && typeof body === "object" && "detail" in body
+          ? String((body as { detail: unknown }).detail)
+          : `Request failed (${res.status})`;
+      const sessionStatus = res.headers.get("x-session-status") ?? undefined;
+      if (
+        res.status === 401 &&
+        resolvedToken &&
+        !PUBLIC_AUTH_PATHS.has(path) &&
+        !path.startsWith("/api/auth/logout")
+      ) {
+        emitSessionExpired(sessionStatus ?? "expired", detail);
+      }
+      throw new ApiError(res.status, detail, sessionStatus);
+    }
+
+    if (method !== "GET") {
+      const inv = getInvalidationTagsForMutation(path);
+      if (inv.clearAll) clientCache.clear();
+      else if (inv.tags.length > 0) clientCache.invalidateTags(inv.tags);
+    } else if (isCacheableGet && cacheKey && cacheTtlMs) {
+      clientCache.set(cacheKey, body as T, {
+        ttlMs: cacheTtlMs,
+        tags: cacheTags,
+        etag: res.headers.get("etag"),
+      });
+    }
+
+    return body as T;
+  })();
+
+  if (isCacheableGet && cacheKey && !bypassCache) {
+    clientCache.setInFlight(cacheKey, requestPromise);
+    requestPromise.finally(() => clientCache.clearInFlight(cacheKey));
   }
-  return body as T;
+
+  return requestPromise;
 }
 
 export function getOrderWebSocketUrl(orderId: string, token: string): string {

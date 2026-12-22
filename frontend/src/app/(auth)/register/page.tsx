@@ -1,19 +1,44 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
+import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
 
-export default function RegisterPage() {
-  const { register } = useAuth();
+function RegisterPageInner() {
+  const { register, loginWithGoogle, exchangeGoogleCode } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const exchangedCodeRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const googleError = searchParams.get("google_error");
+    if (googleError) {
+      setError(googleError);
+      return;
+    }
+    const googleCode = searchParams.get("google_code");
+    if (!googleCode || exchangedCodeRef.current === googleCode) return;
+    exchangedCodeRef.current = googleCode;
+
+    setSubmitting(true);
+    setError(null);
+    void exchangeGoogleCode(googleCode)
+      .then(() => router.push("/restaurants"))
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : "Google sign-up failed.");
+      })
+      .finally(() => {
+        setSubmitting(false);
+      });
+  }, [searchParams, exchangeGoogleCode, router]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -24,6 +49,19 @@ export default function RegisterPage() {
       router.push("/restaurants");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create account.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleGoogleCredential = async (credential: string) => {
+    setError(null);
+    setSubmitting(true);
+    try {
+      await loginWithGoogle(credential);
+      router.push("/restaurants");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Google sign-up failed.");
     } finally {
       setSubmitting(false);
     }
@@ -112,6 +150,17 @@ export default function RegisterPage() {
           </button>
         </form>
 
+        <div className="auth-divider" aria-hidden="true">
+          <span>or continue with</span>
+        </div>
+
+        <GoogleSignInButton
+          mode="signup"
+          disabled={submitting}
+          onCredential={handleGoogleCredential}
+          onError={(msg) => setError(msg)}
+        />
+
         <p className="muted-copy" style={{ fontSize: 13.5, textAlign: "center" }}>
           Already have an account?{" "}
           <Link href="/login" style={{ color: "var(--brand)", fontWeight: 700 }}>
@@ -120,5 +169,21 @@ export default function RegisterPage() {
         </p>
       </section>
     </main>
+  );
+}
+
+export default function RegisterPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="auth-stage">
+          <section className="surface-card auth-card">
+            <p className="muted-copy">Loading registration…</p>
+          </section>
+        </main>
+      }
+    >
+      <RegisterPageInner />
+    </Suspense>
   );
 }

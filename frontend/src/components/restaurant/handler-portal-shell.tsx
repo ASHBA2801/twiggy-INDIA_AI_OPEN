@@ -98,8 +98,7 @@ export function HandlerPortalShell({ children }: { children: ReactNode }) {
             type="button"
             className="btn-ghost"
             onClick={() => {
-              logout();
-              router.push("/login");
+              void logout().finally(() => router.push("/login?reason=signed_out"));
             }}
             style={{ fontSize: 13 }}
           >

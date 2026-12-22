@@ -3,10 +3,11 @@ from __future__ import annotations
 import json
 import math
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel
 
 from app.core.authorization import require_permission
+from app.core.cache import app_cache, compute_etag
 from app.core.permissions import Permission
 from app.core.security import AuthenticatedUser
 from app.database.db import get_connection
@@ -100,6 +101,10 @@ def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
 
 
 def _get_user_coords_and_favs(user_id: str) -> tuple[float, float, set[str]]:
+    hit, cached = app_cache.get("user_profile", f"coords_favs:{user_id}")
+    if hit and cached is not None:
+        return float(cached["lat"]), float(cached["lng"]), set(cached["favs"])
+
     with get_connection() as conn:
         addr = conn.execute(
             """
@@ -117,7 +122,70 @@ def _get_user_coords_and_favs(user_id: str) -> tuple[float, float, set[str]]:
     lat = float(addr["lat"]) if addr else 12.9716
     lng = float(addr["lng"]) if addr else 77.6412
     favs = set(json.loads(prof["favourite_restaurant_ids_json"])) if prof else set()
+    app_cache.set(
+        "user_profile",
+        f"coords_favs:{user_id}",
+        {"lat": lat, "lng": lng, "favs": sorted(favs)},
+        ttl_seconds=60,
+        tags={f"user:{user_id}"},
+    )
     return lat, lng, favs
+
+
+def _load_open_restaurants_catalog() -> tuple[list[dict], bool]:
+    hit, cached = app_cache.get("restaurants_list", "open_restaurants")
+    if hit and cached is not None:
+        return cached, True
+    with get_connection() as conn:
+        rows = conn.execute("SELECT * FROM restaurants WHERE is_open = 1").fetchall()
+    serialized_rows = [dict(r) for r in rows]
+    app_cache.set(
+        "restaurants_list",
+        "open_restaurants",
+        serialized_rows,
+        ttl_seconds=30,
+        tags={"catalog"},
+    )
+    return serialized_rows, False
+
+
+def _load_restaurant_detail_raw(restaurant_id: str) -> tuple[dict | None, bool]:
+    hit, cached = app_cache.get("restaurant_detail", restaurant_id)
+    if hit and cached is not None:
+        return cached, True
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM restaurants WHERE id = ?", (restaurant_id,)
+        ).fetchone()
+        if row is None:
+            return None, False
+        item_rows = conn.execute(
+            "SELECT * FROM menu_items WHERE restaurant_id = ? ORDER BY is_bestseller DESC, name ASC",
+            (restaurant_id,),
+        ).fetchall()
+        review_rows = conn.execute(
+            """
+            SELECT id, customer_name, rating, dish_highlight, comment, created_at
+            FROM restaurant_reviews
+            WHERE restaurant_id = ?
+            ORDER BY created_at DESC
+            LIMIT 12
+            """,
+            (restaurant_id,),
+        ).fetchall()
+    bundle = {
+        "restaurant": dict(row),
+        "items": [dict(r) for r in item_rows],
+        "reviews": [dict(r) for r in review_rows],
+    }
+    app_cache.set(
+        "restaurant_detail",
+        restaurant_id,
+        bundle,
+        ttl_seconds=30,
+        tags={"catalog", f"restaurant:{restaurant_id}"},
+    )
+    return bundle, False
 
 
 def _serialize_restaurant(row, user_lat: float, user_lng: float, favs: set[str]) -> RestaurantSummaryResponse:
@@ -149,6 +217,8 @@ def _serialize_restaurant(row, user_lat: float, user_lng: float, favs: set[str])
 
 @router.get("/restaurants", response_model=list[RestaurantSummaryResponse])
 def list_restaurants(
+    request: Request,
+    response: Response,
     sort_by: str = Query(
         default="relevance",
         pattern="^(relevance|distance|rating|price_low|price_high|delivery_time)$",
@@ -164,16 +234,17 @@ def list_restaurants(
     user: AuthenticatedUser = Depends(
         require_permission(Permission.CUSTOMER_BROWSE_RESTAURANTS)
     ),
-) -> list[RestaurantSummaryResponse]:
+):
     user_lat, user_lng, favs = _get_user_coords_and_favs(str(user.id))
     if lat is not None and lng is not None:
         user_lat, user_lng = lat, lng
 
-    with get_connection() as conn:
-        rows = conn.execute("SELECT * FROM restaurants WHERE is_open = 1").fetchall()
-        dish_hits: set[str] = set()
-        if search and search.strip():
-            term = f"%{search.strip().lower()}%"
+    rows, cache_hit = _load_open_restaurants_catalog()
+    dish_hits: set[str] = set()
+    if search and search.strip():
+        cache_hit = False
+        term = f"%{search.strip().lower()}%"
+        with get_connection() as conn:
             matched = conn.execute(
                 """
                 SELECT DISTINCT restaurant_id FROM menu_items
@@ -181,7 +252,7 @@ def list_restaurants(
                 """,
                 (term, term, term),
             ).fetchall()
-            dish_hits = {r["restaurant_id"] for r in matched}
+        dish_hits = {r["restaurant_id"] for r in matched}
 
     results = [_serialize_restaurant(row, user_lat, user_lng, favs) for row in rows]
 
@@ -227,43 +298,61 @@ def list_restaurants(
                 round(r.distance_km * 0.45 - r.rating * 1.2, 3),
             )
         )
+
+    etag = compute_etag([r.model_dump() for r in results])
+    cache_headers = {
+        "Cache-Control": "private, max-age=15, must-revalidate",
+        "Vary": "Authorization",
+        "ETag": etag,
+        "X-Twiggy-Cache": "HIT" if cache_hit else "MISS",
+    }
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=cache_headers)
+    for k, v in cache_headers.items():
+        response.headers[k] = v
     return results
 
 
 @router.get("/restaurants/{restaurant_id}", response_model=RestaurantDetailResponse)
 def get_restaurant_detail(
     restaurant_id: str,
+    request: Request,
+    response: Response,
     user: AuthenticatedUser = Depends(
         require_permission(Permission.CUSTOMER_VIEW_MENU)
     ),
-) -> RestaurantDetailResponse:
+):
     user_lat, user_lng, favs = _get_user_coords_and_favs(str(user.id))
-    with get_connection() as conn:
-        row = conn.execute(
-            "SELECT * FROM restaurants WHERE id = ?", (restaurant_id,)
-        ).fetchone()
-        if row is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Restaurant not found.",
-            )
-        item_rows = conn.execute(
-            "SELECT * FROM menu_items WHERE restaurant_id = ? ORDER BY is_bestseller DESC, name ASC",
-            (restaurant_id,),
-        ).fetchall()
-        profile_allergens, profile_allergen_ingredients = get_user_allergen_profile(
-            conn, str(user.id)
+    bundle, cache_hit = _load_restaurant_detail_raw(restaurant_id)
+    if bundle is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Restaurant not found.",
         )
-        review_rows = conn.execute(
-            """
-            SELECT id, customer_name, rating, dish_highlight, comment, created_at
-            FROM restaurant_reviews
-            WHERE restaurant_id = ?
-            ORDER BY created_at DESC
-            LIMIT 12
-            """,
-            (restaurant_id,),
-        ).fetchall()
+
+    row = bundle["restaurant"]
+    item_rows = bundle["items"]
+    review_rows = bundle["reviews"]
+
+    allergen_hit, cached_allergens = app_cache.get("user_profile", f"allergens:{user.id}")
+    if allergen_hit and cached_allergens is not None:
+        profile_allergens = list(cached_allergens["allergens"])
+        profile_allergen_ingredients = list(cached_allergens["allergen_ingredients"])
+    else:
+        with get_connection() as conn:
+            profile_allergens, profile_allergen_ingredients = get_user_allergen_profile(
+                conn, str(user.id)
+            )
+        app_cache.set(
+            "user_profile",
+            f"allergens:{user.id}",
+            {
+                "allergens": list(profile_allergens),
+                "allergen_ingredients": list(profile_allergen_ingredients),
+            },
+            ttl_seconds=60,
+            tags={f"user:{user.id}"},
+        )
 
     summary = _serialize_restaurant(row, user_lat, user_lng, favs)
     items: list[MenuItemResponse] = []
@@ -323,7 +412,7 @@ def get_restaurant_detail(
         if item.category not in categories:
             categories.append(item.category)
 
-    return RestaurantDetailResponse(
+    detail = RestaurantDetailResponse(
         **summary.model_dump(),
         menu_categories=categories,
         menu_items=items,
@@ -339,3 +428,15 @@ def get_restaurant_detail(
             for rr in review_rows
         ],
     )
+    etag = compute_etag(detail.model_dump())
+    cache_headers = {
+        "Cache-Control": "private, max-age=15, must-revalidate",
+        "Vary": "Authorization",
+        "ETag": etag,
+        "X-Twiggy-Cache": "HIT" if cache_hit else "MISS",
+    }
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=cache_headers)
+    for k, v in cache_headers.items():
+        response.headers[k] = v
+    return detail

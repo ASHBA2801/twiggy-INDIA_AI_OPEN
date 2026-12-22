@@ -57,11 +57,15 @@ def get_current_user(
         )
     try:
         return verify_access_token(credentials.credentials)
-    except InvalidTokenError:
+    except InvalidTokenError as exc:
         raise HTTPException(
             status_code=401,
-            detail="Invalid or expired authentication token.",
-            headers={"WWW-Authenticate": "Bearer"},
+            detail=str(exc) or "Invalid or expired authentication token.",
+            headers={
+                "WWW-Authenticate": "Bearer",
+                "X-Session-Status": getattr(exc, "reason", "invalid"),
+                "Cache-Control": "no-store",
+            },
         )
     except NotImplementedError:
         raise _not_implemented(

@@ -24,6 +24,7 @@ from app.core.authorization import (
     require_restaurant_membership,
     require_restaurant_owner,
 )
+from app.core.cache import invalidate_restaurant_cache, invalidate_user_cache
 from app.core.permissions import AccountType, RestaurantMembershipRole
 from app.core.security import AuthenticatedUser, hash_password
 from app.database.db import get_connection
@@ -1696,6 +1697,7 @@ def owner_update_handler(
             (new_active, new_station, now, restaurant_id, handler_user_id),
         )
 
+    invalidate_user_cache(handler_user_id)
     return {
         "user_id": handler_user_id,
         "full_name": row["full_name"],
@@ -1886,6 +1888,7 @@ def owner_update_kitchen_status(
             (restaurant_id,),
         ).fetchone()
 
+    invalidate_restaurant_cache(restaurant_id)
     return {
         "is_open": bool(rest["is_open"]),
         "credited_balance": int(rest["credited_balance"]),
@@ -2022,6 +2025,7 @@ def owner_create_menu_item(
             ),
         )
         created = conn.execute("SELECT * FROM menu_items WHERE id = ?", (dish_id,)).fetchone()
+    invalidate_restaurant_cache(restaurant_id)
     return _serialize_owner_menu_item(created, comm_rate)
 
 
@@ -2143,4 +2147,5 @@ def owner_update_menu_item(
             )
 
         updated = conn.execute("SELECT * FROM menu_items WHERE id = ?", (menu_item_id,)).fetchone()
+    invalidate_restaurant_cache(restaurant_id)
     return _serialize_owner_menu_item(updated, comm_rate)

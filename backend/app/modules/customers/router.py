@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.authorization import require_permission
+from app.core.cache import invalidate_user_cache
 from app.core.permissions import Permission
 from app.core.security import AuthenticatedUser
 from app.database.db import get_connection
@@ -223,6 +224,7 @@ def update_profile(
             ),
         )
 
+    invalidate_user_cache(uid)
     return _read_profile(user)
 
 
@@ -305,6 +307,7 @@ def create_address(
         row = conn.execute(
             "SELECT * FROM customer_addresses WHERE id = ?", (addr_id,)
         ).fetchone()
+    invalidate_user_cache(uid)
     return _serialize_address(row)
 
 
@@ -350,6 +353,7 @@ def update_address(
         row = conn.execute(
             "SELECT * FROM customer_addresses WHERE id = ?", (address_id,)
         ).fetchone()
+    invalidate_user_cache(uid)
     return _serialize_address(row)
 
 
@@ -380,4 +384,5 @@ def delete_address(
                     "UPDATE customer_addresses SET is_default = 1 WHERE id = ?",
                     (replacement["id"],),
                 )
+    invalidate_user_cache(uid)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -1048,6 +1048,9 @@ def _exec_submit_review(user_id: str, args: dict[str, Any]) -> dict[str, Any]:
                     (new_m, mc + 1, menu_item_id),
                 )
 
+    from app.core.cache import invalidate_restaurant_cache
+
+    invalidate_restaurant_cache(rest_id)
     return {
         "review_id": review_id,
         "order_id": order_id,
@@ -1179,6 +1182,9 @@ def _exec_update_profile_preferences(user_id: str, args: dict[str, Any]) -> dict
             ),
         )
 
+    from app.core.cache import invalidate_user_cache
+
+    invalidate_user_cache(user_id)
     return {
         "diet_preference": diet,
         "spice_level": spice,

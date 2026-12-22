@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSock
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.authorization import require_permission
+from app.core.cache import invalidate_restaurant_cache
 from app.core.permissions import Permission, has_permission
 from app.core.security import AuthenticatedUser, InvalidTokenError, verify_access_token
 from app.database.db import get_connection
@@ -249,6 +250,7 @@ def place_order_for_user(
             (now, user_id),
         )
 
+    invalidate_restaurant_cache(cart.restaurant_id)
     row = _fetch_order_row(order_id)
     return _serialize_order(row)
 
@@ -453,6 +455,7 @@ def cancel_order(
         release_order_qr_key(conn, order_id, "CANCELLED", now)
         rebalance_ready_orders_waitlist(conn, now)
         location_hub.notify_order(order_id)
+    invalidate_restaurant_cache(str(row["restaurant_id"]))
     return _serialize_order(_fetch_order_row(order_id))
 
 
