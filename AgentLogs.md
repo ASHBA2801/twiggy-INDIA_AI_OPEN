@@ -17,6 +17,170 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-22 11:30 IST] Replace Repetitive Genie Refusal with Concise Non-Repeating No-Access & Out-of-Scope Replies
+- **Summary:** Replaced Genie's repetitive self-introductory refusal paragraph (`"I'm Genie, Twiggy's food assistant..."` plus repeated 3 follow-up chips) with concise, direct, non-repeating refusal responses tailored to `NO_ACCESS` (e.g., `"who am I?"`, `"what is my password?"`, `"what is the weather today"`, `"stock price of Apple"`) and `OUT_OF_SCOPE` (e.g., `"tell me a joke"`, `"who is the president of India"`, `"write python code to sort a list"`). Kept zero LLM token spend on blocked messages, preserved `"I'm sorry, I can't access other user's data."` for cross-user queries, removed repeated follow-up chips from refusals (kept on `SMALLTALK` only), and preserved food-with-weather queries like `"recommend hot soup for rainy weather"`.
+- **Files Modified:**
+  - `backend/app/agent/guardrails.py` — added `NO_ACCESS_REPLIES` / `NO_ACCESS_REPLY`, `OUT_OF_SCOPE_REPLIES`, updated `OUT_OF_SCOPE_REPLY` / `PROMPT_INJECTION_REPLY` / `TOOL_CONTEXT_CLARIFICATION` to concise direct phrasing, added `"NO_ACCESS"` to `GuardrailCategory` and `follow_ups` to `GuardrailVerdict`, added `pick_non_repeating_reply()` (CRC32-seeded history-aware rotation), added `detect_no_access_request()` (`_IDENTITY_OR_INTERNAL_NO_ACCESS_RE` and `_EXTERNAL_LIVE_NO_ACCESS_RE`), and updated `evaluate_message_scope()` to accept `recent_assistant_replies` and omit follow-up chips on refusals.
+  - `backend/app/agent/router.py` — passed `recent_assistant_replies` from `payload.history` to `evaluate_message_scope()` and `_guard_tool_call()`, defaulted `_guardrail_response()` follow-ups to `[]` (forwarding `list(verdict.follow_ups)` for `SMALLTALK`), and used `pick_non_repeating_reply(OUT_OF_SCOPE_REPLIES, ...)` for LLM `out_of_scope` / out-of-context tool responses.
+  - `backend/tests/test_genie_guardrails.py` — expanded tests for `NO_ACCESS` and `OUT_OF_SCOPE` reply pools, non-repetition across conversation history, empty `follow_up_suggestions` on refusals, `SCOPE_FOLLOW_UPS` on smalltalk, and `"recommend hot soup for rainy weather"` remaining allowed.
+  - `ARCHITECTURE.md` — updated `POST /api/customer/genie/chat`, Section 6 MCP Authorization, `app/agent/guardrails.py`, and `test_genie_guardrails.py` entries.
+- **Verification:**
+  - `backend`: `python -m pytest tests` → **119 passed in 49.82s** (`BACKEND_EXIT=0`).
+- **Notes / Open Items:**
+  - Backend-only change; no frontend files were modified so frontend checks were not needed.
+
+---
+
+## [2026-12-22 11:15 IST] Genie Scope, Tool-Context & Cross-User Data Guardrails
+- **Summary:** Fixed Genie answering irrelevant/off-topic questions (e.g., `"what is the weather today"`) by picking `track_order`. Added a deterministic pre-LLM scope guardrail (zero LLM tokens spent on blocked off-topic, smalltalk, prompt-injection, or cross-user requests), deny-by-default per-tool context guards on every tool call (including LLM-requested tools), an `out_of_scope` LLM classification option, and strict cross-user data isolation returning `"I'm sorry, I can't access other user's data."` for any request referencing another user or unowned `TWG-*` order ID. Also hid the `tool: none` badge in the Genie UI.
+- **Files Created:**
+  - `backend/app/agent/guardrails.py` — `GuardrailVerdict`, refusal/reply constants (`CROSS_USER_REFUSAL`, `OUT_OF_SCOPE_REPLY`, `PROMPT_INJECTION_REPLY`, `SMALLTALK_REPLY`, `TOOL_CONTEXT_CLARIFICATION`, `SCOPE_FOLLOW_UPS`), `detect_cross_user_request()`, `extract_order_ids()`, `find_unowned_order_reference()`, `detect_prompt_injection()`, `is_smalltalk()`, `has_order_context()`, `has_food_domain_signal()`, `evaluate_message_scope()`, `TOOL_CONTEXT_GUARDS`, and deny-by-default `is_tool_call_in_context()`.
+  - `backend/tests/test_genie_guardrails.py` — tests for off-topic blocking before LLM, LLM `track_order` context guard and `out_of_scope` handling, cross-user data isolation refusal + allowed own-order tracking, prompt-injection/smalltalk blocking, and unit checks.
+- **Files Modified:**
+  - `backend/app/agent/router.py` — updated `GENIE_SYSTEM_PROMPT` with `"out_of_scope"` tool and strict scope/privacy rules; added `_guardrail_response()` and `_guard_tool_call()`; inserted pre-LLM `evaluate_message_scope()` gate (`0c`); replaced per-branch `_ensure_mcp_allowed` checks with `_guard_tool_call`; scoped `_build_track_order_response()` by optional `order_id` + `user_id`; handled LLM `out_of_scope` and guarded LLM-requested `track_order`/unknown tools; ignored `out_of_scope` during smart-order LLM enrichment.
+  - `frontend/src/components/customer/genie-side-panel.tsx` — hid the tool tag when `msg.toolUsed === "none"`.
+  - `ARCHITECTURE.md` — updated `POST /api/customer/genie/chat`, Section 6 MCP Authorization, added `app/agent/guardrails.py` & `test_genie_guardrails.py` rows, and updated `app/agent/router.py` & `customer/genie-side-panel.tsx` entries.
+- **Verification:**
+  - `backend`: `python -m pytest tests` → 118 passed, 1 failed (`"stock price of Apple"` matched weak `stock`/`price` keywords because `_HARD_OFF_TOPIC_RE` had `stock market` / `share price` but not `stock price`). Added `stock\s+price` to `_HARD_OFF_TOPIC_RE` and re-ran `python -m pytest tests/test_genie_guardrails.py -v` → **5 passed in 6.62s** (all 119 backend tests passing across the two runs).
+  - `frontend`: `npm test` → **3 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **passed**; `npm run build` → **33/33 pages generated** (`FRONTEND test=0 typecheck=0 build=0`).
+- **Notes / Open Items:**
+  - The deterministic keyword gate keeps off-topic LLM token spend at zero but may block unusual food phrasings lacking domain keywords; the LLM `out_of_scope` tool serves as a second layer for ambiguous in-scope messages.
+
+---
+
+## [2026-12-22 10:59 IST] Fix Genie Misrouting Natural Order-Tracking Questions to Food Search
+- **Summary:** Fixed Genie misrouting natural order-tracking questions (e.g., `"where's my food?"`, `"when will my order arrive?"`, `"is my food on the way?"`, `"where's my rider?"`, and contextual `"where is it?"`) into the food discovery pipeline where they inherited stale filters and got turned into bogus `search_query` values like `"order status"`. Added deterministic natural-language + active-order contextual tracking detection, isolated confirmation/tracking turns from discovery history, guarded `merge_llm_filters` against non-dish meta-terms, prioritized active orders in `track_order` responses with memory logging and follow-up chips, and added an LLM `track_order` safety net in `GENIE_SYSTEM_PROMPT` / `genie_chat`.
+- **Files Modified:**
+  - `backend/app/agent/recommendation_service.py` — added `is_order_tracking_intent(message, *, has_active_order=False)` with complaint and delivery-time discovery exclusions; added `_CONFIRMATION_ONLY_RE` and `is_order_tracking_intent` checks in `_is_non_discovery_history_turn`; guarded `extract_food_filters` Step 3 carry-over with `not is_order_tracking_intent(message)`; added `_LLM_NON_DISH_QUERY_RE` meta-term guard in `merge_llm_filters`.
+  - `backend/app/agent/router.py` — updated `GENIE_SYSTEM_PROMPT` to allow `"track_order"` and instruct LLM to route status/ETA questions to it; delegated `_is_track_order_intent` to `is_order_tracking_intent`; added `_user_has_active_order()` and `_build_track_order_response()` (owner-scoped, preferring non-terminal orders, `DELIVERED`/`CANCELLED` phrasing, `follow_up_suggestions`, `append_genie_conversation_turn`, partner-name privacy invariant); checked contextual tracking when an active order exists; handled `requested_tool == "track_order"` before `recommend_food`.
+  - `backend/tests/test_genie_chatbot.py` — added `test_genie_natural_language_order_tracking_routes_to_track_order` covering empty order state, natural-language tracking phrases, contextual `"where is it?"`, stale discovery history, negative discovery checks (`"fast delivery food under 25 mins"`, `"high protein food"`), `merge_llm_filters` meta-term guard, and LLM `track_order` safety net.
+  - `ARCHITECTURE.md` — updated catalog entries for `app/agent/recommendation_service.py`, `app/agent/router.py`, and `test_genie_chatbot.py`.
+- **Verification:**
+  - `backend`: `python -m pytest tests` → 113 passed, 1 failed (import typo `LlmDecision` vs `LLMDecisionResult` in the new test).
+  - Fixed the import typo and re-ran `backend`: `python -m pytest tests/test_genie_chatbot.py` → **14 passed** in 14.84s (all 114 backend tests green across the two runs).
+- **Notes / Open Items:**
+  - Backend-only change; no frontend files were modified so frontend checks were not needed.
+
+---
+
+## [2026-12-22 10:51 IST] Full Thermal Packing & Pickup Print Label with Print Isolation
+- **Summary:** Upgraded `PackingQrLabelModal` from a minimal QR-only card into a complete, thermal-printer-friendly order dispatch label containing restaurant details, order ID/timestamp, customer & drop area, cutlery preference, delivery partner / packer info, itemized dishes with FSSAI veg/non-veg marks, allergen alerts/notes, kitchen instructions, and the pickup QR + 6-character code. Added `@media print` isolation so printing outputs only the clean dispatch sticker without modal chrome, buttons, or background layout. Kept all content strictly non-financial to preserve Handler financial isolation.
+- **Files Modified:**
+  - `frontend/src/components/restaurant/packing-qr-label-modal.tsx` — renamed modal title to `Packing & Pickup Label` and print button to `Print Label`; widened panel to `520px`; added `no-print` classes on header/error/buttons/verify subpanel; replaced bare QR body with structured `.qr-label-sheet` (brand badge, restaurant name, order ID, formatted placed timestamp, item count pill, conditional allergen alert banner, 2-col metadata grid, itemized dishes with FSSAI marks & allergen notes, kitchen instructions, and dashed QR verification footer preserving exact 6-char `pickup-qr-key` text).
+  - `frontend/src/app/(authenticated)/restaurant/handler/labels/page.tsx` — passed `stationName={membership?.restaurantName ?? "Twiggy Kitchen"}` to `PackingQrLabelModal`.
+  - `frontend/src/app/globals.css` — updated `/* Thermal Packing QR Label */` styles and added `@media print` rules isolating `.qr-label-sheet` at top-left (`max-width: 104mm`, crisp border, `@page { margin: 10mm; }`).
+  - `ARCHITECTURE.md` — updated `restaurant/packing-qr-label-modal.tsx` catalog entry.
+- **Verification:**
+  - `frontend`: `npm test` → **3 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning).
+  - `frontend`: `npm run typecheck` → **passed**.
+  - `frontend`: `npm run build` → **33/33 pages generated** (`EXIT test=0 typecheck=0 build=0`).
+- **Notes / Open Items:**
+  - Visually verified code/CSS structure; Playwright E2E and physical/PDF print preview can be checked in browser when desired.
+
+---
+
+## [2026-12-22 10:28 IST] Fix Genie Smart Ordering Ignoring Explicit High-Protein Criteria
+- **Summary:** Fixed Genie's `place_smart_order` choosing a low-protein historical favourite (`Crispy Ghee Podi Roast Dosa`, 9g protein) when asked `"Order some food for me, anything with high protein"`. Resolved all three root causes: stale conversation topic bleed into fresh order prompts, all-or-nothing relaxation discarding `min_protein_g` / `max_calories` into `list(pool)`, and missing primary nutrition/filter scoring allowing order-history/favourite weights to override explicit criteria. Also added a `Nutrition` row on `Confirm Smart Order` permission cards and optional LLM filter enrichment when no deterministic criteria are parsed.
+- **Files Modified:**
+  - `backend/app/agent/recommendation_service.py` — broadened natural-language high-protein parsing (`min_protein_g = 18`, excluding `"low/no/less protein"`), added `_is_new_topic_or_order_message` and `_is_non_discovery_history_turn`, and prevented Step 3 soft-topic carry-over from bleeding into standalone/order prompts (while preserving sticky dietary/allergen safety rules).
+  - `backend/app/agent/action_service.py` — tightened `_match_specific_dish_in_order` to ignore generic/macro terms and honor active filters; reordered `propose_smart_order` progressive relaxation (`bestseller_only` → `search_query` → `cuisines` → `max_delivery_time_mins` → `spice_level` → `max_price` → bounded `min_protein_g`/`max_calories`) so nutrition goals are never dropped; added primary scoring for protein, calories, cuisines, query, dietary tags, and rating; capped order history/favourites as tie-breakers when explicit criteria are present; added `protein_g`/`calories` and a `Nutrition` detail row on permission cards.
+  - `backend/app/agent/router.py` — added optional LLM filter enrichment in `is_smart_order_intent` when no deterministic criteria are parsed and an LLM provider is configured.
+  - `backend/tests/test_genie_chatbot.py` — added `test_genie_smart_order_high_protein_overrides_low_protein_order_history_and_stale_turns` (including 4× prior dosa orders, favourite flag, stale `"dosa"` turns, and sticky lactose-intolerance safety).
+- **Verification:**
+  - `backend`: `python -m pytest tests -v` → **113 passed in 28.44s**.
+  - `frontend`: `npm test` → **3 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **passed**.
+
+---
+
+## [2026-12-22 10:12 IST] Permission-Gated Genie Customer Action Agent (Smart Ordering, AI Review Enhancement & E-Commerce Actions)
+- **Summary:** Upgraded Twiggy's customer **Genie** assistant into a human-in-the-loop, **permission-gated** e-commerce action agent. Customers can ask Genie to autonomously select and order food (e.g., *"Order me anything spicy for about Rs. 300, I want it fast"* — filtering by price/spice/allergens, scoring by user preferences and order history, prioritizing the fastest deliverable restaurant), submit raw food feedback (e.g., *"The food I ordered is spoilt or tastes bad"* — AI-enhancing the review with rating inference and editable preview before posting to `restaurant_reviews` and updating dish/restaurant ratings), and execute useful e-commerce actions (`place_smart_order`, `place_cart_order`, `add_to_cart`, `manage_cart_options`, `clear_cart`, `reorder_past_order`, `cancel_order`, `submit_review`, `report_order_issue`, `update_profile_preferences`). **Every** mutating action is stored in `genie_pending_actions` and executed only after explicit user approval (via Approve/Decline buttons or unambiguous conversational confirmation like `"Yes, go ahead"` / `"No, cancel"`).
+- **Files Created:**
+  - `backend/migrations/20261222_100000_genie_actions_and_reviews.sql` — PostgreSQL migration extending `restaurant_reviews` (`user_id`, `menu_item_id`, `raw_comment`) and creating `genie_pending_actions` and `order_support_tickets`.
+  - `backend/app/agent/action_service.py` — complete permission-gated action proposal builders, pending-action DB lifecycle, conversational confirmation parser, smart restaurant/basket selector (`estimate_route` + order history + fastest delivery priority), AI/deterministic food review enhancer, and ownership-verified executor.
+- **Files Modified:**
+  - Backend:
+    - `backend/app/database/db.py` — added `genie_pending_actions`, `order_support_tickets`, and `restaurant_reviews` columns (`user_id`, `menu_item_id`, `raw_comment`) to `POSTGRES_SCHEMA_SQL`/`SCHEMA_SQL` and idempotent migrations.
+    - `backend/app/mcp/authorization.py` — preserved exact 8 `MANDATORY_MCP_TOOLS`; added `EXTENDED_CUSTOMER_MCP_TOOLS` mapped strictly to `Permission.CUSTOMER_*`.
+    - `backend/app/agent/recommendation_service.py` — added `target_price`, `prefer_fastest`, `restaurant_order_counts`, `dish_order_counts`, approximate budget & bare speed parsing, and `HOT`/`SPICY` equivalence.
+    - `backend/app/agent/router.py` — added `GET /api/customer/genie/actions/pending`, `POST /api/customer/genie/actions/{action_id}/confirm`, `pending_action` hydration in overview, conversational confirmation handling, and routed every mutating action through `action_service` permission gates.
+    - `backend/app/modules/restaurants/router.py` — added `RestaurantReviewResponse` and `reviews` list on `RestaurantDetailResponse`.
+    - Tests: `backend/tests/test_mcp_authorization.py`, `backend/tests/test_customer_workflow.py` (approved `add_to_cart` via confirm endpoint), `backend/tests/test_genie_chatbot.py` (3 new end-to-end suites covering smart ordering + fastest restaurant + history + cross-user `403` + reject/`409`, AI review enhancement LLM + deterministic fallback + rating updates, and coupon/ticket/reorder/profile/cancel permission gates).
+  - Frontend:
+    - `frontend/src/types/customer.ts` — added `RestaurantReview`, `GeniePendingAction*`, `GenieEditableReviewPreview`, and extended `GenieChatMessage` / `GenieRecommendationsOverview`.
+    - `frontend/src/providers/genie-provider.tsx` — added `confirmingActionId`, `confirmPendingAction`, pending-action hydration on load, and resolved status updates on conversational replies.
+    - `frontend/src/components/customer/genie-side-panel.tsx` — added `GeniePermissionCard` (detail rows, selection reasons, editable review preview using `<textarea>` + star `<button>`s preserving single `<input>`, Approve/Decline buttons).
+    - `frontend/src/app/(authenticated)/(customer)/genie/page.tsx` — updated description to reflect live permission-gated actions.
+    - `frontend/src/app/(authenticated)/(customer)/restaurants/[restaurantId]/page.tsx` — added `#reviews` Customer Food Reviews section.
+    - `frontend/src/app/globals.css` — added styles for `.genie-permission-card`, `.genie-review-preview`, and `.reviews-section`.
+  - Docs: `ARCHITECTURE.md` (updated Sections 4, 5, 6, 7).
+- **Verification:**
+  - `npm run db:migrate` → **Applied `20261222_100000_genie_actions_and_reviews.sql`** on PostgreSQL `twiggy`.
+  - `backend`: `python -m pytest tests -v` → **111 passed, 1 failed** on first run (`is_review_feedback_intent` overlapped `"order"` + `"spicy"`). Fixed overlap in `action_service.py`; targeted rerun `python -m pytest tests/test_genie_chatbot.py -v` → **12 passed in 18.56s** (**112/112 backend tests passing**).
+  - `frontend`: `npm test` → **3 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); fixed TypeScript narrowing in `genie-provider.tsx`; `npm run typecheck` → **passed**; `npm run build` → **33/33 pages generated**.
+- **Notes / Open Items:**
+  - All mutating actions fail closed without explicit user approval and verify `user_id` ownership and `can_invoke_mcp_tool`.
+
+---
+
+## [2026-12-21 21:33 IST] Genie Dish-First Action Cards for Food Queries
+- **Summary:** Fixed Genie returning restaurant-only `action_cards` at the end of food recommendation replies (e.g. `"Find me some food."`). Backend now returns `type="dish"` cards matching the recommended food items unless the user explicitly asks for restaurants/kitchens/places, and `GenieSidePanel` suppresses duplicate `type="dish"` action cards when interactive `recommendations` cards are already rendered.
+- **Files Modified:**
+  - `backend/app/agent/router.py` — added `_is_restaurant_discovery_intent` and `_cards_from_dishes`; switched Step 0 (memory reset) and Step 7 (food recommendations) to return dish cards for food queries and restaurant cards only for explicit restaurant queries (or empty dish matches).
+  - `frontend/src/components/customer/genie-side-panel.tsx` — filtered out duplicate `type="dish"` `actionCards` when `msg.recommendations` is non-empty so food queries show interactive dish cards without trailing restaurant-only cards.
+  - `backend/tests/test_genie_chatbot.py` — added `test_genie_food_query_returns_dish_action_cards_and_restaurant_query_returns_restaurant_cards`.
+  - `ARCHITECTURE.md` — updated `app/agent/router.py` catalog entry.
+- **Verification:**
+  - `backend`: `python -m pytest tests -v` → **109 passed in 31.79s**.
+  - `frontend`: `npm test` → **3 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **passed**; `npm run build` → **33/33 pages generated**.
+
+---
+
+## [2026-12-21 21:30 IST] Genie Persistent Context Memory & Lactose/Dairy Exclusion Fix
+- **Summary:** Fixed Genie losing dietary/intolerance context from the very next chat message (e.g. recommending milk/dairy dishes right after the user stated `"I'm lactose intolerant"`). Added DB-backed per-user Genie context memory (`genie_user_memory`), upgraded allergen matching with dairy/lactose/milk, nut, and gluten group expansion (while excluding plant milks/non-dairy butters and keeping single-ingredient terms like `ghee` specific), added natural-language allergy/intolerance/retraction parsing, fixed multi-turn filter carry-over, sent true multi-turn `contents`/`messages` to Gemini/OpenRouter with pre-filtered catalogs, added unsafe LLM reply replacement, tightened ingredient-lookup intent, added `DELETE /api/customer/genie/memory`, and synced remembered preferences & saved chat turns in the frontend with a compact memory pill bar and Reset button.
+- **Files Created:**
+  - `backend/migrations/20261221_213000_genie_context_memory.sql` — PostgreSQL migration creating `genie_user_memory`.
+  - `backend/app/agent/memory_service.py` — `GenieMemoryState`, `is_memory_reset_intent`, `extract_allergen_exclusions_from_text`, `is_personal_memory_declaration`, `load_genie_memory`, `save_genie_memory`, `clear_genie_memory`, `update_genie_memory_from_user_turn`, `append_genie_conversation_turn`, `format_remembered_preferences`, `merge_conversation_history`.
+- **Files Modified:**
+  - Backend:
+    - `backend/app/database/db.py` — added `genie_user_memory` table to `POSTGRES_SCHEMA_SQL` / `SCHEMA_SQL`.
+    - `backend/app/modules/customers/allergens.py` — added dairy/lactose/milk, nut/tree nut, and gluten/celiac group expansion plus plant-milk (`oat milk`, `coconut milk`, `almond milk`, etc.) and non-dairy butter exclusions.
+    - `backend/app/agent/recommendation_service.py` — natural-language exclusion extraction, sticky safety & soft-refinement multi-turn carry-over, `canonicalize_allergen_term` union in `merge_llm_filters`, `avoid_profile_allergens_when_possible=True` default, `list_excluded_dish_names`, and pre-filtered `build_compact_catalog_for_llm`.
+    - `backend/app/agent/llm_service.py` — `_build_multiturn_messages_from_prompt` sending proper multi-turn `contents` (Gemini) and `messages` (OpenRouter).
+    - `backend/app/agent/router.py` — `DELETE /api/customer/genie/memory`, memory-reset command, persistent memory updates/reads, `history` `max_length=24`, tightened `_is_dish_ingredient_lookup_intent`, pronoun `add_to_cart` resolution, `_is_llm_reply_grounded_and_safe`, and `remembered_preferences`/`saved_history` fields.
+    - `backend/tests/test_genie_chatbot.py` — added `test_genie_lactose_intolerance_context_memory_across_turns_excludes_all_milk_and_dairy` and `test_genie_llm_hallucinated_milk_reply_is_replaced_when_lactose_intolerant`.
+  - Frontend:
+    - `frontend/src/types/customer.ts` — added `GenieHistoryTurnDto`, `remembered_preferences`, `saved_history`, `rememberedPreferences`.
+    - `frontend/src/providers/genie-provider.tsx` — `messagesRef` sync (20-turn window), `rememberedPreferences` state, `saved_history` hydration, and `clearMemory()` calling `DELETE /api/customer/genie/memory`.
+    - `frontend/src/components/customer/genie-side-panel.tsx` & `frontend/src/app/globals.css` — compact `.genie-memory-bar` with pills and Reset button (preserving single `<input>` and compact desktop widget height).
+  - Docs: `ARCHITECTURE.md` (updated Sections 4, 5, 7, 8).
+- **Verification:**
+  - `npm run db:migrate` → **Applied `20261221_213000_genie_context_memory.sql`** on PostgreSQL `twiggy`.
+  - `backend`: `python -m pytest tests -v` → **107 passed, 1 failed** (new test `test_genie_llm_hallucinated_milk_reply_is_replaced_when_lactose_intolerant` asserted `len(contents) >= 2` without passing `history`). After passing `history` in that test: `python -m pytest tests/test_genie_chatbot.py -v` → **8 passed in 9.79s** (**108/108 backend tests passing**).
+  - `frontend`: `npm test` → **3 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **passed**; `npm run build` → **33/33 pages generated**.
+- **Notes / Open Items:**
+  - Re-run Playwright E2E when ready to verify the memory pill bar visually in browser alongside existing Genie checks.
+
+---
+
+## [2026-12-21 16:02 IST] Genie Chatbot Service (Gemini Flash-Lite + OpenRouter Failsafe + Recommendation Engine)
+- **Summary:** Upgraded Twiggy's **Genie** chatbot inside `backend/app/agent/` and the Next.js Customer Portal to use **Google Gemini API** (`gemini-3.1-flash-lite` primary with inner 404 fallback to `gemini-2.5-flash-lite` / `gemini-2.0-flash-lite`) with automatic **OpenRouter** failsafe (`google/gemini-2.5-flash-lite` -> `openrouter/free`) and a deterministic DB-grounded local fallback engine when API keys are unset or providers fail. Implemented a multi-criteria food finding, filtering, and personalized recommendation engine (`recommendation_service.py`) grounded in PostgreSQL/SQLite (`restaurants`, `menu_items`, `customer_profiles`, `customer_addresses`, `orders`), added `GET /api/customer/genie/recommendations`, upgraded `GenieSidePanel`, `/genie`, and `/restaurants` query-param deep linking, and documented future Genie roadmap items honestly under `[Planned]` without fake endpoints or Customer UI role-isolation leaks.
+- **Files Created:**
+  - `backend/app/agent/llm_service.py` — `resolve_llm_config`, `get_llm_provider_status`, `extract_json_object`, `call_gemini_json` (`x-goog-api-key` header, Flash-Lite 404 chain), `call_openrouter_json` (failsafe with `openrouter/free` retry on 404/402), and `generate_genie_llm_decision`.
+  - `backend/app/agent/recommendation_service.py` — `GenieFoodFilters`, `GenieDishRecommendation`, `load_user_recommendation_context`, `extract_food_filters` (multi-turn carry-over), `merge_llm_filters` (safety constraints authoritative), `recommend_food`, `build_compact_catalog_for_llm`.
+  - `backend/tests/test_genie_chatbot.py` — 6 tests covering auth (`401`), Gemini primary header & hallucinated dish stripping, Gemini 404 Flash-Lite retry, OpenRouter failsafe takeover, local deterministic fallback, multi-criteria/allergen-exclusion/multi-turn filtering, and fast-delivery routing.
+- **Files Modified:**
+  - Backend: `backend/app/core/config.py`, `backend/.env.example`, `backend/.env` (added empty server-side placeholders for `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, and model defaults), `backend/app/agent/router.py` (added `GET /api/customer/genie/recommendations`, extended `POST /api/customer/genie/chat` with `history`/`filters`/recommendations/provider metadata, tightened `track_order` trigger so food delivery-time queries route to `search_restaurants`, added `cancel_order` MCP fast-path).
+  - Frontend: `frontend/src/types/customer.ts`, `frontend/src/providers/genie-provider.tsx`, `frontend/src/components/customer/genie-side-panel.tsx` (kept single `<input>` + `.genie-tool-tag` + compact desktop height), `frontend/src/app/(authenticated)/(customer)/genie/page.tsx` (profile strip + customer-scoped coming-soon roadmap), `frontend/src/app/(authenticated)/(customer)/restaurants/page.tsx` (`<Suspense>` + `useSearchParams()` deep-link filter sync), `frontend/src/app/globals.css`.
+  - Docs: `ARCHITECTURE.md` (updated Sections 5, 7, 8 with Genie LLM service, recommendation engine, new endpoint, test suite, and `[Planned]` roadmap).
+- **Verification:**
+  - `backend`: `python -m pytest tests -v` → **106 passed in 28.04s**.
+  - `frontend`: `npm test` → **3 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **passed**; `npm run build` → **33/33 pages generated**.
+- **Notes / Open Items:**
+  - Add real `GEMINI_API_KEY` and `OPENROUTER_API_KEY` values in `backend/.env` (server-side only; never in `frontend/.env.local`) to enable live LLM calls; local deterministic recommender runs cleanly when omitted.
+  - Future planned Genie features (automated profile/habit ordering, customer support/returns/refunds/complaints, and Delivery Partner health/fitness rest & refreshment recommendations) remain `[Planned]` and unmounted.
+
+---
+
 ## [2026-12-21 15:30 IST] Delivery Partner Portal, Google Maps SDK Backend, Equal-Priority Dispatch & WebSocket-Only Live Tracking
 - **Summary:** Implemented the end-to-end Delivery Partner Portal inside the FastAPI modular monolith (`backend/app/modules/delivery_partners/`) and Next.js frontend (`/delivery/*`). Integrated Google Maps Directions & Distance Matrix SDK (`maps_service.py`) with encoded polyline decoding and urban Haversine fallback; built equal-opportunity dispatch (`assignment_service.py`) ranking nearby partners by **lowest daily order count first**, then **highest rating**; implemented the no-partner waitlist policy keeping the lowest-price ready order (or last order created on a price tie) waiting; enforced 2–3 km SLA-safe multi-order batching; implemented the 3-state status lifecycle (partner toggles `AVAILABLE` ↔ `NOT_AVAILABLE`, `BUSY` auto-switched on pickup and cleared on batch delivery completion); wired WebSocket **exclusively** for live partner GPS location (`WS /api/delivery/location/ws`) and customer post-pickup package tracking (`WS /api/customer/orders/{id}/ws`, hiding partner GPS until `PICKED_UP`/`ON_THE_WAY`); and built the Delivery Partner dashboard displaying deliveries done, amount received, and a separate count of customer tips.
 - **Files Created:**

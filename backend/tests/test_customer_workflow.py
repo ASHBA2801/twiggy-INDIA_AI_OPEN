@@ -159,8 +159,20 @@ def test_genie_customer_mcp_tool_flow(client):
 
     add_res = client.post("/api/customer/genie/chat", headers=hdr, json={"message": "Add crispy ghee podi dosa"})
     assert add_res.status_code == 200
-    assert add_res.json()["tool_used"] == "add_to_cart"
-    assert add_res.json()["cart_updated"] is True
+    add_body = add_res.json()
+    assert add_body["tool_used"] == "add_to_cart"
+    assert add_body["requires_confirmation"] is True
+    assert add_body["cart_updated"] is False
+    assert add_body["pending_action"]["action_type"] == "add_to_cart"
+
+    confirm_res = client.post(
+        f"/api/customer/genie/actions/{add_body['pending_action']['action_id']}/confirm",
+        headers=hdr,
+        json={"decision": "APPROVE"},
+    )
+    assert confirm_res.status_code == 200
+    assert confirm_res.json()["tool_used"] == "add_to_cart"
+    assert confirm_res.json()["cart_updated"] is True
 
     ing_res = client.post("/api/customer/genie/chat", headers=hdr, json={"message": "Show ingredients for crispy ghee podi dosa"})
     assert ing_res.status_code == 200

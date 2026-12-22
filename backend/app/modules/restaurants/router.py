@@ -73,9 +73,19 @@ class RestaurantSummaryResponse(BaseModel):
     is_favourite: bool = False
 
 
+class RestaurantReviewResponse(BaseModel):
+    id: str
+    customer_name: str
+    rating: int
+    dish_highlight: str
+    comment: str
+    created_at: str
+
+
 class RestaurantDetailResponse(RestaurantSummaryResponse):
     menu_categories: list[str]
     menu_items: list[MenuItemResponse]
+    reviews: list[RestaurantReviewResponse] = []
 
 
 def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -241,6 +251,16 @@ def get_restaurant_detail(
         profile_allergens, profile_allergen_ingredients = get_user_allergen_profile(
             conn, str(user.id)
         )
+        review_rows = conn.execute(
+            """
+            SELECT id, customer_name, rating, dish_highlight, comment, created_at
+            FROM restaurant_reviews
+            WHERE restaurant_id = ?
+            ORDER BY created_at DESC
+            LIMIT 12
+            """,
+            (restaurant_id,),
+        ).fetchall()
 
     summary = _serialize_restaurant(row, user_lat, user_lng, favs)
     items: list[MenuItemResponse] = []
@@ -303,4 +323,15 @@ def get_restaurant_detail(
         **summary.model_dump(),
         menu_categories=categories,
         menu_items=items,
+        reviews=[
+            RestaurantReviewResponse(
+                id=str(rr["id"]),
+                customer_name=str(rr["customer_name"]),
+                rating=int(rr["rating"]),
+                dish_highlight=str(rr["dish_highlight"] or ""),
+                comment=str(rr["comment"]),
+                created_at=str(rr["created_at"]),
+            )
+            for rr in review_rows
+        ],
     )

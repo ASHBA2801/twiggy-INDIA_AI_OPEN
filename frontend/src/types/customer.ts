@@ -54,9 +54,19 @@ export interface RestaurantSummary {
   is_favourite: boolean;
 }
 
+export interface RestaurantReview {
+  id: string;
+  customer_name: string;
+  rating: number;
+  dish_highlight: string;
+  comment: string;
+  created_at: string;
+}
+
 export interface RestaurantDetail extends RestaurantSummary {
   menu_categories: string[];
   menu_items: MenuItem[];
+  reviews?: RestaurantReview[];
 }
 
 export interface CustomerAddress {
@@ -186,10 +196,124 @@ export interface GenieActionCard {
   href: string;
 }
 
+export interface GenieFilterOverrides {
+  veg_only?: boolean;
+  pure_veg_kitchen_only?: boolean;
+  max_price?: number;
+  min_protein_g?: number;
+  max_calories?: number;
+  spice_level?: "Mild" | "Medium" | "Spicy";
+  max_delivery_time_mins?: number;
+  min_rating?: number;
+  cuisine?: string;
+  sort_by?: string;
+}
+
+export interface GenieDishRecommendation {
+  dish_id: string;
+  dish_name: string;
+  category: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  restaurant_locality: string;
+  price: number;
+  is_veg: boolean;
+  is_bestseller: boolean;
+  spice_level: string;
+  calories: number;
+  protein_g: number;
+  rating: number;
+  delivery_time_mins: number;
+  distance_km: number;
+  dietary_tags: string[];
+  available_stock: number;
+  has_allergen_warning: boolean;
+  matched_allergens: string[];
+  score: number;
+  match_reasons: string[];
+  href: string;
+}
+
+export interface GenieProviderStatus {
+  gemini_configured: boolean;
+  primary_model: string;
+  openrouter_configured: boolean;
+  failsafe_model: string;
+  active_mode: string;
+}
+
+export interface GenieProfileSummary {
+  diet_preference: string;
+  spice_level: string;
+  default_budget: number;
+  allergens_count: number;
+}
+
+export interface GenieQuickFilter {
+  key: string;
+  label: string;
+}
+
+export interface GenieHistoryTurnDto {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface GeniePendingActionDetail {
+  label: string;
+  value: string;
+  highlight?: boolean;
+}
+
+export interface GenieEditableReviewPreview {
+  rating: number;
+  original_comment: string;
+  enhanced_comment: string;
+  dish_highlight: string;
+  restaurant_name: string;
+}
+
+export interface GeniePendingAction {
+  action_id: string;
+  action_type: string;
+  tool_name: string;
+  title: string;
+  summary: string;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED" | "SUPERSEDED";
+  approve_label: string;
+  reject_label: string;
+  details: GeniePendingActionDetail[];
+  selection_reasons: string[];
+  editable_review?: GenieEditableReviewPreview | null;
+  expires_at: string;
+}
+
+export interface GenieRecommendationsOverview {
+  profile_summary: GenieProfileSummary;
+  recommendations: GenieDishRecommendation[];
+  quick_filters: GenieQuickFilter[];
+  provider_status: GenieProviderStatus;
+  remembered_preferences?: string[];
+  saved_history?: GenieHistoryTurnDto[];
+  pending_action?: GeniePendingAction | null;
+}
+
 export interface GenieChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
   toolUsed?: string;
   actionCards?: GenieActionCard[];
+  recommendations?: GenieDishRecommendation[];
+  rememberedPreferences?: string[];
+  appliedFilters?: string[];
+  followUpSuggestions?: string[];
+  restaurantsFilterHref?: string;
+  providerUsed?: string;
+  modelUsed?: string;
+  fallbackTriggered?: boolean;
+  requiresConfirmation?: boolean;
+  pendingAction?: GeniePendingAction | null;
+  orderPlaced?: boolean;
+  reviewSubmitted?: boolean;
 }

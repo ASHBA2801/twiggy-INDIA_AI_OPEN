@@ -17,6 +17,7 @@ export function PackingQrLabelModal({
   token,
   order,
   label,
+  stationName,
   onClose,
   onUpdated,
   onLabelChange,
@@ -33,6 +34,21 @@ export function PackingQrLabelModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [scanInput, setScanInput] = useState("");
+
+  const restaurantName = stationName?.trim() || "Twiggy Kitchen";
+  const customerName =
+    "customer_name" in order ? order.customer_name : order.customer_first_name;
+  const totalQty = order.items.reduce((sum, item) => sum + item.quantity, 0);
+  const parsedDate = order.placed_at ? new Date(order.placed_at) : null;
+  const placedLabel =
+    parsedDate && !Number.isNaN(parsedDate.getTime())
+      ? parsedDate.toLocaleString("en-IN", {
+          day: "2-digit",
+          month: "short",
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      : order.placed_at || "—";
 
   const handleMarkReady = async () => {
     setBusy(true);
@@ -84,12 +100,12 @@ export function PackingQrLabelModal({
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label={`Pickup QR code ${label.qr_key}`}
+      aria-label={`Packing and pickup label ${label.qr_key}`}
       data-testid="packing-qr-modal"
     >
-      <div className="modal-panel" style={{ maxWidth: 440, width: "100%" }}>
-        <div className="modal-header">
-          <h2 style={{ margin: 0, fontSize: 19 }}>Pickup QR Code</h2>
+      <div className="modal-panel" style={{ maxWidth: 520, width: "100%" }}>
+        <div className="modal-header no-print">
+          <h2 style={{ margin: 0, fontSize: 19 }}>Packing &amp; Pickup Label</h2>
           <button
             type="button"
             className="icon-btn"
@@ -102,33 +118,117 @@ export function PackingQrLabelModal({
 
         <div className="modal-body" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           {error && (
-            <div className="error-banner" role="alert">
+            <div className="error-banner no-print" role="alert">
               {error}
             </div>
           )}
 
-          {/* Minimal Printable QR Sticker: ONLY the QR and its 6-digit alphanumeric code */}
-          <div
-            className="qr-label-sheet"
-            data-testid="qr-label-sheet"
-            style={{ alignItems: "center", textAlign: "center", padding: "24px 16px" }}
-          >
-            <div
-              className="qr-svg-box"
-              dangerouslySetInnerHTML={{ __html: label.qr_svg }}
-            />
-            <div className="qr-key-display num" data-testid="pickup-qr-key">
-              {label.qr_key}
+          {/* Printable Thermal-Friendly Dispatch Label (strictly non-financial) */}
+          <div className="qr-label-sheet" data-testid="qr-label-sheet">
+            <div className="qr-label-header">
+              <div>
+                <span className="qr-label-brand">TWIGGY</span>
+                <div className="qr-label-restaurant" data-testid="qr-label-restaurant">
+                  {restaurantName}
+                </div>
+              </div>
+              <div className="qr-label-order-meta">
+                <span className="qr-label-order-id num">{order.id}</span>
+                <span>{placedLabel}</span>
+                <span className="portal-pill small neutral num">
+                  {totalQty} {totalQty === 1 ? "item" : "items"}
+                </span>
+              </div>
+            </div>
+
+            {order.has_any_allergen_alert && (
+              <div className="qr-label-allergen-banner" role="alert">
+                ALLERGEN ALERT: Check item notes before sealing.
+              </div>
+            )}
+
+            <div className="qr-label-meta-grid">
+              <div className="qr-label-meta-item">
+                <span className="qr-label-meta-label">Customer</span>
+                <span className="qr-label-meta-value">{customerName}</span>
+              </div>
+              <div className="qr-label-meta-item">
+                <span className="qr-label-meta-label">Drop Area</span>
+                <span className="qr-label-meta-value">{order.drop_area}</span>
+              </div>
+              <div className="qr-label-meta-item">
+                <span className="qr-label-meta-label">Cutlery</span>
+                <span className="qr-label-meta-value">
+                  {order.opt_out_cutlery ? "No cutlery" : "Include cutlery"}
+                </span>
+              </div>
+              <div className="qr-label-meta-item">
+                <span className="qr-label-meta-label">Delivery Partner</span>
+                <span className="qr-label-meta-value">
+                  {order.assigned_partner_name ?? "Assigning at pickup"}
+                </span>
+              </div>
+              {order.handled_by_name && (
+                <div className="qr-label-meta-item">
+                  <span className="qr-label-meta-label">Packed By</span>
+                  <span className="qr-label-meta-value">{order.handled_by_name}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="qr-label-items" data-testid="qr-label-items">
+              <div className="qr-label-section-title">Ordered Items ({totalQty})</div>
+              {order.items.map((item) => (
+                <div key={item.menu_item_id} className="qr-label-item-row">
+                  <div className="qr-label-item-main">
+                    <span className={item.is_veg ? "fssai-mark veg" : "fssai-mark non-veg"} />
+                    <span className="num" style={{ fontWeight: 800 }}>
+                      {item.quantity}×
+                    </span>
+                    <span style={{ fontWeight: 600 }}>{item.name}</span>
+                  </div>
+                  {(item.has_allergen_warning || item.allergen_note) && (
+                    <div className="qr-label-item-note">
+                      {item.has_allergen_warning && item.matched_allergens.length > 0 && (
+                        <span>Flagged: {item.matched_allergens.join(", ")}. </span>
+                      )}
+                      {item.allergen_note && <span>Note: {item.allergen_note}</span>}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {order.cooking_instructions && (
+              <div className="qr-label-kitchen-note">
+                <strong>Kitchen note:</strong> {order.cooking_instructions}
+              </div>
+            )}
+
+            <div className="qr-label-qr-footer">
+              <div
+                className="qr-svg-box"
+                dangerouslySetInnerHTML={{ __html: label.qr_svg }}
+              />
+              <div className="qr-label-code-block">
+                <span className="qr-label-code-heading">Pickup Verification Code</span>
+                <div className="qr-key-display num" data-testid="pickup-qr-key">
+                  {label.qr_key}
+                </div>
+                <span className="qr-label-code-help">
+                  Scan QR or match 6-char code at handover
+                </span>
+              </div>
             </div>
           </div>
 
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+          <div className="no-print" style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
             <button
               type="button"
               className="btn-secondary"
               onClick={() => window.print()}
             >
-              Print QR
+              Print Label
             </button>
             {order.status !== "ORDER_READY" && order.status !== "PICKED_UP" && order.status !== "DELIVERED" && (
               <button
@@ -145,7 +245,7 @@ export function PackingQrLabelModal({
           </div>
 
           {isReady && (
-            <div className="portal-subpanel">
+            <div className="portal-subpanel no-print">
               <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6 }}>
                 Verify Pickup Code
               </div>

@@ -1,7 +1,11 @@
 import pytest
 
 from app.core.permissions import AccountType
-from app.mcp.authorization import MANDATORY_MCP_TOOLS, can_invoke_mcp_tool
+from app.mcp.authorization import (
+    EXTENDED_CUSTOMER_MCP_TOOLS,
+    MANDATORY_MCP_TOOLS,
+    can_invoke_mcp_tool,
+)
 
 
 def test_exact_mandatory_tools():
@@ -15,6 +19,7 @@ def test_exact_mandatory_tools():
 @pytest.mark.parametrize("account", list(AccountType))
 def test_all_accounts_can_use_customer_tools(account):
     assert all(can_invoke_mcp_tool(account, t) for t in MANDATORY_MCP_TOOLS)
+    assert all(can_invoke_mcp_tool(account, t) for t in EXTENDED_CUSTOMER_MCP_TOOLS)
 
 
 @pytest.mark.parametrize("account", list(AccountType))

@@ -388,11 +388,56 @@ CREATE TABLE IF NOT EXISTS restaurant_reviews (
     id TEXT PRIMARY KEY,
     restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
     order_id TEXT,
+    user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    menu_item_id TEXT REFERENCES menu_items(id) ON DELETE SET NULL,
     customer_name TEXT NOT NULL,
     rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
     dish_highlight TEXT NOT NULL DEFAULT '',
     comment TEXT NOT NULL,
+    raw_comment TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS genie_pending_actions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    action_type TEXT NOT NULL,
+    tool_name TEXT NOT NULL,
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    preview_json TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED', 'EXPIRED', 'SUPERSEDED')),
+    result_json TEXT,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    resolved_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS order_support_tickets (
+    id TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+    issue_category TEXT NOT NULL CHECK (issue_category IN ('FOOD_QUALITY', 'MISSING_ITEM', 'DAMAGED_PACKAGING', 'WRONG_ORDER', 'LATE_DELIVERY', 'OTHER')),
+    requested_resolution TEXT NOT NULL CHECK (requested_resolution IN ('REFUND', 'REPLACEMENT', 'QUALITY_AUDIT')),
+    description TEXT NOT NULL,
+    raw_message TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'IN_REVIEW', 'RESOLVED')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS genie_user_memory (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    exclude_allergens_json TEXT NOT NULL DEFAULT '[]',
+    dietary_tags_json TEXT NOT NULL DEFAULT '[]',
+    veg_only INTEGER,
+    pure_veg_kitchen_only INTEGER NOT NULL DEFAULT 0,
+    spice_level TEXT,
+    recent_turns_json TEXT NOT NULL DEFAULT '[]',
+    last_recommended_dish_ids_json TEXT NOT NULL DEFAULT '[]',
+    updated_at TEXT NOT NULL
 );
 """
 
@@ -428,6 +473,10 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS waitlist_reason TEXT NOT NULL DEFAUL
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS assigned_at TEXT;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS partner_payout_amount INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS estimated_delivery_mins INTEGER NOT NULL DEFAULT 28;
+
+ALTER TABLE restaurant_reviews ADD COLUMN IF NOT EXISTS user_id TEXT REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE restaurant_reviews ADD COLUMN IF NOT EXISTS menu_item_id TEXT REFERENCES menu_items(id) ON DELETE SET NULL;
+ALTER TABLE restaurant_reviews ADD COLUMN IF NOT EXISTS raw_comment TEXT NOT NULL DEFAULT '';
 """
 
 
@@ -554,3 +603,6 @@ def init_db() -> None:
         _ensure_column(conn, "delivery_partner_directory", "location_updated_at", "TEXT")
         _ensure_column(conn, "restaurant_business_days", "opening_stock_recorded_at", "TEXT")
         _ensure_column(conn, "restaurant_business_days", "opening_stock_by_user_id", "TEXT REFERENCES users(id)")
+        _ensure_column(conn, "restaurant_reviews", "user_id", "TEXT")
+        _ensure_column(conn, "restaurant_reviews", "menu_item_id", "TEXT")
+        _ensure_column(conn, "restaurant_reviews", "raw_comment", "TEXT NOT NULL DEFAULT ''")

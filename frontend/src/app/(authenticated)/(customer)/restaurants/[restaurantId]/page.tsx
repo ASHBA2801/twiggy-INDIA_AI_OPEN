@@ -212,6 +212,46 @@ export default function RestaurantMenuPage({
         ))}
       </div>
 
+      {restaurant.reviews && restaurant.reviews.length > 0 && (
+        <section
+          id="reviews"
+          className="surface-card reviews-section"
+          data-testid="restaurant-reviews-section"
+        >
+          <div className="reviews-section-head">
+            <h2 style={{ margin: 0, fontSize: 19 }}>Customer Food Reviews</h2>
+            <span className="rating-pill num">
+              <StarIcon size={12} /> {restaurant.rating.toFixed(1)} ({restaurant.rating_count})
+            </span>
+          </div>
+          <div className="reviews-grid">
+            {restaurant.reviews.map((rev) => (
+              <article key={rev.id} className="review-card">
+                <div className="review-card-top">
+                  <strong>{rev.customer_name}</strong>
+                  <span className="num review-stars">
+                    {rev.rating} / 5 ★
+                  </span>
+                </div>
+                {rev.dish_highlight && (
+                  <span className="genie-reason-pill" style={{ width: "fit-content" }}>
+                    {rev.dish_highlight}
+                  </span>
+                )}
+                <p className="review-comment">{rev.comment}</p>
+                <span className="muted-copy" style={{ fontSize: 11.5 }}>
+                  {new Date(rev.created_at).toLocaleDateString("en-IN", {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  })}
+                </span>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
       <DishIngredientsModal
         item={selectedDish}
         quantity={selectedDish ? getItemQuantity(selectedDish.id) : 0}

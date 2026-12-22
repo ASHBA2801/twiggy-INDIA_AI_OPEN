@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/hooks/use-auth";
 import { useCart } from "@/providers/cart-provider";
@@ -25,20 +26,50 @@ const CUISINES = [
   "Desserts",
 ];
 
-export default function RestaurantsPage() {
+function RestaurantsContent() {
   const { token } = useAuth();
   const { selectedAddress, showToast } = useCart();
+  const searchParams = useSearchParams();
   const [restaurants, setRestaurants] = useState<RestaurantSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [search, setSearch] = useState("");
-  const [sortBy, setSortBy] = useState("relevance");
-  const [cuisine, setCuisine] = useState("All");
-  const [vegOnly, setVegOnly] = useState(false);
-  const [rating45, setRating45] = useState(false);
-  const [fastOnly, setFastOnly] = useState(false);
-  const [under350, setUnder350] = useState(false);
+  const [search, setSearch] = useState(() => searchParams.get("search") ?? "");
+  const [sortBy, setSortBy] = useState(() => searchParams.get("sort_by") ?? "relevance");
+  const [cuisine, setCuisine] = useState(() => searchParams.get("cuisine") ?? "All");
+  const [vegOnly, setVegOnly] = useState(() => searchParams.get("veg_only") === "true");
+  const [rating45, setRating45] = useState(() => Number(searchParams.get("min_rating") ?? "0") >= 4.5);
+  const [fastOnly, setFastOnly] = useState(() => {
+    const val = searchParams.get("max_delivery_time");
+    return val !== null && Number(val) <= 25;
+  });
+  const [maxCostForTwo, setMaxCostForTwo] = useState<number | null>(() => {
+    const val = searchParams.get("max_cost_for_two");
+    const parsed = val ? Number(val) : NaN;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  });
+
+  // Sync URL query params when navigating from Genie deep links.
+  useEffect(() => {
+    const qSearch = searchParams.get("search");
+    const qSort = searchParams.get("sort_by");
+    const qCuisine = searchParams.get("cuisine");
+    const qVeg = searchParams.get("veg_only");
+    const qRating = searchParams.get("min_rating");
+    const qFast = searchParams.get("max_delivery_time");
+    const qCost = searchParams.get("max_cost_for_two");
+
+    if (qSearch !== null) setSearch(qSearch);
+    if (qSort !== null) setSortBy(qSort);
+    if (qCuisine !== null) setCuisine(qCuisine);
+    if (qVeg !== null) setVegOnly(qVeg === "true");
+    if (qRating !== null) setRating45(Number(qRating) >= 4.5);
+    if (qFast !== null) setFastOnly(Number(qFast) <= 25);
+    if (qCost !== null) {
+      const parsed = Number(qCost);
+      setMaxCostForTwo(Number.isFinite(parsed) && parsed > 0 ? parsed : null);
+    }
+  }, [searchParams]);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -49,7 +80,7 @@ export default function RestaurantsPage() {
     if (cuisine !== "All") params.set("cuisine", cuisine);
     if (rating45) params.set("min_rating", "4.5");
     if (fastOnly) params.set("max_delivery_time", "25");
-    if (under350) params.set("max_cost_for_two", "350");
+    if (maxCostForTwo !== null) params.set("max_cost_for_two", String(maxCostForTwo));
     if (search.trim()) params.set("search", search.trim());
     if (selectedAddress) {
       params.set("lat", String(selectedAddress.lat));
@@ -67,7 +98,7 @@ export default function RestaurantsPage() {
     } finally {
       setLoading(false);
     }
-  }, [token, sortBy, vegOnly, cuisine, rating45, fastOnly, under350, search, selectedAddress]);
+  }, [token, sortBy, vegOnly, cuisine, rating45, fastOnly, maxCostForTwo, search, selectedAddress]);
 
   useEffect(() => {
     const t = window.setTimeout(() => void load(), 120);
@@ -93,6 +124,8 @@ export default function RestaurantsPage() {
     }
   };
 
+  const under350Active = maxCostForTwo === 350;
+
   return (
     <div className="page-container">
       <div className="page-head">
@@ -100,7 +133,9 @@ export default function RestaurantsPage() {
           <h1>Nearby restaurants</h1>
           <p className="muted-copy" style={{ marginTop: 4, fontSize: 14 }}>
             Delivering to{" "}
-            <strong>{selectedAddress ? `${selectedAddress.label} · ${selectedAddress.area}` : "Indiranagar"}</strong>
+            <strong>
+              {selectedAddress ? `${selectedAddress.label} · ${selectedAddress.area}` : "Indiranagar"}
+            </strong>
           </p>
         </div>
         <span className="num muted-copy" style={{ fontSize: 13 }}>
@@ -164,11 +199,20 @@ export default function RestaurantsPage() {
         </button>
         <button
           type="button"
-          className={`chip${under350 ? " active" : ""}`}
-          onClick={() => setUnder350((v) => !v)}
+          className={`chip${under350Active ? " active" : ""}`}
+          onClick={() => setMaxCostForTwo((v) => (v === 350 ? null : 350))}
         >
           Under ₹350
         </button>
+        {maxCostForTwo !== null && maxCostForTwo !== 350 && (
+          <button
+            type="button"
+            className="chip active"
+            onClick={() => setMaxCostForTwo(null)}
+          >
+            Under ₹{maxCostForTwo} ×
+          </button>
+        )}
         {CUISINES.map((tag) => (
           <button
             key={tag}
@@ -202,7 +246,7 @@ export default function RestaurantsPage() {
               setVegOnly(false);
               setRating45(false);
               setFastOnly(false);
-              setUnder350(false);
+              setMaxCostForTwo(null);
             }}
           >
             Clear filters
@@ -271,5 +315,21 @@ export default function RestaurantsPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function RestaurantsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="page-container">
+          <div className="surface-card">
+            <p className="muted-copy">Loading nearby kitchens…</p>
+          </div>
+        </div>
+      }
+    >
+      <RestaurantsContent />
+    </Suspense>
   );
 }

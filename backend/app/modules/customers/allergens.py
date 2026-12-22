@@ -6,6 +6,127 @@ import json
 import re
 import sqlite3
 
+# Plant-based alternatives that must NOT trigger dairy/lactose/milk/butter/cream matches
+_PLANT_DAIRY_PHRASES: tuple[str, ...] = (
+    "coconut milk",
+    "coconut cream",
+    "coconut yogurt",
+    "coconut curd",
+    "almond milk",
+    "oat milk",
+    "soy milk",
+    "soya milk",
+    "rice milk",
+    "cashew milk",
+    "cashew cream",
+    "hemp milk",
+)
+
+_NON_DAIRY_BUTTER_PHRASES: tuple[str, ...] = (
+    "peanut butter",
+    "almond butter",
+    "cashew butter",
+    "cocoa butter",
+    "shea butter",
+    "butternut",
+)
+
+_DAIRY_TARGET_TOKENS: frozenset[str] = frozenset(
+    {
+        "dairy",
+        "milk",
+        "lactose",
+        "cream",
+        "malai",
+        "butter",
+        "benne",
+        "ghee",
+        "paneer",
+        "curd",
+        "dahi",
+        "yogurt",
+        "yoghurt",
+        "buttermilk",
+        "chaas",
+        "rabri",
+        "khoya",
+        "mawa",
+        "whey",
+        "casein",
+        "cheese",
+        "mozzarella",
+        "burrata",
+        "parmesan",
+        "parmigiano",
+        "cheddar",
+        "feta",
+        "ricotta",
+        "mascarpone",
+        "scamorza",
+        "bocconcini",
+        "chantilly",
+        "custard",
+        "kulfi",
+    }
+)
+
+_NUT_TARGET_TOKENS: frozenset[str] = frozenset(
+    {
+        "nut",
+        "cashew",
+        "almond",
+        "pistachio",
+        "walnut",
+        "pecan",
+        "hazelnut",
+        "macadamia",
+        "peanut",
+        "groundnut",
+    }
+)
+
+_GLUTEN_TARGET_TOKENS: frozenset[str] = frozenset(
+    {
+        "gluten",
+        "wheat",
+        "maida",
+        "atta",
+        "rava",
+        "semolina",
+        "sooji",
+        "sourdough",
+        "bulgur",
+        "barley",
+        "rye",
+        "ladyfinger",
+        "pasta",
+        "noodle",
+        "vermicelli",
+        "couscous",
+        "seitan",
+        "brioche",
+        "bread",
+        "flour",
+    }
+)
+
+_GLUTEN_FREE_FLOUR_MARKERS: frozenset[str] = frozenset(
+    {
+        "rice",
+        "ragi",
+        "oat",
+        "almond",
+        "coconut",
+        "besan",
+        "gram",
+        "corn",
+        "millet",
+        "buckwheat",
+        "jowar",
+        "bajra",
+    }
+)
+
 
 def normalize_string_list(
     values: list[str], max_items: int = 50, max_len: int = 80
@@ -50,12 +171,66 @@ def _tokenize_stemmed(text: str) -> set[str]:
     return {_stem_token(tok) for tok in re.findall(r"[a-z0-9]+", text.lower())}
 
 
+def _raw_tokens(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def _is_plant_based_dairy_alternative(target_lower: str) -> bool:
+    return any(p in target_lower for p in _PLANT_DAIRY_PHRASES) or any(
+        p in target_lower for p in _NON_DAIRY_BUTTER_PHRASES
+    )
+
+
 def _term_matches_target(term: str, target: str) -> bool:
-    term_tokens = _tokenize_stemmed(term)
+    term_lower = term.strip().lower()
+    target_lower = target.strip().lower()
+    term_tokens = _tokenize_stemmed(term_lower)
     if not term_tokens:
         return False
-    target_tokens = _tokenize_stemmed(target)
+    target_tokens = _tokenize_stemmed(target_lower)
     if not target_tokens:
+        return False
+    raw_target = _raw_tokens(target_lower)
+
+    # Group expansion for dairy / lactose / milk
+    # Note: specific derivatives like "ghee" intentionally fall through to exact token match.
+    if term_lower in ("dairy", "lactose", "milk") or (
+        len(term_tokens) == 1 and next(iter(term_tokens)) in ("dairi", "lactose", "milk")
+    ):
+        if _is_plant_based_dairy_alternative(target_lower):
+            return False
+        if (raw_target & _DAIRY_TARGET_TOKENS) or (target_tokens & _DAIRY_TARGET_TOKENS):
+            return True
+        if any(tok.endswith(("milk", "cheese")) for tok in raw_target):
+            return True
+        return False
+
+    # Guards for standalone "butter", "cream", "yogurt", "curd" against plant-based alternatives
+    if term_lower == "butter" and any(p in target_lower for p in _NON_DAIRY_BUTTER_PHRASES):
+        return False
+    if term_lower in ("cream", "yogurt", "yoghurt", "curd") and any(
+        p in target_lower for p in _PLANT_DAIRY_PHRASES
+    ):
+        return False
+
+    # Group expansion for nut / nuts / tree nut(s) (avoids coconut, butternut, nutmeg)
+    if term_lower in ("nut", "nuts", "tree nut", "tree nuts"):
+        if "tree nuts" in target_lower:
+            return True
+        if "pine" in raw_target and ("nut" in raw_target or "nuts" in raw_target):
+            return True
+        return bool(target_tokens & _NUT_TARGET_TOKENS)
+
+    # Group expansion for gluten / celiac
+    if term_lower in ("gluten", "celiac", "caeliac"):
+        if "gluten" in target_lower or "gluten" in target_tokens:
+            return True
+        if "soy sauce" in target_lower or "soya sauce" in target_lower:
+            return True
+        if (target_tokens & _GLUTEN_TARGET_TOKENS) or (raw_target & _GLUTEN_TARGET_TOKENS):
+            if "flour" in raw_target and (raw_target & _GLUTEN_FREE_FLOUR_MARKERS):
+                return False
+            return True
         return False
 
     for t in term_tokens:

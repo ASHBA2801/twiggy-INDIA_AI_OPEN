@@ -38,6 +38,15 @@ class Settings:
     google_maps_api_key: str = os.getenv(
         "GOOGLE_MAPS_API_KEY", os.getenv("NEXT_PUBLIC_GOOGLE_MAPS_API_KEY", "")
     )
+    gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
+    gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+    openrouter_api_key: str = os.getenv("OPENROUTER_API_KEY", "")
+    openrouter_model: str = os.getenv(
+        "OPENROUTER_MODEL", "google/gemini-2.5-flash-lite"
+    )
+    genie_llm_timeout_seconds: float = float(
+        os.getenv("GENIE_LLM_TIMEOUT_SECONDS", "6.0")
+    )
     cors_origins: tuple[str, ...] = _parse_cors_origins(
         os.getenv(
             "TWIGGY_CORS_ORIGINS",

@@ -21,6 +21,15 @@ MANDATORY_MCP_TOOLS: tuple[str, ...] = (
     "cancel_order",
 )
 
+EXTENDED_CUSTOMER_MCP_TOOLS: tuple[str, ...] = (
+    "manage_cart_options",
+    "clear_cart",
+    "reorder_past_order",
+    "submit_review",
+    "report_order_issue",
+    "update_profile_preferences",
+)
+
 MCP_TOOL_PERMISSIONS: dict[str, Permission] = {
     "search_restaurants": Permission.CUSTOMER_BROWSE_RESTAURANTS,
     "get_menu": Permission.CUSTOMER_VIEW_MENU,
@@ -30,6 +39,12 @@ MCP_TOOL_PERMISSIONS: dict[str, Permission] = {
     "place_order": Permission.CUSTOMER_PLACE_ORDER,
     "track_order": Permission.CUSTOMER_TRACK_ORDER,
     "cancel_order": Permission.CUSTOMER_CANCEL_ORDER,
+    "manage_cart_options": Permission.CUSTOMER_MANAGE_CART,
+    "clear_cart": Permission.CUSTOMER_MANAGE_CART,
+    "reorder_past_order": Permission.CUSTOMER_MANAGE_CART,
+    "submit_review": Permission.CUSTOMER_VIEW_ORDER_HISTORY,
+    "report_order_issue": Permission.CUSTOMER_VIEW_ORDER_HISTORY,
+    "update_profile_preferences": Permission.CUSTOMER_MANAGE_PREFERENCES,
 }
 
 

@@ -219,6 +219,7 @@ export default function HandlerLabelsPage() {
           token={token}
           order={labelModal.order}
           label={labelModal.label}
+          stationName={membership?.restaurantName ?? "Twiggy Kitchen"}
           onClose={() => setLabelModal(null)}
           onLabelChange={(next) =>
             setLabelModal((prev) => (prev ? { ...prev, label: next } : null))
