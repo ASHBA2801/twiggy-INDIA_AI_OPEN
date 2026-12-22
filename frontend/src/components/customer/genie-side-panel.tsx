@@ -97,24 +97,36 @@ function DishRecommendationCard({
       className="genie-dish-card"
       data-testid={`genie-rec-card-${dish.dish_id}`}
     >
-      <div className="genie-dish-top">
-        <div className="genie-dish-title-row">
-          <span
-            className={`diet-mark ${dish.is_veg ? "veg" : "non-veg"}`}
-            aria-label={dish.is_veg ? "Vegetarian" : "Non-vegetarian"}
+      <div className="genie-dish-head">
+        {dish.image_url && (
+          <img
+            src={dish.image_url}
+            alt=""
+            loading="lazy"
+            className="genie-dish-thumb"
           />
-          <Link href={dish.href} className="genie-dish-title">
-            {dish.dish_name}
-          </Link>
-        </div>
-        <span className="num genie-dish-price">₹{dish.price}</span>
-      </div>
+        )}
+        <div className="genie-dish-head-body">
+          <div className="genie-dish-top">
+            <div className="genie-dish-title-row">
+              <span
+                className={`diet-mark ${dish.is_veg ? "veg" : "non-veg"}`}
+                aria-label={dish.is_veg ? "Vegetarian" : "Non-vegetarian"}
+              />
+              <Link href={dish.href} className="genie-dish-title">
+                {dish.dish_name}
+              </Link>
+            </div>
+            <span className="num genie-dish-price">₹{dish.price}</span>
+          </div>
 
-      <div className="genie-dish-sub">
-        <span className="genie-dish-restaurant">{dish.restaurant_name}</span>
-        <span className="num genie-dish-rating">
-          {dish.rating.toFixed(1)}★ · {dish.delivery_time_mins}m
-        </span>
+          <div className="genie-dish-sub">
+            <span className="genie-dish-restaurant">{dish.restaurant_name}</span>
+            <span className="num genie-dish-rating">
+              {dish.rating.toFixed(1)}★ · {dish.delivery_time_mins}m
+            </span>
+          </div>
+        </div>
       </div>
 
       <div className="genie-dish-macros num">
@@ -372,7 +384,7 @@ export function GenieSidePanel({ variant = "docked" }: { variant?: "docked" | "p
         aria-label="Genie AI Assistant"
         data-testid="genie-side-panel"
       >
-        {/* 1. Botanical Concierge Header */}
+        {/* 1. Culinary Concierge Header */}
         <header className="genie-head">
           <div className="genie-head-identity">
             <div className="genie-avatar-badge" aria-hidden="true">

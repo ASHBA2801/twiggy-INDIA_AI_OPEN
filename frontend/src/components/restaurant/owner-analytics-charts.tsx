@@ -17,22 +17,22 @@ const METRIC_META: Record<
 > = {
   turnover: {
     label: "Turnover",
-    color: "#0D6B53",
+    color: "#D13B1F",
     format: (v) => `₹${v.toLocaleString("en-IN")}`,
   },
   profit: {
     label: "Net Profit",
-    color: "#18794E",
+    color: "#C46A0E",
     format: (v) => `₹${v.toLocaleString("en-IN")}`,
   },
   margin_pct: {
     label: "Profit Margin %",
-    color: "#C8741A",
+    color: "#8F2D56",
     format: (v) => `${v}%`,
   },
   orders: {
     label: "Orders",
-    color: "#3A5F4D",
+    color: "#4A3531",
     format: (v) => `${v} orders`,
   },
 };
@@ -161,7 +161,7 @@ export function OwnerAnalyticsCharts({
                     x2={W - padR}
                     y1={y}
                     y2={y}
-                    stroke="#E5E0D5"
+                    stroke="#EADCD5"
                     strokeDasharray={frac === 0 ? undefined : "4 4"}
                   />
                   <text
@@ -169,7 +169,7 @@ export function OwnerAnalyticsCharts({
                     y={y + 4}
                     textAnchor="end"
                     fontSize="11"
-                    fill="#635E56"
+                    fill="#6B5853"
                     className="num"
                   >
                     {metric === "margin_pct"
@@ -228,7 +228,7 @@ export function OwnerAnalyticsCharts({
                       y={H - 10}
                       textAnchor="middle"
                       fontSize="11"
-                      fill={isSelected ? "#191815" : "#635E56"}
+                      fill={isSelected ? "#1F1614" : "#6B5853"}
                       fontWeight={isSelected ? "700" : "400"}
                     >
                       {p.pt.label}
@@ -275,7 +275,7 @@ export function OwnerAnalyticsCharts({
                       className="bar-fill"
                       style={{
                         width: `${widthPct}%`,
-                        background: h.role === "OWNER" ? "#C8741A" : "#0D6B53",
+                        background: h.role === "OWNER" ? "#C46A0E" : "#D13B1F",
                       }}
                     />
                   </div>
@@ -306,7 +306,7 @@ export function OwnerAnalyticsCharts({
                     className="bar-fill"
                     style={{
                       width: `${Math.round((row.count / maxReviewCount) * 100)}%`,
-                      background: row.stars >= 4 ? "#0D6B53" : "#C8741A",
+                      background: row.stars >= 4 ? "#D13B1F" : "#C46A0E",
                     }}
                   />
                 </div>
@@ -322,7 +322,7 @@ export function OwnerAnalyticsCharts({
               <article key={rev.id} className="review-snippet">
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13 }}>
                   <strong>{rev.customer_name}</strong>
-                  <span className="num" style={{ color: "#C8741A", fontWeight: 700 }}>
+                  <span className="num" style={{ color: "var(--accent-strong)", fontWeight: 700 }}>
                     {rev.rating}.0 ★
                   </span>
                 </div>

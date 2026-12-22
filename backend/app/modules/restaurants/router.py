@@ -48,6 +48,7 @@ class MenuItemResponse(BaseModel):
     nutrition_source: str = ""
     matched_allergens: list[str] = []
     has_allergen_warning: bool = False
+    image_url: str = ""
     is_available: bool
     available_stock: int = 0
 
@@ -69,6 +70,7 @@ class RestaurantSummaryResponse(BaseModel):
     is_pure_veg: bool
     fssai_license: str
     hero_theme: str
+    image_url: str = ""
     is_open: bool
     is_favourite: bool = False
 
@@ -139,6 +141,7 @@ def _serialize_restaurant(row, user_lat: float, user_lng: float, favs: set[str])
         is_pure_veg=bool(row["is_pure_veg"]),
         fssai_license=row["fssai_license"],
         hero_theme=row["hero_theme"],
+        image_url=str(row["image_url"] or "") if "image_url" in row.keys() else "",
         is_open=bool(row["is_open"]),
         is_favourite=row["id"] in favs,
     )
@@ -310,6 +313,7 @@ def get_restaurant_detail(
                 nutrition_source=str(item["nutrition_source"] or ""),
                 matched_allergens=matched,
                 has_allergen_warning=bool(matched),
+                image_url=str(item["image_url"] or "") if "image_url" in item.keys() else "",
                 is_available=sellable > 0,
                 available_stock=sellable,
             )

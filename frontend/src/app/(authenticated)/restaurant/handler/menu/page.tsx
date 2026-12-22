@@ -113,7 +113,7 @@ export default function HandlerMenuPage() {
             placeholder="Search dishes…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            style={{ width: 220 }}
+            style={{ flex: "1 1 180px", minWidth: 160, maxWidth: 280 }}
           />
           <button
             type="button"

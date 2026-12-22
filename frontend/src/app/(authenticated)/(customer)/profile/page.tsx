@@ -376,7 +376,7 @@ function ProfilePageInner() {
 
           <form onSubmit={(e) => void handleAddAddress(e)} className="surface-card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <h2 style={{ margin: 0, fontSize: 17 }}>Add new address</h2>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <div className="address-form-two-col">
               <div className="field-group">
                 <label htmlFor="addr-label">Label</label>
                 <input

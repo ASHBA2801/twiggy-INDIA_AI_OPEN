@@ -143,6 +143,7 @@ class GenieDishRecommendation(BaseModel):
     distance_km: float
     dietary_tags: list[str] = Field(default_factory=list)
     available_stock: int
+    image_url: str = ""
     has_allergen_warning: bool = False
     matched_allergens: list[str] = Field(default_factory=list)
     score: float
@@ -932,6 +933,7 @@ def _load_candidates(ctx: UserRecommendationContext) -> list[dict[str, Any]]:
                 "allergens": allergens,
                 "dietary_tags": tags,
                 "available_stock": sellable,
+                "image_url": str(row["image_url"] or "") if "image_url" in row.keys() else "",
                 "matched_allergens": matched_profile_allergens,
                 "has_allergen_warning": bool(matched_profile_allergens),
             }
@@ -1172,6 +1174,7 @@ def recommend_food(
             distance_km=c["distance_km"],
             dietary_tags=c["dietary_tags"],
             available_stock=c["available_stock"],
+            image_url=c.get("image_url", ""),
             has_allergen_warning=c["has_allergen_warning"],
             matched_allergens=c["matched_allergens"],
             score=sc,

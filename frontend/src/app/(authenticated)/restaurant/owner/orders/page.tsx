@@ -124,7 +124,7 @@ function OwnerOrdersContent() {
             aria-label="Filter by handler"
             value={handlerFilter}
             onChange={(e) => setHandlerFilter(e.target.value)}
-            style={{ width: 200 }}
+            style={{ flex: "1 1 180px", minWidth: 160 }}
           >
             <option value="ALL">All Staff &amp; Owner</option>
             <option value="UNASSIGNED">Unassigned Incoming</option>
@@ -139,7 +139,7 @@ function OwnerOrdersContent() {
             aria-label="Filter by status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            style={{ width: 170 }}
+            style={{ flex: "1 1 160px", minWidth: 150 }}
           >
             <option value="ALL">All Statuses</option>
             <option value="ACTIVE">Active Only</option>

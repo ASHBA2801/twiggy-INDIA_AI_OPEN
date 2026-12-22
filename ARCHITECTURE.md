@@ -58,8 +58,8 @@ Primary runtime database is **PostgreSQL** (`psycopg` 3 + `dict_row`) configured
 - `users`: `id PK`, `email UNIQUE`, `full_name`, `phone`, `password_hash`, `account_type CHECK('CUSTOMER','RESTAURANT','DELIVERY_PARTNER')`, `is_active`, `created_at`, `updated_at`
 - `customer_profiles`: `user_id PK FK`, `diet_preference`, `allergens_json`, `allergen_ingredients_json`, `spice_level`, `default_budget`, `favourite_restaurant_ids_json`, `updated_at`
 - `customer_addresses`: `id PK`, `user_id FK`, `label`, `line1`, `landmark`, `area`, `city`, `pincode`, `lat`, `lng`, `is_default`, `created_at`
-- `restaurants`: `id PK`, `name`, `slug UNIQUE`, `cuisine_tags_json`, `rating`, `rating_count`, `delivery_time_mins`, `cost_for_two`, `distance_base_km`, `lat`, `lng`, `locality`, `offer_text`, `is_pure_veg`, `fssai_license`, `hero_theme`, `is_open`, `credited_balance`, `commission_rate_pct`, `prep_sla_mins`
-- `menu_items`: `id PK`, `restaurant_id FK`, `category`, `name`, `description`, `price`, `is_veg`, `is_bestseller`, `spice_level`, `calories`, `protein_g`, `carbs_g`, `fat_g`, `fiber_g`, `serving_weight_g`, `rating`, `rating_count`, `ingredients_json` (complete ingredient objects `{ name, quantity, note, is_allergen }`), `allergens_json`, `dietary_tags_json`, `nutrition_source`, `is_available`, `food_cost_pct`, `stock_quantity`, `reserved_quantity`, `opening_stock_quantity`, `picked_up_count`, `manual_out_of_stock`, `last_stocked_at`
+- `restaurants`: `id PK`, `name`, `slug UNIQUE`, `cuisine_tags_json`, `rating`, `rating_count`, `delivery_time_mins`, `cost_for_two`, `distance_base_km`, `lat`, `lng`, `locality`, `offer_text`, `is_pure_veg`, `fssai_license`, `hero_theme`, `image_url`, `is_open`, `credited_balance`, `commission_rate_pct`, `prep_sla_mins`
+- `menu_items`: `id PK`, `restaurant_id FK`, `category`, `name`, `description`, `price`, `is_veg`, `is_bestseller`, `spice_level`, `calories`, `protein_g`, `carbs_g`, `fat_g`, `fiber_g`, `serving_weight_g`, `rating`, `rating_count`, `ingredients_json` (complete ingredient objects `{ name, quantity, note, is_allergen }`), `allergens_json`, `dietary_tags_json`, `nutrition_source`, `image_url`, `is_available`, `food_cost_pct`, `stock_quantity`, `reserved_quantity`, `opening_stock_quantity`, `picked_up_count`, `manual_out_of_stock`, `last_stocked_at`
 - `carts` & `cart_items`: personal cart state (`restaurant_id`, `coupon_code`, `tip_amount`, `opt_out_cutlery`, `cooking_instructions`) and per-dish quantities + `allergen_note` (for group ordering)
 - `delivery_partner_directory`: `id PK`, `user_id UNIQUE FK`, `display_name`, `vehicle_label`, `rating`, `rating_count`, `availability_status CHECK('AVAILABLE','BUSY','NOT_AVAILABLE')`, `current_lat`, `current_lng`, `location_updated_at`, `is_active` (customer endpoints never expose IDs/directory lists)
 - `delivery_location_logs`: `id PK`, `partner_id FK`, `lat`, `lng`, `heading`, `recorded_at`
@@ -179,6 +179,7 @@ Policy implemented in `backend/app/mcp/authorization.py::can_invoke_mcp_tool`. M
 | `app/core/authorization.py` | `get_current_user` (`401`/`501`), `require_account_type`, `require_workspace_access`, `require_permission`, `require_restaurant_membership` (`501`), `require_restaurant_owner` (`501`), `require_delivery_assignment` (`501`), `require_resource_ownership`. |
 | `app/database/db.py` | PostgreSQL (`psycopg` 3 + `_PgCompatConnection` SQL translator) primary runtime adapter via `DATABASE_URL`; isolated SQLite override via `TWIGGY_DB_PATH` for pytest; `POSTGRES_SCHEMA_SQL`, `SCHEMA_SQL`, `get_connection()`, `init_db()`. |
 | `scripts/db.py` | Database CLI (`init`, `generate`, `migrate`, `seed`, `status`) tracked via `schema_migrations`, invoked by root `package.json` npm scripts (`db:init`, `db:generate`, `db:migrate`, `db:seed`, `db:status`, `db:setup`). |
+| `scripts/fetch_seed_images.py` | Fetches real plated food photographs via Wikipedia `pageimages` API, crops/optimizes to `frontend/public/images/{restaurants,dishes}/*.jpg` (`800×480` / `440×330`), and regenerates Spiced Vermilion PWA PNG icons (`192`, `512`, `maskable`, `apple-touch-icon`). |
 | `app/database/seed.py` | `seed_db()`, 7 restaurants, 42+ dishes with full ingredients, internal delivery partners, optional demo customer account. |
 | `app/database/schema_spec.py` | `PROPOSED_SCHEMA` (planned Postgres schema spec). |
 | `app/modules/auth/{schemas,router}.py` | `PublicRegisterRequest`, `LoginRequest`, `CurrentUserResponse`, `AuthTokenResponse`, `/api/auth/{register,login,me}`. |
@@ -239,19 +240,20 @@ Next.js 15 App Router + React 19 + TypeScript + PWA + Playwright E2E.
 
 ### Design & Product Docs (Root)
 - `PRODUCT.md` — customer workflow scope, role isolation invariants, honest integration status.
-- `DESIGN.md` — Botanical Herb Emerald (`#0D6B53`) & Warm Oat Paper (`#FAF8F4`) OKLCH tokens, typography (`Plus Jakarta Sans` + `JetBrains Mono` tabular numerals), responsive PWA layout.
+- `DESIGN.md` — Spiced Vermilion (`#D13B1F`) & Saffron-Marigold (`#C46A0E`) on Warm Sesame Ivory (`#FFF9F5`) tokens (zero green except statutory FSSAI veg dot), real food photography specs, typography (`Plus Jakarta Sans` + `JetBrains Mono` tabular numerals), and responsive mobile PWA architecture.
 
 ### Config, PWA & Root (`frontend/`)
 | File | Purpose |
 |---|---|
 | `next.config.ts` | Proxies `/api/:path*` to `BACKEND_ORIGIN` (defaults to `http://127.0.0.1:8000`). |
 | `playwright.config.ts` | `testDir: "./e2e"`, two projects: `laptop-chromium` (`1440×900`) and `mobile-pwa` (`390×844`, touch), auto-starts backend & frontend `webServer`s. |
-| `src/app/manifest.ts` | Web App Manifest (`display: "standalone"`, `theme_color: "#0D6B53"`, icons, shortcuts). |
-| `public/sw.js` | Service worker caching static shell assets and `/offline` fallback (never caches `/api/*`). |
-| `public/icons/*` | `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`, `icon.svg`. |
+| `src/app/manifest.ts` | Web App Manifest (`display: "standalone"`, `theme_color: "#D13B1F"`, `background_color: "#FFF9F5"`, icons, shortcuts). |
+| `public/sw.js` | Service worker (`twiggy-shell-v2`) caching static shell assets and `/offline` fallback (never caches `/api/*`). |
+| `public/icons/*` | Spiced Vermilion `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`, `icon.svg`. |
+| `public/images/*` | 7 real restaurant cover JPEGs (`restaurants/*.jpg`, `800×480`) and 42 real dish JPEGs (`dishes/*.jpg`, `440×330`). |
 | `src/app/offline/page.tsx` | Offline fallback screen. |
-| `src/app/layout.tsx` | Root metadata, viewport, build-safe Google Fonts `<link>`, wraps `AuthProvider`, `WorkspaceProvider`, `CartProvider`, `GenieProvider`, `PwaProvider`. |
-| `src/app/globals.css` | Complete Botanical Herb Emerald & Warm Oat Paper design system, responsive laptop docked panel + mobile drawer/bottom-nav layout, FSSAI veg/non-veg marks. |
+| `src/app/layout.tsx` | Root metadata, viewport (`themeColor: "#D13B1F"`), build-safe Google Fonts `<link>`, wraps `AuthProvider`, `WorkspaceProvider`, `CartProvider`, `GenieProvider`, `PwaProvider`. |
+| `src/app/globals.css` | Complete Spiced Vermilion & Saffron-Marigold on Warm Sesame Ivory design system (zero green outside statutory FSSAI veg mark), Swiggy/Zomato 2-col dish cards, rounded mobile Genie bottom sheet, responsive portal tabs/controls, and safe-area toast/cart clearance. |
 
 ### Types, Lib & Providers
 | File | Key Exports / Use |
@@ -272,8 +274,8 @@ Next.js 15 App Router + React 19 + TypeScript + PWA + Playwright E2E.
 | `customer/customer-shell.tsx` | Sticky topbar (logo, address selector popover, nav links including `Support`, cart badge, `App Settings` icon button linking to `/profile?tab=settings`, PWA install CTA, Genie toggle), persistent floating desktop `GenieSidePanel` widget (mobile drawer) with reserved desktop right gutter, mobile floating cart bar, fixed mobile bottom nav. |
 | `customer/genie-side-panel.tsx` | Completely redesigned Botanical Concierge UI (floating desktop widget, mobile sheet, or full-page Studio canvas): crisp header with emerald avatar, model pill, Full View expand link & reset/close buttons; unified slim filter chip rail & conditional memory strip; categorized welcome intent cards + personalized recommendation shelf; redesigned dish cards (with live cart count), Human-in-the-Loop approval receipt cards, 3-dot pulse thinking state, toggleable quick-prompt tray, and single-`<input>` capsule composer. |
 | `customer/mcp-connectors-hub.tsx` | In-App MCP Settings hub rendered directly inside `/profile?tab=settings` (App Settings): clean status summary strip (zero raw header URL pills), interactive in-app assistant test console (`Claude`, `Gemini`, `OpenAI ChatGPT`), revocable `twg_mcp_*` token CRUD, and collapsible `"Show Desktop / CLI Setup Configs"` section. |
-| `customer/food-card.tsx` | Dish card with FSSAI mark, price, rating, calories, allergen-greyed state + badge (still orderable), `ADD`/stepper, **Maximize button** (laptop/web click), and **`450ms` long-press gesture** (mobile touch/pointer with move cancellation and hold bar). |
-| `customer/dish-ingredients-modal.tsx` | Centered modal (laptop) / bottom sheet (mobile) showing complete ingredients list, quantities, culinary notes, allergen chips, user allergen match banner/highlighting, nutrition macros, and cart stepper. |
+| `customer/food-card.tsx` | Swiggy/Zomato 2-column horizontal dish card with FSSAI mark, price, rating, calories, real dish photo thumbnail, allergen-greyed state + badge (still orderable), anchored `ADD`/stepper, **Maximize button** (top-right of photo), and **`450ms` long-press gesture** (mobile touch/pointer with move cancellation and hold bar). |
+| `customer/dish-ingredients-modal.tsx` | Centered modal (laptop) / rounded bottom sheet (mobile) with grab handle, real dish hero banner photo, complete ingredients list, quantities, culinary notes, allergen chips, user allergen match banner/highlighting, nutrition macros, and sticky bottom cart stepper footer. |
 | `customer/order-tracking-map.tsx` | Google Maps JS SDK loader (`NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`) with live polyline/markers + interactive live coordinate vector map fallback when unset. |
 | `restaurant/packing-qr-label-modal.tsx` | Full thermal-style packing & pickup label (restaurant name, order ID/timestamp, customer & drop area, cutlery, itemized dishes with FSSAI veg/non-veg marks & allergen notes, kitchen instructions, backend SVG QR + 6-char code) with `@media print` isolation, `Mark Order Ready`, and 6-char pickup code verification (strictly non-financial). |
 | `restaurant/handler-portal-shell.tsx` | Kitchen Handler portal shell (zero financial metrics/links) with station chip, mobile tabs, and `<WorkspaceSwitcher />`. |

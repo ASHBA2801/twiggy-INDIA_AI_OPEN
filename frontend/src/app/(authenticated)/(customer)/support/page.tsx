@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiFetch } from "@/lib/api";
@@ -87,6 +87,7 @@ function SupportPageInner() {
   const [replyDraft, setReplyDraft] = useState("");
   const [sendingReply, setSendingReply] = useState(false);
   const [resolving, setResolving] = useState(false);
+  const detailRef = useRef<HTMLElement | null>(null);
 
   const loadData = useCallback(async () => {
     if (!token) return;
@@ -447,6 +448,11 @@ function SupportPageInner() {
                   onClick={() => {
                     setSelectedTicketId(tkt.id);
                     router.replace(`/support?ticket=${tkt.id}`, { scroll: false });
+                    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+                      window.requestAnimationFrame(() => {
+                        detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                      });
+                    }
                   }}
                   data-testid={`support-ticket-row-${tkt.id}`}
                 >
@@ -470,6 +476,7 @@ function SupportPageInner() {
           {/* Right: Selected Ticket Detail & Live Timeline */}
           {selectedTicket && (
             <article
+              ref={detailRef}
               className="surface-card support-detail-card"
               data-testid={`support-ticket-detail-${selectedTicket.id}`}
             >

@@ -78,59 +78,78 @@ export function FoodCard({
         if (pressing) e.preventDefault();
       }}
     >
-      <div>
-        {isAllergenFlagged && (
-          <div
-            className="allergen-warning-pill"
-            data-testid={`food-card-allergen-badge-${item.id}`}
-          >
-            Allergen: {item.matched_allergens!.join(", ")}
-          </div>
-        )}
-        <div className="food-card-top">
-          <div>
-            <div className="food-card-badges">
-              <span
-                className={`diet-mark ${item.is_veg ? "veg" : "non-veg"}`}
-                aria-label={item.is_veg ? "Vegetarian" : "Non-vegetarian"}
-              />
-              {item.is_bestseller && <span className="bestseller-tag">Bestseller</span>}
-              <span className="num" style={{ fontSize: 12, color: "var(--muted)" }}>
-                {item.spice_level}
-              </span>
+      <div className="food-card-inner">
+        <div className="food-card-info">
+          {isAllergenFlagged && (
+            <div
+              className="allergen-warning-pill"
+              data-testid={`food-card-allergen-badge-${item.id}`}
+            >
+              Allergen: {item.matched_allergens!.join(", ")}
             </div>
-            <h3 className="food-title">{item.name}</h3>
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <span className="num" style={{ fontWeight: 700, fontSize: 15 }}>
-                ₹{item.price}
-              </span>
-              <span
-                className="num"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 3,
-                  fontSize: 12.5,
-                  color: "var(--accent)",
-                  fontWeight: 700,
-                }}
-              >
-                <StarIcon size={12} /> {item.rating.toFixed(1)}
-              </span>
-              <span className="num" style={{ fontSize: 12, color: "var(--muted)" }}>
-                {item.calories} kcal · {item.protein_g}g P
-              </span>
-            </div>
-            {(item.dietary_tags ?? []).length > 0 && (
-              <div className="dietary-tags-row" style={{ marginTop: 6 }}>
-                {(item.dietary_tags ?? []).slice(0, 3).map((tag) => (
-                  <span key={tag} className="dietary-tag-pill">
-                    {tag}
-                  </span>
-                ))}
-              </div>
-            )}
+          )}
+
+          <div className="food-card-badges">
+            <span
+              className={`diet-mark ${item.is_veg ? "veg" : "non-veg"}`}
+              aria-label={item.is_veg ? "Vegetarian" : "Non-vegetarian"}
+            />
+            {item.is_bestseller && <span className="bestseller-tag">Bestseller</span>}
+            <span className="num" style={{ fontSize: 11.5, color: "var(--muted)" }}>
+              {item.spice_level}
+            </span>
           </div>
+
+          <h3 className="food-title">{item.name}</h3>
+
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 10px" }}>
+            <span className="num" style={{ fontWeight: 800, fontSize: 15 }}>
+              ₹{item.price}
+            </span>
+            <span
+              className="num"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 3,
+                fontSize: 12.5,
+                color: "var(--accent-strong)",
+                fontWeight: 700,
+              }}
+            >
+              <StarIcon size={12} /> {item.rating.toFixed(1)}
+            </span>
+            <span className="num" style={{ fontSize: 12, color: "var(--muted)" }}>
+              {item.calories} kcal · {item.protein_g}g P
+            </span>
+          </div>
+
+          {(item.dietary_tags ?? []).length > 0 && (
+            <div className="dietary-tags-row" style={{ marginTop: 4 }}>
+              {(item.dietary_tags ?? []).slice(0, 3).map((tag) => (
+                <span key={tag} className="dietary-tag-pill">
+                  {tag}
+                </span>
+              ))}
+            </div>
+          )}
+
+          <p className="food-desc">{item.description}</p>
+        </div>
+
+        <div className="food-card-media">
+          {item.image_url ? (
+            <img
+              src={item.image_url}
+              alt={item.name}
+              loading="lazy"
+              className="food-card-thumb"
+            />
+          ) : (
+            <div className="food-card-thumb-fallback" aria-hidden="true">
+              {item.is_veg ? "Veg Dish" : "Signature"}
+            </div>
+          )}
 
           <button
             type="button"
@@ -142,75 +161,66 @@ export function FoodCard({
           >
             <MaximizeIcon size={16} />
           </button>
-        </div>
 
-        <p className="food-desc">{item.description}</p>
+          <div className="food-card-cta-dock">
+            {isOutOfStock ? (
+              <button
+                type="button"
+                className="btn-secondary food-card-add-btn"
+                disabled
+                style={{ opacity: 0.72, cursor: "not-allowed", fontSize: 11.5, borderColor: "var(--border-strong)", color: "var(--muted)" }}
+              >
+                Sold Out
+              </button>
+            ) : quantity === 0 ? (
+              <button
+                type="button"
+                className={`btn-secondary food-card-add-btn${isAllergenFlagged ? " allergen" : ""}`}
+                data-testid={`add-dish-${item.id}`}
+                onClick={() => onAdd(item)}
+              >
+                ADD
+              </button>
+            ) : (
+              <div className="stepper" aria-label={`${item.name} quantity`}>
+                <button
+                  type="button"
+                  aria-label={`Remove one ${item.name}`}
+                  onClick={() => onDecrement(item)}
+                >
+                  −
+                </button>
+                <span className="num">{quantity}</span>
+                <button
+                  type="button"
+                  aria-label={`Add one more ${item.name}`}
+                  disabled={atStockCap}
+                  style={{ opacity: atStockCap ? 0.45 : 1, cursor: atStockCap ? "not-allowed" : "pointer" }}
+                  onClick={() => onAdd(item)}
+                >
+                  +
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
       <div className="food-card-footer">
-        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-          <span className="hold-hint">
-            {item.ingredients.length} ingredients · Hold or maximize
+        <span className="hold-hint">
+          {item.ingredients.length} ingredients · Hold or maximize
+        </span>
+        {hasStockInfo && (
+          <span
+            className={`num stock-hint${isOutOfStock ? " out" : isLowStock ? " low" : ""}`}
+            data-testid={`food-card-stock-${item.id}`}
+          >
+            {isOutOfStock
+              ? "Out of stock"
+              : isLowStock
+                ? `Only ${availableStock} left`
+                : `${availableStock} in stock`}
           </span>
-          {hasStockInfo && (
-            <span
-              className={`num stock-hint${isOutOfStock ? " out" : isLowStock ? " low" : ""}`}
-              data-testid={`food-card-stock-${item.id}`}
-            >
-              {isOutOfStock
-                ? "Out of stock"
-                : isLowStock
-                  ? `Only ${availableStock} left`
-                  : `${availableStock} in stock`}
-            </span>
-          )}
-        </div>
-
-        {isOutOfStock ? (
-          <button
-            type="button"
-            className="btn-secondary"
-            disabled
-            style={{ minHeight: 38, padding: "0 14px", opacity: 0.65, cursor: "not-allowed" }}
-          >
-            Out of Stock
-          </button>
-        ) : quantity === 0 ? (
-          <button
-            type="button"
-            className="btn-secondary"
-            data-testid={`add-dish-${item.id}`}
-            style={{
-              minHeight: 38,
-              padding: "0 18px",
-              color: isAllergenFlagged ? "var(--danger)" : "var(--brand)",
-              borderColor: isAllergenFlagged ? "#e5a39e" : "var(--brand)",
-              background: isAllergenFlagged ? "#fff" : undefined,
-            }}
-            onClick={() => onAdd(item)}
-          >
-            ADD
-          </button>
-        ) : (
-          <div className="stepper" aria-label={`${item.name} quantity`}>
-            <button
-              type="button"
-              aria-label={`Remove one ${item.name}`}
-              onClick={() => onDecrement(item)}
-            >
-              −
-            </button>
-            <span className="num">{quantity}</span>
-            <button
-              type="button"
-              aria-label={`Add one more ${item.name}`}
-              disabled={atStockCap}
-              style={{ opacity: atStockCap ? 0.45 : 1, cursor: atStockCap ? "not-allowed" : "pointer" }}
-              onClick={() => onAdd(item)}
-            >
-              +
-            </button>
-          </div>
         )}
       </div>
 

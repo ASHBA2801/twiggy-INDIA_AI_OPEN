@@ -70,12 +70,15 @@ def test_restaurant_sorting_and_full_ingredients(client):
 
     veg_only = client.get("/api/customer/restaurants?veg_only=true", headers=hdrs).json()
     assert veg_only and all(r["is_pure_veg"] for r in veg_only)
+    assert all(r["image_url"].startswith("/images/restaurants/") for r in by_dist)
+    assert all(r["hero_theme"] not in ("emerald-tiffin", "sage-bowl", "coastal-teal") for r in by_dist)
 
     detail = client.get(f"/api/customer/restaurants/{by_dist[0]['id']}", headers=hdrs)
     assert detail.status_code == 200
     items = detail.json()["menu_items"]
     assert len(items) >= 5
     for item in items:
+        assert item["image_url"].startswith("/images/dishes/")
         assert len(item["ingredients"]) >= 5
         assert all("name" in ing and "quantity" in ing for ing in item["ingredients"])
 

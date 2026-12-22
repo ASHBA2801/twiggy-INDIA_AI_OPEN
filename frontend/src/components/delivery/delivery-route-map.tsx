@@ -40,7 +40,7 @@ export function DeliveryRouteMap({
   return (
     <div className="map-frame" data-testid="delivery-route-map">
       <div className="map-status-pill">
-        <span className="live-dot" style={{ background: wsConnected ? "#34d399" : "#f59e0b" }} />
+        <span className="live-dot" style={{ background: wsConnected ? "#ff5a26" : "#f59e0b" }} />
         <span>
           {mapSource === "google_maps_sdk"
             ? "Google Maps SDK · Live GPS WebSocket"
@@ -52,9 +52,10 @@ export function DeliveryRouteMap({
         viewBox="0 0 700 320"
         role="img"
         aria-label="Delivery partner route map"
-        style={{ width: "100%", height: 320, display: "block", background: "#eef4ef" }}
+        className="map-canvas"
+        style={{ background: "#fbf3ec" }}
       >
-        <g stroke="#d5e2d8" strokeWidth="2">
+        <g stroke="#ead9ce" strokeWidth="2">
           <line x1="0" y1="80" x2="700" y2="80" />
           <line x1="0" y1="160" x2="700" y2="160" />
           <line x1="0" y1="240" x2="700" y2="240" />
@@ -74,7 +75,7 @@ export function DeliveryRouteMap({
           const kXY = toXY(ord.restaurant_lat, ord.restaurant_lng);
           const hXY = toXY(ord.drop_lat, ord.drop_lng);
           const picked = ord.status === "PICKED_UP" || ord.status === "ON_THE_WAY";
-          const color = idx === 0 ? "#0D6B53" : "#C8741A";
+          const color = idx === 0 ? "#D13B1F" : "#C46A0E";
 
           return (
             <g key={ord.order_id}>
@@ -98,7 +99,7 @@ export function DeliveryRouteMap({
                 </g>
               )}
               <g transform={`translate(${hXY.x}, ${hXY.y})`}>
-                <circle r="13" fill="#191815" stroke="#fff" strokeWidth="3" />
+                <circle r="13" fill="#1F1614" stroke="#fff" strokeWidth="3" />
                 <text y="4" textAnchor="middle" fill="#fff" fontSize="10" fontWeight="700">
                   H{idx + 1}
                 </text>
@@ -108,8 +109,8 @@ export function DeliveryRouteMap({
         })}
 
         <g transform={`translate(${partnerXY.x}, ${partnerXY.y})`}>
-          <circle r="20" fill="#C8741A" fillOpacity="0.24" />
-          <circle r="11" fill="#C8741A" stroke="#fff" strokeWidth="3" />
+          <circle r="20" fill="#C46A0E" fillOpacity="0.24" />
+          <circle r="11" fill="#C46A0E" stroke="#fff" strokeWidth="3" />
         </g>
       </svg>
 

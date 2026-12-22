@@ -82,7 +82,7 @@ export function OwnerDishComposerModal({
       setDescription("");
       setIngredients([createBlankIngredient(), createBlankIngredient()]);
     }
-  }, [open, editingItem, existingCategories]);
+  }, [open, editingItem]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!open) return;

@@ -37,6 +37,7 @@ class CartItemResponse(BaseModel):
     matched_allergens: list[str] = []
     has_allergen_warning: bool = False
     allergen_note: str = ""
+    image_url: str = ""
     available_stock: int = 0
     is_available: bool = True
 
@@ -180,7 +181,7 @@ def get_cart_state(user_id: str) -> CartResponse:
         rows = conn.execute(
             """
             SELECT ci.menu_item_id, ci.quantity, ci.allergen_note,
-                   m.name, m.price, m.is_veg, m.category,
+                   m.name, m.price, m.is_veg, m.category, m.image_url,
                    m.ingredients_json, m.allergens_json,
                    m.stock_quantity, m.manual_out_of_stock, m.is_available
             FROM cart_items ci
@@ -223,6 +224,7 @@ def get_cart_state(user_id: str) -> CartResponse:
                 matched_allergens=matched,
                 has_allergen_warning=bool(matched),
                 allergen_note=r["allergen_note"] or "",
+                image_url=str(r["image_url"] or "") if "image_url" in r.keys() else "",
                 available_stock=compute_sellable_stock(r),
                 is_available=compute_effective_availability(
                     int(r["stock_quantity"] or 0), r["manual_out_of_stock"]

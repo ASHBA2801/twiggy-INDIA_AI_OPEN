@@ -48,6 +48,20 @@ export function DishIngredientsModal({
       }}
     >
       <div className="modal-sheet">
+        <div className="modal-grab-handle" aria-hidden="true" />
+        {item.image_url && (
+          <div className="dish-modal-hero">
+            <img src={item.image_url} alt={item.name} />
+            <button
+              type="button"
+              className="dish-modal-hero-close"
+              onClick={onClose}
+              aria-label="Close ingredient details"
+            >
+              <CloseIcon size={19} />
+            </button>
+          </div>
+        )}
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
           <div>
             <div className="food-card-badges">
@@ -63,7 +77,7 @@ export function DishIngredientsModal({
             <h2 id="dish-modal-title" style={{ margin: "0 0 6px", fontSize: 22, letterSpacing: "-0.02em" }}>
               {item.name}
             </h2>
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
               <span className="num" style={{ fontSize: 18, fontWeight: 800 }}>
                 ₹{item.price}
               </span>
@@ -73,7 +87,7 @@ export function DishIngredientsModal({
                   display: "inline-flex",
                   alignItems: "center",
                   gap: 4,
-                  color: "var(--accent)",
+                  color: "var(--accent-strong)",
                   fontWeight: 700,
                   fontSize: 13.5,
                 }}
@@ -82,7 +96,7 @@ export function DishIngredientsModal({
               </span>
               {hasStockInfo && (
                 <span
-                  className={`portal-pill small num ${isOutOfStock ? "danger" : availableStock <= 5 ? "amber" : "emerald"}`}
+                  className={`portal-pill small num ${isOutOfStock ? "danger" : availableStock <= 5 ? "amber" : "brand"}`}
                 >
                   {isOutOfStock ? "Out of Stock" : `${availableStock} in stock`}
                 </span>
@@ -99,15 +113,17 @@ export function DishIngredientsModal({
             )}
           </div>
 
-          <button
-            type="button"
-            className="btn-ghost"
-            onClick={onClose}
-            aria-label="Close ingredient details"
-            style={{ minHeight: 38, width: 38, padding: 0 }}
-          >
-            <CloseIcon size={20} />
-          </button>
+          {!item.image_url && (
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={onClose}
+              aria-label="Close ingredient details"
+              style={{ minHeight: 38, width: 38, padding: 0 }}
+            >
+              <CloseIcon size={20} />
+            </button>
+          )}
         </div>
 
         <p className="muted-copy" style={{ fontSize: 14 }}>
@@ -193,16 +209,7 @@ export function DishIngredientsModal({
           </ul>
         </section>
 
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 12,
-            paddingTop: 12,
-            borderTop: "1px solid var(--border)",
-          }}
-        >
+        <div className="modal-sheet-footer">
           <button type="button" className="btn-secondary" onClick={onClose}>
             Done
           </button>

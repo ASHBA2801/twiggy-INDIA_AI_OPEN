@@ -87,7 +87,7 @@ export default function OwnerDashboardPage() {
         </div>
         <div className="portal-kpi-card">
           <span className="kpi-label">Profit Margin</span>
-          <strong className="kpi-value num" style={{ color: "#C8741A" }}>
+          <strong className="kpi-value num" style={{ color: "var(--accent-strong)" }}>
             {kpis.profit_margin_pct}%
           </strong>
           <span className="kpi-sub num">Comm. ₹{kpis.total_commission.toLocaleString("en-IN")}</span>

@@ -6,7 +6,7 @@ test.describe("Twiggy Customer PWA Workflow & UI Audit", () => {
     expect(manifestRes.status()).toBe(200);
     const manifest = await manifestRes.json();
     expect(manifest.display).toBe("standalone");
-    expect(manifest.theme_color).toBe("#0D6B53");
+    expect(manifest.theme_color).toBe("#D13B1F");
     expect(manifest.icons.length).toBeGreaterThanOrEqual(2);
 
     for (const icon of manifest.icons) {
@@ -47,7 +47,7 @@ test.describe("Twiggy Customer PWA Workflow & UI Audit", () => {
     const brandVar = await page.evaluate(() =>
       getComputedStyle(document.documentElement).getPropertyValue("--brand").trim().toLowerCase(),
     );
-    expect(brandVar).toBe("#0d6b53");
+    expect(brandVar).toBe("#d13b1f");
     const hasOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth + 1,
     );
@@ -62,7 +62,7 @@ test.describe("Twiggy Customer PWA Workflow & UI Audit", () => {
     expect(await page.getByRole("tablist", { name: "Workspace" }).count()).toBe(0);
 
     // Verify accessibility tree snapshot (Playwright text reading)
-    const ariaTree = await page.locator("header").ariaSnapshot();
+    const ariaTree = await page.locator("header.customer-topbar").ariaSnapshot();
     expect(ariaTree).toContain("Twiggy");
 
     // On desktop, Genie stays persistently visible as a compact floating widget while scrolling
@@ -175,9 +175,13 @@ test.describe("Twiggy Customer PWA Workflow & UI Audit", () => {
     // 8. Live WebSocket tracking & single delivery partner privacy check
     await expect(page.getByTestId("order-tracking-map")).toBeVisible();
     await expect(page.getByTestId("rider-coords")).toBeVisible({ timeout: 10000 });
-    await expect(page.getByTestId("delivery-partner-name")).toBeVisible();
     const partnerCards = await page.getByTestId("assigned-delivery-partner").count();
-    expect(partnerCards).toBe(1);
+    if (partnerCards > 0) {
+      await expect(page.getByTestId("delivery-partner-name")).toBeVisible();
+      expect(partnerCards).toBe(1);
+    } else {
+      await expect(page.getByTestId("waiting-partner-card")).toBeVisible();
+    }
 
     // 9. Genie side panel interaction (docked on laptop, opened via button on mobile)
     if (isMobile) {

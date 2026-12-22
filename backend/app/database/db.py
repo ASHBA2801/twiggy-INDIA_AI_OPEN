@@ -185,6 +185,7 @@ CREATE TABLE IF NOT EXISTS restaurants (
     is_pure_veg INTEGER NOT NULL DEFAULT 0,
     fssai_license TEXT NOT NULL,
     hero_theme TEXT NOT NULL,
+    image_url TEXT NOT NULL DEFAULT '',
     is_open INTEGER NOT NULL DEFAULT 1,
     credited_balance INTEGER NOT NULL DEFAULT 0,
     commission_rate_pct INTEGER NOT NULL DEFAULT 12,
@@ -213,6 +214,7 @@ CREATE TABLE IF NOT EXISTS menu_items (
     allergens_json TEXT NOT NULL,
     dietary_tags_json TEXT NOT NULL DEFAULT '[]',
     nutrition_source TEXT NOT NULL DEFAULT 'AI Agent · IFCT & USDA Culinary Reference',
+    image_url TEXT NOT NULL DEFAULT '',
     is_available INTEGER NOT NULL DEFAULT 1,
     food_cost_pct INTEGER NOT NULL DEFAULT 36,
     stock_quantity INTEGER NOT NULL DEFAULT 35,
@@ -515,6 +517,9 @@ ALTER TABLE order_support_tickets ALTER COLUMN restaurant_id DROP NOT NULL;
 ALTER TABLE order_support_tickets ADD COLUMN IF NOT EXISTS subject TEXT NOT NULL DEFAULT '';
 ALTER TABLE order_support_tickets ADD COLUMN IF NOT EXISTS resolution_note TEXT NOT NULL DEFAULT '';
 ALTER TABLE order_support_tickets ADD COLUMN IF NOT EXISTS resolved_at TEXT;
+
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS image_url TEXT NOT NULL DEFAULT '';
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS image_url TEXT NOT NULL DEFAULT '';
 """
 
 
@@ -647,3 +652,5 @@ def init_db() -> None:
         _ensure_column(conn, "order_support_tickets", "subject", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "order_support_tickets", "resolution_note", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "order_support_tickets", "resolved_at", "TEXT")
+        _ensure_column(conn, "restaurants", "image_url", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "menu_items", "image_url", "TEXT NOT NULL DEFAULT ''")

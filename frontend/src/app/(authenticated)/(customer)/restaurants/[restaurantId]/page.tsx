@@ -123,9 +123,17 @@ export default function RestaurantMenuPage({
 
       <section className="menu-hero">
         <div className={`menu-hero-band cover-${restaurant.hero_theme}`}>
+          {restaurant.image_url && (
+            <img
+              src={restaurant.image_url}
+              alt=""
+              className="menu-hero-img"
+            />
+          )}
+          <div className="menu-hero-scrim" aria-hidden="true" />
           <div>
             <h1>{restaurant.name}</h1>
-            <p style={{ margin: 0, opacity: 0.92, fontSize: 14 }}>
+            <p style={{ margin: 0, opacity: 0.94, fontSize: 14 }}>
               {restaurant.cuisine_tags.join(" · ")} — {restaurant.locality}
             </p>
           </div>

@@ -56,8 +56,8 @@ export function OrderTrackingMap({
       new g.Polyline({
         path: packet.route_polyline,
         geodesic: true,
-        strokeColor: "#0D6B53",
-        strokeOpacity: 0.9,
+        strokeColor: "#D13B1F",
+        strokeOpacity: 0.92,
         strokeWeight: 4,
         map,
       });
@@ -79,7 +79,7 @@ export function OrderTrackingMap({
         icon: {
           path: g.SymbolPath.CIRCLE,
           scale: 9,
-          fillColor: "#C8741A",
+          fillColor: "#C46A0E",
           fillOpacity: 1,
           strokeColor: "#FFFFFF",
           strokeWeight: 3,
@@ -150,7 +150,7 @@ export function OrderTrackingMap({
   return (
     <div className="map-frame" data-testid="order-tracking-map">
       <div className="map-status-pill">
-        <span className="live-dot" style={{ background: wsConnected ? (isLivePackage ? "#34d399" : "#f59e0b") : "#f59e0b" }} />
+        <span className="live-dot" style={{ background: wsConnected ? (isLivePackage ? "#ff5a26" : "#f59e0b") : "#f59e0b" }} />
         <span>
           {isLivePackage
             ? apiKey && mapsReady
@@ -161,16 +161,17 @@ export function OrderTrackingMap({
       </div>
 
       {apiKey ? (
-        <div ref={mapHostRef} style={{ width: "100%", height: 360 }} />
+        <div ref={mapHostRef} className="map-canvas" />
       ) : (
         <svg
           viewBox="0 0 700 360"
           role="img"
           aria-label="Live delivery route map"
-          style={{ width: "100%", height: 360, display: "block", background: "#eef4ef" }}
+          className="map-canvas"
+          style={{ background: "#fbf3ec" }}
         >
           {/* Subtle city street lines */}
-          <g stroke="#d5e2d8" strokeWidth="2">
+          <g stroke="#ead9ce" strokeWidth="2">
             <line x1="0" y1="90" x2="700" y2="90" />
             <line x1="0" y1="180" x2="700" y2="180" />
             <line x1="0" y1="270" x2="700" y2="270" />
@@ -185,7 +186,7 @@ export function OrderTrackingMap({
               <polyline
                 points={projected.poly}
                 fill="none"
-                stroke="#0D6B53"
+                stroke="#D13B1F"
                 strokeWidth="5"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -193,14 +194,14 @@ export function OrderTrackingMap({
               />
               {/* Kitchen Pin */}
               <g transform={`translate(${projected.kitchen.x}, ${projected.kitchen.y})`}>
-                <circle r="13" fill="#0D6B53" stroke="#fff" strokeWidth="3" />
+                <circle r="13" fill="#D13B1F" stroke="#fff" strokeWidth="3" />
                 <text y="4" textAnchor="middle" fill="#fff" fontSize="11" fontWeight="700">
                   K
                 </text>
               </g>
               {/* Home Pin */}
               <g transform={`translate(${projected.home.x}, ${projected.home.y})`}>
-                <circle r="13" fill="#191815" stroke="#fff" strokeWidth="3" />
+                <circle r="13" fill="#1F1614" stroke="#fff" strokeWidth="3" />
                 <text y="4" textAnchor="middle" fill="#fff" fontSize="11" fontWeight="700">
                   H
                 </text>
@@ -208,8 +209,8 @@ export function OrderTrackingMap({
               {/* Live Rider Pin — shown ONLY once order is picked up */}
               {isLivePackage && (
                 <g transform={`translate(${projected.rider.x}, ${projected.rider.y})`}>
-                  <circle r="20" fill="#C8741A" fillOpacity="0.22" />
-                  <circle r="11" fill="#C8741A" stroke="#fff" strokeWidth="3" />
+                  <circle r="20" fill="#C46A0E" fillOpacity="0.24" />
+                  <circle r="11" fill="#C46A0E" stroke="#fff" strokeWidth="3" />
                 </g>
               )}
             </>

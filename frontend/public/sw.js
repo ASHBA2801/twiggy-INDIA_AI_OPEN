@@ -1,4 +1,4 @@
-const CACHE_NAME = "twiggy-shell-v1";
+const CACHE_NAME = "twiggy-shell-v2";
 const SHELL_ASSETS = ["/offline", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/icon.svg"];
 
 self.addEventListener("install", (event) => {

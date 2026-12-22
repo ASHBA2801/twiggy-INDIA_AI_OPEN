@@ -249,7 +249,7 @@ export function PackingQrLabelModal({
               <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6 }}>
                 Verify Pickup Code
               </div>
-              <div style={{ display: "flex", gap: 8 }}>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <input
                   type="text"
                   className="field-input num"
@@ -258,6 +258,7 @@ export function PackingQrLabelModal({
                   placeholder="Enter 6-char code"
                   value={scanInput}
                   onChange={(e) => setScanInput(e.target.value.toUpperCase())}
+                  style={{ flex: "1 1 150px" }}
                 />
                 <button
                   type="button"

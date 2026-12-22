@@ -137,7 +137,7 @@ export default function OwnerSettlementsPage() {
         </div>
         <div className="portal-kpi-card">
           <span className="kpi-label">Cached (Unsettled)</span>
-          <strong className="kpi-value num" style={{ color: "#C8741A" }}>
+          <strong className="kpi-value num" style={{ color: "var(--accent-strong)" }}>
             ₹{data.cached_total_net.toLocaleString("en-IN")}
           </strong>
           <span className="kpi-sub num">{data.cached_payments.length} delivered order(s)</span>

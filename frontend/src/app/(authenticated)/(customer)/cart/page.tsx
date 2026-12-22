@@ -222,6 +222,14 @@ export default function CartPage() {
                       }}
                     >
                       <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                        {item.image_url && (
+                          <img
+                            src={item.image_url}
+                            alt=""
+                            loading="lazy"
+                            className="cart-item-thumb"
+                          />
+                        )}
                         <span className={`diet-mark ${item.is_veg ? "veg" : "non-veg"}`} />
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontWeight: 700, fontSize: 14.5 }}>{item.name}</div>
@@ -491,18 +499,17 @@ export default function CartPage() {
                 Apply
               </button>
             </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {AVAILABLE_COUPONS.map((c) => (
                 <button
                   key={c.code}
                   type="button"
                   data-testid={`apply-coupon-${c.code}`}
-                  className={`chip${cart.coupon_code === c.code ? " active" : ""}`}
-                  style={{ justifyContent: "space-between", width: "100%", borderRadius: 10, padding: "8px 12px" }}
+                  className={`coupon-option-card${cart.coupon_code === c.code ? " active" : ""}`}
                   onClick={() => void handleApplyCoupon(cart.coupon_code === c.code ? "" : c.code)}
                 >
-                  <span className="num">{c.code}</span>
-                  <span style={{ fontSize: 11.5, opacity: 0.88 }}>{c.desc}</span>
+                  <span className="coupon-code-pill num">{c.code}</span>
+                  <span className="coupon-option-desc">{c.desc}</span>
                 </button>
               ))}
             </div>

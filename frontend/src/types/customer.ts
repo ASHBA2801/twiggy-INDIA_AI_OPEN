@@ -29,6 +29,7 @@ export interface MenuItem {
   nutrition_source?: string;
   matched_allergens?: string[];
   has_allergen_warning?: boolean;
+  image_url?: string;
   is_available: boolean;
   available_stock?: number;
 }
@@ -50,6 +51,7 @@ export interface RestaurantSummary {
   is_pure_veg: boolean;
   fssai_license: string;
   hero_theme: string;
+  image_url?: string;
   is_open: boolean;
   is_favourite: boolean;
 }
@@ -107,6 +109,7 @@ export interface CartItem {
   matched_allergens?: string[];
   has_allergen_warning?: boolean;
   allergen_note?: string;
+  image_url?: string;
   available_stock?: number;
   is_available?: boolean;
 }
@@ -227,6 +230,7 @@ export interface GenieDishRecommendation {
   distance_km: number;
   dietary_tags: string[];
   available_stock: number;
+  image_url?: string;
   has_allergen_warning: boolean;
   matched_allergens: string[];
   score: number;

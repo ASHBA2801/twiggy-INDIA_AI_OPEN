@@ -264,10 +264,20 @@ function RestaurantsContent() {
               data-cost={r.cost_for_two}
             >
               <Link href={`/restaurants/${r.id}`} className={`restaurant-cover cover-${r.hero_theme}`}>
+                {r.image_url && (
+                  <img
+                    src={r.image_url}
+                    alt=""
+                    loading="lazy"
+                    className="restaurant-cover-img"
+                  />
+                )}
+                <div className="restaurant-cover-scrim" aria-hidden="true" />
                 <div className="cover-top">
                   {r.is_pure_veg ? (
-                    <span className="cover-offer" style={{ background: "rgba(13,107,83,0.9)" }}>
-                      Pure Veg
+                    <span className="cover-pure-veg">
+                      <span className="diet-mark veg" aria-hidden="true" />
+                      <span>Pure Veg</span>
                     </span>
                   ) : (
                     <span />

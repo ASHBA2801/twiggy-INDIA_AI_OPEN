@@ -58,66 +58,47 @@ export function CustomerShell({ children }: { children: ReactNode }) {
             </button>
 
             {addrOpen && (
-              <div
-                className="surface-card"
-                role="menu"
-                style={{
-                  position: "absolute",
-                  top: "calc(100% + 8px)",
-                  left: 0,
-                  width: 280,
-                  zIndex: 60,
-                  boxShadow: "var(--shadow-md)",
-                  padding: 12,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 6,
-                }}
-              >
-                <div style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", padding: "2px 6px" }}>
-                  Deliver to
-                </div>
-                {addresses.map((addr) => (
-                  <button
-                    key={addr.id}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      selectAddress(addr.id);
-                      setAddrOpen(false);
-                    }}
+              <>
+                <div
+                  className="address-backdrop"
+                  aria-hidden="true"
+                  onClick={() => setAddrOpen(false)}
+                />
+                <div className="surface-card address-popover" role="menu">
+                  <div style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", padding: "2px 6px" }}>
+                    Deliver to
+                  </div>
+                  {addresses.map((addr) => (
+                    <button
+                      key={addr.id}
+                      type="button"
+                      role="menuitem"
+                      className={`address-popover-item${selectedAddress?.id === addr.id ? " active" : ""}`}
+                      onClick={() => {
+                        selectAddress(addr.id);
+                        setAddrOpen(false);
+                      }}
+                    >
+                      <div style={{ fontWeight: 700, fontSize: 13 }}>{addr.label}</div>
+                      <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                        {addr.line1}, {addr.area}
+                      </div>
+                    </button>
+                  ))}
+                  <Link
+                    href="/profile?tab=addresses"
+                    onClick={() => setAddrOpen(false)}
                     style={{
-                      textAlign: "left",
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      color: "var(--brand)",
                       padding: "8px 10px",
-                      borderRadius: 8,
-                      border:
-                        selectedAddress?.id === addr.id
-                          ? "1px solid var(--brand)"
-                          : "1px solid transparent",
-                      background:
-                        selectedAddress?.id === addr.id ? "var(--brand-soft)" : "transparent",
-                      cursor: "pointer",
                     }}
                   >
-                    <div style={{ fontWeight: 700, fontSize: 13 }}>{addr.label}</div>
-                    <div style={{ fontSize: 12, color: "var(--muted)" }}>
-                      {addr.line1}, {addr.area}
-                    </div>
-                  </button>
-                ))}
-                <Link
-                  href="/profile?tab=addresses"
-                  onClick={() => setAddrOpen(false)}
-                  style={{
-                    fontSize: 12.5,
-                    fontWeight: 700,
-                    color: "var(--brand)",
-                    padding: "6px 10px",
-                  }}
-                >
-                  Manage addresses
-                </Link>
-              </div>
+                    Manage addresses
+                  </Link>
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -164,8 +145,16 @@ export function CustomerShell({ children }: { children: ReactNode }) {
           </Link>
         </nav>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div className="topbar-actions">
           <WorkspaceSwitcher />
+          <Link
+            href="/support"
+            className="header-icon-btn mobile-support-icon"
+            aria-label="Support & Service Requests"
+            title="Support"
+          >
+            <SupportIcon size={18} />
+          </Link>
           <Link
             href="/profile?tab=settings"
             className="header-icon-btn"

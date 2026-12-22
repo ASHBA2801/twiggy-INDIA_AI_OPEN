@@ -45,6 +45,11 @@ export default function Home() {
         </section>
 
         <aside className="landing-preview" aria-label="Customer highlights">
+          <div className="landing-photo-strip" aria-hidden="true">
+            <img src="/images/dishes/dish-ghee-podi-dosa.jpg" alt="" />
+            <img src="/images/dishes/dish-hyderabadi-chicken-biryani.jpg" alt="" />
+            <img src="/images/dishes/dish-burrata-margherita.jpg" alt="" />
+          </div>
           <div className="preview-item">
             <strong>Installable Mobile &amp; Laptop PWA</strong>
             <span>Fast standalone app shell with bottom navigation on mobile and a docked Genie side panel on desktop.</span>

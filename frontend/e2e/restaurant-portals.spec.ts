@@ -192,10 +192,10 @@ test.describe("Twiggy Restaurant Owner & Handler Portals", () => {
     await modal.getByTestId("ing-name-2").fill("Cultured Cow Ghee");
     await modal.getByTestId("ing-qty-2").fill("15 g");
 
-    // Calculate AI dietary & nutrition info
+    // Calculate AI dietary & nutrition info (allow extra time for cold online nutrition lookup)
     await modal.getByTestId("analyze-nutrition-btn").click();
     const preview = modal.getByTestId("ai-nutrition-preview");
-    await expect(preview).toBeVisible();
+    await expect(preview).toBeVisible({ timeout: 15000 });
     await expect(preview).toContainText("Vegetarian");
     await expect(preview).toContainText("High-Protein");
     await expect(preview).toContainText("Gluten-Free");

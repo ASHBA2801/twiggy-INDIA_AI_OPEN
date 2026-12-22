@@ -1,53 +1,58 @@
 # Twiggy — Visual Design System (`DESIGN.md`)
 
-> Crafted to avoid generic "AI slop" (no Inter-only defaults, no purple/blue gradients, no cards-inside-cards clutter) and intentionally distinct from Swiggy Orange (`#FC8019`) and Zomato Red (`#E23744`).
+> Warm, appetizing Indian food-delivery palette inspired by the culinary energy of Swiggy and Zomato — intentionally distinct from Swiggy Orange (`#FC8019`) and Zomato Red (`#E23744`), with **zero green** in the UI theme. (The sole exception is the statutory 15–16px Indian FSSAI vegetarian food-safety square-and-dot mark.)
 
-## Color Palette — Botanical Herb Emerald & Warm Oat Paper
+## Color Palette — Spiced Vermilion & Saffron-Marigold on Warm Sesame Ivory
 
-All tokens are defined in `frontend/src/app/globals.css` using OKLCH values with hex fallbacks.
+All tokens are defined in `frontend/src/app/globals.css`.
 
-| Token | Value (OKLCH / Hex) | Usage |
+| Token | Value | Usage |
 |---|---|---|
-| `--bg` | `oklch(0.985 0.006 85)` (`#FAF8F4`) | Warm oat paper application background |
-| `--bg-subtle` | `oklch(0.962 0.010 85)` (`#F2EFE9`) | Chips, subtle surfaces, side-panel wells, secondary buttons |
+| `--bg` | `#FFF9F5` | Warm culinary sesame ivory application background |
+| `--bg-subtle` | `#F8EFEA` | Blush-sand secondary surfaces, chips, subtle wells |
 | `--card` | `#FFFFFF` | Elevated restaurant cards, food cards, cart bill card, modals |
-| `--fg` | `oklch(0.20 0.015 65)` (`#191815`) | Primary ink / headings |
-| `--muted` | `oklch(0.46 0.015 65)` (`#635E56`) | Secondary copy, subtitles, metadata |
-| `--border` | `oklch(0.90 0.010 85)` (`#E5E0D5`) | Hairline structural borders |
-| `--brand` | `oklch(0.47 0.115 162)` (`#0D6B53`) | Primary CTAs, active nav, brand wordmark, Genie accents |
-| `--brand-strong` | `#08523F` | Hover/active state for primary CTAs |
-| `--brand-soft` | `#E5F4EE` | Selected chips, active tabs, subtle Genie tint |
-| `--accent` | `oklch(0.68 0.145 70)` (`#C8741A`) | Warm saffron-amber for ratings, offers, bestseller highlights |
-| `--accent-soft` | `#FDF3E3` | Offer pill background |
-| `--veg` | `#18794E` | Indian FSSAI vegetarian mark (square + circle) |
-| `--non-veg` | `#B4342A` | Indian FSSAI non-vegetarian mark (square + triangle) |
-| `--danger` | `#B42318` | Cancellation / validation errors / allergen warnings |
-| `--danger-soft` | `#FEF3F2` | Allergen chip & destructive notice fill |
+| `--surface-dark` | `#1F1614` | Tandoor charcoal hero/preview & code surfaces |
+| `--fg` | `#1F1614` | Primary roasted espresso ink / headings (17.4:1 on `#FFFFFF`) |
+| `--muted` | `#6B5853` | Warm cocoa-slate secondary copy & metadata (6.8:1 on `#FFFFFF`) |
+| `--border` | `#EADCD5` | Warm clay hairline structural borders |
+| `--border-strong` | `#D8C3B8` | Input / control borders |
+| `--brand` | `#D13B1F` | Spiced Vermilion / Kashmiri Paprika primary CTAs, active nav, routes, Genie accents (4.82:1 with `#FFFFFF`) |
+| `--brand-strong` | `#AD2B13` | Hover/active state & high-contrast accent ink on `--brand-soft` |
+| `--brand-soft` | `#FFF0EC` | Warm coral-blush active chip/tab/receipt tint |
+| `--brand-border` | `#F5C2B6` | Warm coral border for active/confirmed cards |
+| `--accent` | `#C46A0E` | Saffron-Marigold ratings, offers, bestseller highlights, rider pins |
+| `--accent-strong` | `#934D06` | High-contrast saffron text on `--accent-soft` |
+| `--accent-soft` | `#FFF4E4` | Saffron-cream pill background |
+| `--accent-border` | `#F2D2A7` | Warm saffron border |
+| `--veg` | `#1E7A46` | Statutory 15–16px Indian FSSAI vegetarian food-safety square+dot mark **only** |
+| `--non-veg` | `#B42318` | Statutory 15–16px Indian FSSAI non-vegetarian square+triangle mark |
+| `--danger` | `#B91C1C` | Cancellation / validation errors / allergen warnings |
+| `--danger-soft` | `#FEF2F2` | Allergen & destructive notice fill |
+| `--danger-border` | `#F5C2C2` | Allergen & destructive border |
+
+## Real Food Photography
+- Every seeded restaurant (`7`) and menu dish (`42`) serves a real local JPEG photograph stored under `frontend/public/images/restaurants/` (`800×480`) and `frontend/public/images/dishes/` (`440×330`), fetched via `backend/scripts/fetch_seed_images.py` and linked from PostgreSQL/SQLite `image_url` columns.
+- Restaurant covers and menu hero banners pair `object-fit: cover` photography with dark culinary scrims (`rgba(24,14,12,0.25)` → `0.84`) and warm non-green fallback gradients.
+- `FoodCard` uses a Swiggy/Zomato 2-column horizontal layout: dish details on the left, rounded dish photo with top-right `Maximize` button and bottom-anchored `ADD`/quantity stepper on the right.
+- `DishIngredientsModal` displays a dish hero banner photo, mobile sheet grab handle, and sticky bottom action bar.
 
 ## Typography
-- **Display & UI (`--font-sans`):** `Plus Jakarta Sans` (weights 400, 500, 600, 700, 800) via `next/font/google`.
-- **Tabular Numerals & Technical Data (`--font-mono`):** `JetBrains Mono` (weights 400, 500, 600) with `font-variant-numeric: tabular-nums` on **every** price, rating, distance, ETA, macro, and bill row.
+- **Display & UI (`--font-sans`):** `Plus Jakarta Sans` (weights 400–800).
+- **Tabular Numerals & Technical Data (`--font-mono`):** `JetBrains Mono` (weights 400–600) with `font-variant-numeric: tabular-nums` on every price, rating, distance, ETA, macro, and bill row.
 
-## Layout & Responsive PWA Architecture
+## Layout & Responsive Mobile PWA Architecture
 - **Desktop / Laptop (`>= 1024px`):**
-  - Sticky top header (`64px`): Brand mark, Delivery Address pill, Global search bar, Navigation (`Restaurants`, `Orders`, `Cart` with count, `Profile`), PWA Install button (when available), and `Genie` panel toggle.
-  - Two-column body: Scrollable customer workspace canvas (`flex: 1`, max readable inner width) + docked, collapsible **Genie AI Chat Side Panel** (`380px` width, `border-left: 1px solid var(--border)`).
+  - Sticky top header (`68px`): Brand mark (`#D13B1F` icon), Delivery Address popover, Navigation (`Restaurants`, `Orders`, `Support`, `Cart`, `Profile`), App Settings icon button, PWA Install CTA, and `Genie` panel toggle.
+  - Persistent floating **Genie AI Concierge** (`360px` wide) with reserved right gutter.
 - **Mobile PWA (`< 1024px`):**
-  - Compact top header with logo + delivery address selector + Genie button.
-  - Floating `"View Cart"` bar rendered above the bottom navigation whenever the cart has items.
-  - Fixed bottom navigation (`Restaurants`, `Cart`, `Genie`, `Orders`, `Profile`) respecting `env(safe-area-inset-bottom)`.
-  - Genie opens as a smooth slide-over sheet / drawer.
-  - Minimum interactive target height: `40px` (`44px` preferred on primary mobile actions).
+  - Compact header with mobile-accessible Support & Settings icon links (`40×40px`, `42×42px` on coarse pointers) and a full-width fixed address popover (`left: 12px; right: 12px`) with click-outside backdrop.
+  - Full-width stacked search & sort bar on `< 640px`, horizontally scrollable filter rails with hidden scrollbars, and `font-size: 16px` form inputs (`< 768px`) to prevent iOS auto-zoom.
+  - Elevated `#D13B1F` floating `"View Cart"` bar positioned cleanly above the fixed 5-tab bottom navigation (`env(safe-area-inset-bottom)`). Toast notifications sit above the cart bar with `pointer-events: none` so they never intercept taps.
+  - Genie opens as a rounded bottom sheet (`border-radius: 22px 22px 0 0`, `min(88dvh, ...)` height) with safe-area composer padding and `36–38px` mobile tap targets.
+  - Delivery Partner status selector renders as a 3-column full-width segmented control on `< 640px`.
+  - Support desk scrolls smoothly to the ticket detail panel when selecting a ticket on `< 1024px`.
   - Zero horizontal overflow at `390×844` and `1440×900`.
 
-## Key Interaction Patterns
-- **Food Card Ingredient Expansion:**
-  - Laptop / web: explicit `Maximize` icon button in the card corner opens `DishIngredientsModal` (centered modal).
-  - Mobile: touch/pointer **long-press (`450ms`)** with movement cancellation (`> 10px`) and visual hold progress bar opens `DishIngredientsModal` (bottom sheet).
-- **Live Order Tracking Map:**
-  - Loads Google Maps JS SDK when `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` is configured.
-  - Renders a high-contrast botanical vector live coordinate map fallback with animated route polyline, restaurant pin, home pin, and live rider marker updated by WebSocket packets when the API key is absent.
-
 ## Motion & Restraint
-- Crisp `160–220ms` cubic-bezier transitions for drawers, modals, hold-progress rings, and card hover elevation.
-- Respect `prefers-reduced-motion: reduce`.
+- Crisp `140–220ms` ease transitions for cards, drawers, modals, and the `450ms` long-press hold progress bar.
+- `@media (prefers-reduced-motion: reduce)` disables keyframe pulsing and movement transforms while preserving subtle `120ms` color/opacity feedback.

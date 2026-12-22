@@ -147,7 +147,8 @@ RESTAURANTS = [
         "offer_text": "20% OFF up to ₹80 · HERB20",
         "is_pure_veg": True,
         "fssai_license": "11223344001021",
-        "hero_theme": "emerald-tiffin",
+        "hero_theme": "vermilion-tiffin",
+        "image_url": "/images/restaurants/rest-vidyarthi-tiffin.jpg",
     },
     {
         "id": "rest-deccan-dum",
@@ -166,6 +167,7 @@ RESTAURANTS = [
         "is_pure_veg": False,
         "fssai_license": "11223344001189",
         "hero_theme": "amber-biryani",
+        "image_url": "/images/restaurants/rest-deccan-dum.jpg",
     },
     {
         "id": "rest-hearth-crust",
@@ -184,6 +186,7 @@ RESTAURANTS = [
         "is_pure_veg": False,
         "fssai_license": "11223344001254",
         "hero_theme": "terracotta-pizza",
+        "image_url": "/images/restaurants/rest-hearth-crust.jpg",
     },
     {
         "id": "rest-botanical-bowls",
@@ -201,7 +204,8 @@ RESTAURANTS = [
         "offer_text": "20% OFF · HERB20",
         "is_pure_veg": True,
         "fssai_license": "11223344001302",
-        "hero_theme": "sage-bowl",
+        "hero_theme": "paprika-bowl",
+        "image_url": "/images/restaurants/rest-botanical-bowls.jpg",
     },
     {
         "id": "rest-copper-tandoor",
@@ -220,6 +224,7 @@ RESTAURANTS = [
         "is_pure_veg": False,
         "fssai_license": "11223344001476",
         "hero_theme": "copper-tandoor",
+        "image_url": "/images/restaurants/rest-copper-tandoor.jpg",
     },
     {
         "id": "rest-malabar-coast",
@@ -237,7 +242,8 @@ RESTAURANTS = [
         "offer_text": "Free Delivery · FREEDEL",
         "is_pure_veg": False,
         "fssai_license": "11223344001598",
-        "hero_theme": "coastal-teal",
+        "hero_theme": "kokum-coast",
+        "image_url": "/images/restaurants/rest-malabar-coast.jpg",
     },
     {
         "id": "rest-saffron-crumb",
@@ -256,6 +262,7 @@ RESTAURANTS = [
         "is_pure_veg": True,
         "fssai_license": "11223344001644",
         "hero_theme": "saffron-bakery",
+        "image_url": "/images/restaurants/rest-saffron-crumb.jpg",
     },
 ]
 
@@ -1442,13 +1449,14 @@ def seed_db() -> None:
 
         # Restaurants
         for r in RESTAURANTS:
+            img_url = r.get("image_url") or f"/images/restaurants/{r['id']}.jpg"
             conn.execute(
                 """
                 INSERT OR IGNORE INTO restaurants (
                     id, name, slug, cuisine_tags_json, rating, rating_count,
                     delivery_time_mins, cost_for_two, distance_base_km, lat, lng,
-                    locality, offer_text, is_pure_veg, fssai_license, hero_theme, is_open
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                    locality, offer_text, is_pure_veg, fssai_license, hero_theme, image_url, is_open
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
                 """,
                 (
                     r["id"],
@@ -1467,11 +1475,23 @@ def seed_db() -> None:
                     1 if r["is_pure_veg"] else 0,
                     r["fssai_license"],
                     r["hero_theme"],
+                    img_url,
                 ),
             )
+            # Idempotent backfill for existing seeded rows missing image_url or still using legacy green hero_theme
+            conn.execute(
+                """
+                UPDATE restaurants
+                SET image_url = CASE WHEN image_url IS NULL OR image_url = '' THEN ? ELSE image_url END,
+                    hero_theme = CASE WHEN hero_theme IN ('emerald-tiffin', 'sage-bowl', 'coastal-teal') THEN ? ELSE hero_theme END
+                WHERE id = ?
+                """,
+                (img_url, r["hero_theme"], r["id"]),
+            )
 
-        # Menu items with full ingredient breakdowns, AI dietary tags & opening stock
+        # Menu items with full ingredient breakdowns, AI dietary tags, real photos & opening stock
         for item in MENU_ITEMS:
+            dish_img_url = item.get("image_url") or f"/images/dishes/{item['id']}.jpg"
             tags = derive_dietary_tags_for_existing_dish(
                 is_veg=bool(item["is_veg"]),
                 allergens=list(item["allergens"]),
@@ -1487,10 +1507,10 @@ def seed_db() -> None:
                     id, restaurant_id, category, name, description, price, is_veg,
                     is_bestseller, spice_level, calories, protein_g, carbs_g, fat_g,
                     fiber_g, serving_weight_g, rating, rating_count, ingredients_json,
-                    allergens_json, dietary_tags_json, nutrition_source, is_available,
+                    allergens_json, dietary_tags_json, nutrition_source, image_url, is_available,
                     stock_quantity, reserved_quantity, opening_stock_quantity,
                     picked_up_count, manual_out_of_stock, last_stocked_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 3, 250, ?, ?, ?, ?, ?, 'AI Agent · IFCT & USDA Culinary Reference', 1, 40, 0, 40, 0, 0, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 3, 250, ?, ?, ?, ?, ?, 'AI Agent · IFCT & USDA Culinary Reference', ?, 1, 40, 0, 40, 0, 0, ?)
                 """,
                 (
                     item["id"],
@@ -1511,8 +1531,17 @@ def seed_db() -> None:
                     json.dumps(item["ingredients"]),
                     json.dumps(item["allergens"]),
                     json.dumps(tags),
+                    dish_img_url,
                     now,
                 ),
+            )
+            conn.execute(
+                """
+                UPDATE menu_items
+                SET image_url = ?
+                WHERE id = ? AND (image_url IS NULL OR image_url = '')
+                """,
+                (dish_img_url, item["id"]),
             )
 
         # Idempotent backfill for existing menu items missing dietary_tags_json
