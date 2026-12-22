@@ -48,6 +48,7 @@ from app.modules.delivery_partners.maps_service import estimate_route
 from app.modules.orders.router import place_order_for_user
 from app.modules.restaurants.inventory_service import release_stock_on_order_cancelled
 from app.modules.restaurants.qr import release_order_qr_key
+from app.modules.support.service import create_support_ticket_for_user
 
 PENDING_ACTION_TTL_MINUTES = 30
 
@@ -2089,37 +2090,28 @@ def resolve_pending_action(
             follow_ups = ["Report order issue for refund support"]
 
     elif action_type == "report_order_issue":
-        ticket_id = f"TKT-{uuid4().hex[:8].upper()}"
-        with get_connection() as conn:
-            conn.execute(
-                """
-                INSERT INTO order_support_tickets (
-                    id, order_id, user_id, restaurant_id, issue_category,
-                    requested_resolution, description, raw_message, status, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
-                """,
-                (
-                    ticket_id,
-                    str(payload["order_id"]),
-                    user_id,
-                    str(payload["restaurant_id"]),
-                    str(payload["issue_category"]),
-                    str(payload["requested_resolution"]),
-                    str(payload["description"]),
-                    str(payload.get("raw_message") or ""),
-                    now_iso,
-                    now_iso,
-                ),
-            )
-        result_meta = {"ticket_id": ticket_id, "status": "OPEN"}
-        reply = f"Support ticket {ticket_id} has been created for order {payload['order_id']}. Our team will review your request."
+        ticket = create_support_ticket_for_user(
+            user_id,
+            order_id=str(payload["order_id"]),
+            issue_category=str(payload["issue_category"]),
+            requested_resolution=str(payload["requested_resolution"]),
+            description=str(payload["description"]),
+            raw_message=str(payload.get("raw_message") or ""),
+        )
+        ticket_id = ticket.id
+        result_meta = {"ticket_id": ticket_id, "status": ticket.status}
+        reply = (
+            f"Support ticket {ticket_id} has been created for order {payload['order_id']}. "
+            "You can track its progress anytime in Support."
+        )
         action_cards = [
             {
-                "type": "order",
-                "id": str(payload["order_id"]),
-                "title": f"Ticket {ticket_id}",
+                "type": "support",
+                "id": ticket_id,
+                "title": f"Track Ticket {ticket_id}",
                 "subtitle": f"Order {payload['order_id']} · {payload['requested_resolution'].replace('_', ' ').title()}",
-                "href": f"/orders/{payload['order_id']}",
+                "meta": ticket.status,
+                "href": f"/support?ticket={ticket_id}",
             }
         ]
 

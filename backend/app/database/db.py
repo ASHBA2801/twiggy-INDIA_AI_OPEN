@@ -416,17 +416,34 @@ CREATE TABLE IF NOT EXISTS genie_pending_actions (
 
 CREATE TABLE IF NOT EXISTS order_support_tickets (
     id TEXT PRIMARY KEY,
-    order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    order_id TEXT REFERENCES orders(id) ON DELETE CASCADE,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+    restaurant_id TEXT REFERENCES restaurants(id) ON DELETE CASCADE,
+    subject TEXT NOT NULL DEFAULT '',
     issue_category TEXT NOT NULL CHECK (issue_category IN ('FOOD_QUALITY', 'MISSING_ITEM', 'DAMAGED_PACKAGING', 'WRONG_ORDER', 'LATE_DELIVERY', 'OTHER')),
     requested_resolution TEXT NOT NULL CHECK (requested_resolution IN ('REFUND', 'REPLACEMENT', 'QUALITY_AUDIT')),
     description TEXT NOT NULL,
     raw_message TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'IN_REVIEW', 'RESOLVED')),
+    resolution_note TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    resolved_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS support_ticket_events (
+    id TEXT PRIMARY KEY,
+    ticket_id TEXT NOT NULL REFERENCES order_support_tickets(id) ON DELETE CASCADE,
+    actor_type TEXT NOT NULL CHECK (actor_type IN ('CUSTOMER', 'RESTAURANT', 'SYSTEM')),
+    actor_label TEXT NOT NULL,
+    event_type TEXT NOT NULL CHECK (event_type IN ('CREATED', 'STATUS_CHANGED', 'MESSAGE', 'RESOLVED')),
+    message TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_order_support_tickets_user_id ON order_support_tickets(user_id);
+CREATE INDEX IF NOT EXISTS idx_order_support_tickets_order_id ON order_support_tickets(order_id);
+CREATE INDEX IF NOT EXISTS idx_support_ticket_events_ticket_id ON support_ticket_events(ticket_id);
 
 CREATE TABLE IF NOT EXISTS genie_user_memory (
     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -439,6 +456,21 @@ CREATE TABLE IF NOT EXISTS genie_user_memory (
     last_recommended_dish_ids_json TEXT NOT NULL DEFAULT '[]',
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS mcp_access_tokens (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    client_target TEXT NOT NULL DEFAULT 'ANY' CHECK (client_target IN ('ANY', 'CLAUDE', 'GEMINI', 'OPENAI')),
+    token_prefix TEXT NOT NULL,
+    token_hash TEXT UNIQUE NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT,
+    last_used_at TEXT,
+    revoked_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcp_access_tokens_user_id ON mcp_access_tokens(user_id);
 """
 
 SCHEMA_SQL = POSTGRES_SCHEMA_SQL.replace("DOUBLE PRECISION", "REAL")
@@ -477,6 +509,12 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS estimated_delivery_mins INTEGER NOT 
 ALTER TABLE restaurant_reviews ADD COLUMN IF NOT EXISTS user_id TEXT REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE restaurant_reviews ADD COLUMN IF NOT EXISTS menu_item_id TEXT REFERENCES menu_items(id) ON DELETE SET NULL;
 ALTER TABLE restaurant_reviews ADD COLUMN IF NOT EXISTS raw_comment TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE order_support_tickets ALTER COLUMN order_id DROP NOT NULL;
+ALTER TABLE order_support_tickets ALTER COLUMN restaurant_id DROP NOT NULL;
+ALTER TABLE order_support_tickets ADD COLUMN IF NOT EXISTS subject TEXT NOT NULL DEFAULT '';
+ALTER TABLE order_support_tickets ADD COLUMN IF NOT EXISTS resolution_note TEXT NOT NULL DEFAULT '';
+ALTER TABLE order_support_tickets ADD COLUMN IF NOT EXISTS resolved_at TEXT;
 """
 
 
@@ -606,3 +644,6 @@ def init_db() -> None:
         _ensure_column(conn, "restaurant_reviews", "user_id", "TEXT")
         _ensure_column(conn, "restaurant_reviews", "menu_item_id", "TEXT")
         _ensure_column(conn, "restaurant_reviews", "raw_comment", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "order_support_tickets", "subject", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "order_support_tickets", "resolution_note", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "order_support_tickets", "resolved_at", "TEXT")

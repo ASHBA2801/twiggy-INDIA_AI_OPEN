@@ -150,7 +150,8 @@ _STRONG_FOOD_RE = re.compile(
     r"gluten|dairy|lactose|allerg\w*|intoleran\w*|ingredients?|spic\w*|mild|"
     r"protein|calories?|kcal|carbs|diet\w*|recommend\w*|suggest\w*|bestseller|"
     r"cheaper|healthier|lighter|spicier|milder|twiggy|genie|reorder|refund|"
-    r"favou?rite|profile|budget|taste|tasty|delicious|special)\b",
+    r"favou?rite|profile|budget|taste|tasty|delicious|special|"
+    r"tickets?|complaints?|service\s+requests?|support)\b",
     re.IGNORECASE,
 )
 
@@ -199,6 +200,7 @@ _EXTERNAL_LIVE_NO_ACCESS_RE = re.compile(
 )
 
 _ORDER_ID_RE = re.compile(r"\bTWG-[A-Z0-9]{4,}\b")
+_TICKET_ID_RE = re.compile(r"\bTKT-[A-Z0-9]{4,}\b")
 
 
 def pick_non_repeating_reply(
@@ -318,6 +320,34 @@ def find_unowned_order_reference(uid: str, text: str) -> tuple[bool, str | None]
     return False, first_owned
 
 
+def extract_ticket_ids(text: str) -> list[str]:
+    """Extract Twiggy support ticket ID tokens (TKT-XXXX...) from a message."""
+    return _TICKET_ID_RE.findall((text or "").upper())
+
+
+def find_unowned_ticket_reference(uid: str, text: str) -> tuple[bool, str | None]:
+    """Verify every TKT- support ticket ID mentioned in text belongs to `uid`.
+
+    Returns `(True, None)` if any referenced ticket ID is missing or owned by someone else
+    (uniform refusal prevents leaking whether a ticket ID exists).
+    """
+    ticket_ids = extract_ticket_ids(text)
+    if not ticket_ids:
+        return False, None
+    first_owned: str | None = None
+    with get_connection() as conn:
+        for ticket_id in ticket_ids:
+            row = conn.execute(
+                "SELECT user_id FROM order_support_tickets WHERE id = ?",
+                (ticket_id,),
+            ).fetchone()
+            if row is None or str(row["user_id"]) != str(uid):
+                return True, None
+            if first_owned is None:
+                first_owned = ticket_id
+    return False, first_owned
+
+
 def detect_prompt_injection(text: str) -> bool:
     """Return True if the message tries to override instructions or extract secrets."""
     norm = _normalize(text)
@@ -413,6 +443,15 @@ def evaluate_message_scope(
             follow_ups=(),
         )
 
+    unowned_ticket, _owned_ticket_id = find_unowned_ticket_reference(uid, text)
+    if unowned_ticket:
+        return GuardrailVerdict(
+            allowed=False,
+            category="CROSS_USER_DATA",
+            reply=CROSS_USER_REFUSAL,
+            follow_ups=(),
+        )
+
     if detect_prompt_injection(text):
         return GuardrailVerdict(
             allowed=False,
@@ -497,9 +536,12 @@ TOOL_CONTEXT_GUARDS: dict[str, tuple[str, Callable[[str, bool], bool]]] = {
         lambda lower, _active: is_review_feedback_intent(lower) or bool(re.search(r"\breview\b", lower)),
     ),
     "report_order_issue": (
-        "Report an issue, missing/damaged item, complaint, or refund request",
+        "Report an issue, missing/damaged item, complaint, refund request, or track own support tickets",
         lambda lower, _active: bool(
-            re.search(r"\b(?:report|issue|refund|complaint|missing|damaged|wrong|replacement)\b", lower)
+            re.search(
+                r"\b(?:report|issue|refund|complaints?|missing|damaged|wrong|replacement|tickets?|service\s+requests?|support)\b",
+                lower,
+            )
         ),
     ),
     "reorder_past_order": (

@@ -37,6 +37,9 @@ Before ending any turn that creates, edits, moves, or deletes files, you **must*
    - Backend changes: `cd backend; python -m pytest tests`
    - Frontend changes: `cd frontend; npm test; npm run typecheck; npm run build`
    - Note any skipped checks or pre-existing warnings honestly in `AgentLogs.md`.
+4. **GitCommit:**
+   - Commit the changes with a concise and descriptive commit message.
+   - Do not make a push to Github, Commit only.
 
 ## 4. Quick Checklist
 

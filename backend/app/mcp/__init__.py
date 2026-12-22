@@ -1,1 +1,5 @@
-"""MCP layer (planned). All tools run in the authenticated user's personal customer context."""
+"""Twiggy Customer MCP Server & multi-agent MCP clients (Claude, Gemini, OpenAI ChatGPT).
+
+All MCP tools execute strictly inside the authenticated user's personal customer context.
+Restaurant and delivery privileges never widen MCP access.
+"""

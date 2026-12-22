@@ -1,10 +1,62 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useGenie } from "@/providers/genie-provider";
+import { useCart } from "@/providers/cart-provider";
 import type { GenieDishRecommendation, GeniePendingAction } from "@/types/customer";
-import { CloseIcon, SendIcon, SparkleIcon } from "@/components/customer/icons";
+import {
+  BikeIcon,
+  BoltIcon,
+  CheckIcon,
+  CloseIcon,
+  FlameIcon,
+  MaximizeIcon,
+  RotateCcwIcon,
+  SendIcon,
+  ShieldCheckIcon,
+  SparkleIcon,
+  SupportIcon,
+  WalletIcon,
+} from "@/components/customer/icons";
+
+const INTENT_CARDS = [
+  {
+    id: "smart-order",
+    title: "Smart order",
+    subtitle: "Spicy, ~₹300, fastest kitchen",
+    prompt: "Order spicy food ~₹300 fast",
+    icon: FlameIcon,
+  },
+  {
+    id: "high-protein",
+    title: "High protein",
+    subtitle: "Lean, macro-balanced picks",
+    prompt: "High protein mild dishes",
+    icon: BoltIcon,
+  },
+  {
+    id: "budget-veg",
+    title: "Veg under ₹200",
+    subtitle: "Top-rated everyday meals",
+    prompt: "Veg food under ₹200",
+    icon: WalletIcon,
+  },
+  {
+    id: "track-order",
+    title: "Track delivery",
+    subtitle: "Status, ETA & rider info",
+    prompt: "Track my order",
+    icon: BikeIcon,
+  },
+  {
+    id: "support-status",
+    title: "Support requests",
+    subtitle: "Track tickets & complaints",
+    prompt: "Track my support tickets",
+    icon: SupportIcon,
+  },
+] as const;
 
 const QUICK_PROMPTS = [
   "Order spicy food ~₹300 fast",
@@ -12,6 +64,7 @@ const QUICK_PROMPTS = [
   "Veg food under ₹200",
   "High protein mild dishes",
   "Track my order",
+  "Track my support tickets",
 ];
 
 function providerBadgeLabel(
@@ -21,74 +74,79 @@ function providerBadgeLabel(
 ): string {
   if (providerUsed === "gemini") return "Gemini Flash-Lite";
   if (providerUsed === "openrouter") {
-    return fallbackTriggered ? "OpenRouter Failsafe" : "OpenRouter";
+    return fallbackTriggered ? "OpenRouter Backup" : "OpenRouter";
   }
-  if (providerUsed === "local_fallback") return "Smart Recommender";
-  if (activeMode === "gemini_with_openrouter_failsafe") return "Gemini + Failsafe";
+  if (providerUsed === "local_fallback") return "Smart Engine";
+  if (activeMode === "gemini_with_openrouter_failsafe") return "Gemini + Backup";
   if (activeMode === "gemini_only") return "Gemini Flash-Lite";
-  if (activeMode === "openrouter_only") return "OpenRouter Failsafe";
-  return "Smart Recommender";
+  if (activeMode === "openrouter_only") return "OpenRouter Backup";
+  return "Smart Engine";
 }
 
 function DishRecommendationCard({
   dish,
+  cartQty,
   onAdd,
 }: {
   dish: GenieDishRecommendation;
+  cartQty: number;
   onAdd: (d: GenieDishRecommendation) => void;
 }) {
   return (
-    <div className="genie-rec-card" data-testid={`genie-rec-card-${dish.dish_id}`}>
-      <div className="genie-rec-top">
-        <div className="genie-rec-title-wrap">
+    <article
+      className="genie-dish-card"
+      data-testid={`genie-rec-card-${dish.dish_id}`}
+    >
+      <div className="genie-dish-top">
+        <div className="genie-dish-title-row">
           <span
-            className={`fssai-dot ${dish.is_veg ? "veg" : "non-veg"}`}
+            className={`diet-mark ${dish.is_veg ? "veg" : "non-veg"}`}
             aria-label={dish.is_veg ? "Vegetarian" : "Non-vegetarian"}
           />
-          <Link href={dish.href} className="genie-rec-title">
+          <Link href={dish.href} className="genie-dish-title">
             {dish.dish_name}
           </Link>
         </div>
-        <span className="num genie-rec-price">₹{dish.price}</span>
+        <span className="num genie-dish-price">₹{dish.price}</span>
       </div>
 
-      <div className="genie-rec-meta">
-        <span>{dish.restaurant_name}</span>
-        <span className="num">
-          ★ {dish.rating.toFixed(1)} · {dish.delivery_time_mins}m
+      <div className="genie-dish-sub">
+        <span className="genie-dish-restaurant">{dish.restaurant_name}</span>
+        <span className="num genie-dish-rating">
+          {dish.rating.toFixed(1)}★ · {dish.delivery_time_mins}m
         </span>
       </div>
 
-      <div className="genie-rec-macros num">
+      <div className="genie-dish-macros num">
         <span>{dish.calories} kcal</span>
         <span>{dish.protein_g}g protein</span>
         <span>{dish.spice_level}</span>
       </div>
 
       {dish.has_allergen_warning && dish.matched_allergens.length > 0 && (
-        <div className="genie-rec-allergen">
-          Allergen: {dish.matched_allergens.join(", ")}
+        <div className="genie-dish-allergen">
+          Allergen warning: {dish.matched_allergens.join(", ")}
         </div>
       )}
 
-      <div className="genie-rec-footer">
-        <div className="genie-rec-reasons">
+      <div className="genie-dish-footer">
+        <div className="genie-dish-reasons">
           {dish.match_reasons.slice(0, 2).map((reason) => (
-            <span key={reason} className="genie-reason-pill">
+            <span key={reason} className="genie-match-pill">
               {reason}
             </span>
           ))}
         </div>
         <button
           type="button"
-          className="genie-add-btn"
+          className={`genie-add-cta${cartQty > 0 ? " in-cart" : ""}`}
           data-testid={`genie-add-dish-${dish.dish_id}`}
           onClick={() => onAdd(dish)}
         >
-          + Add
+          {cartQty > 0 ? `+ Add (${cartQty})` : "+ Add"}
         </button>
       </div>
-    </div>
+    </article>
   );
 }
 
@@ -116,7 +174,7 @@ function GeniePermissionCard({
   const isPending = action.status === "PENDING";
   const statusLabel =
     action.status === "PENDING"
-      ? "Permission required"
+      ? "Approval required"
       : action.status === "APPROVED"
         ? "Approved"
         : action.status === "REJECTED"
@@ -125,32 +183,36 @@ function GeniePermissionCard({
 
   return (
     <div
-      className={`genie-permission-card status-${action.status.toLowerCase()}`}
+      className={`genie-receipt-card status-${action.status.toLowerCase()}`}
       data-testid={`genie-permission-card-${action.action_id}`}
     >
-      <div className="genie-permission-head">
-        <strong>{action.title}</strong>
-        <span className={`genie-perm-badge ${action.status.toLowerCase()}`}>
+      <div className="genie-receipt-head">
+        <div className="genie-receipt-title-wrap">
+          <ShieldCheckIcon size={16} />
+          <strong>{action.title}</strong>
+        </div>
+        <span className={`genie-receipt-badge ${action.status.toLowerCase()}`}>
+          {action.status === "APPROVED" && <CheckIcon size={11} />}
           {statusLabel}
         </span>
       </div>
 
-      <div className="genie-permission-details">
+      <div className="genie-receipt-rows">
         {action.details.map((detail) => (
           <div
             key={`${detail.label}-${detail.value}`}
-            className={`genie-perm-row${detail.highlight ? " highlight" : ""}`}
+            className={`genie-receipt-row${detail.highlight ? " highlight" : ""}`}
           >
             <span>{detail.label}</span>
-            <strong>{detail.value}</strong>
+            <strong className="num">{detail.value}</strong>
           </div>
         ))}
       </div>
 
       {action.selection_reasons && action.selection_reasons.length > 0 && (
-        <div className="genie-applied-filters">
+        <div className="genie-applied-strip">
           {action.selection_reasons.map((reason) => (
-            <span key={reason} className="genie-reason-pill">
+            <span key={reason} className="genie-match-pill">
               {reason}
             </span>
           ))}
@@ -158,7 +220,7 @@ function GeniePermissionCard({
       )}
 
       {action.editable_review && (
-        <div className="genie-review-preview" data-testid="genie-review-preview">
+        <div className="genie-review-box" data-testid="genie-review-preview">
           <div className="genie-review-orig">
             <strong>Your note:</strong> &ldquo;{action.editable_review.original_comment}&rdquo;
           </div>
@@ -187,14 +249,14 @@ function GeniePermissionCard({
             </div>
           ) : (
             <div className="genie-review-enhanced">
-              <strong>Enhanced review ({editedRating}★):</strong>{" "}
+              <strong>Enhanced ({editedRating}★):</strong>{" "}
               <span>{editedComment || action.editable_review.enhanced_comment}</span>
             </div>
           )}
           {isPending && (
             <button
               type="button"
-              className="genie-memory-reset-btn"
+              className="genie-inline-link-btn"
               onClick={() => setIsEditingReview((prev) => !prev)}
             >
               {isEditingReview ? "Done editing" : "Edit review"}
@@ -204,10 +266,10 @@ function GeniePermissionCard({
       )}
 
       {isPending && (
-        <div className="genie-permission-actions">
+        <div className="genie-receipt-actions">
           <button
             type="button"
-            className="btn-primary genie-perm-approve"
+            className="btn-primary genie-receipt-approve"
             data-testid="genie-approve-action-btn"
             disabled={isBusy}
             onClick={() =>
@@ -224,7 +286,7 @@ function GeniePermissionCard({
           </button>
           <button
             type="button"
-            className="btn-secondary genie-perm-reject"
+            className="btn-secondary genie-receipt-reject"
             data-testid="genie-reject-action-btn"
             disabled={isBusy}
             onClick={() => onConfirm(action.action_id, "REJECT")}
@@ -256,25 +318,43 @@ export function GenieSidePanel({ variant = "docked" }: { variant?: "docked" | "p
     confirmPendingAction,
     addRecommendedDishToCart,
   } = useGenie();
+  const { cart } = useCart();
   const [draft, setDraft] = useState("");
+  const [showPromptTray, setShowPromptTray] = useState(false);
+  const feedEndRef = useRef<HTMLDivElement | null>(null);
+
+  const isConversationActive = messages.length > 1;
+
+  useEffect(() => {
+    if (isConversationActive || isSending) {
+      feedEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+  }, [messages.length, isSending, isConversationActive]);
 
   if (variant === "docked" && !isPanelOpen) {
     return null;
   }
 
-  const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant" && m.providerUsed);
+  const lastAssistant = [...messages]
+    .reverse()
+    .find((m) => m.role === "assistant" && m.providerUsed);
   const badgeText = providerBadgeLabel(
     lastAssistant?.providerUsed,
     lastAssistant?.fallbackTriggered,
     providerStatus?.active_mode,
   );
-  const showInitialShelf = messages.length <= 1 && initialRecommendations.length > 0;
+
+  const cartQtyMap = new Map<string, number>();
+  for (const item of cart?.items ?? []) {
+    cartQtyMap.set(item.menu_item_id, item.quantity);
+  }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!draft.trim()) return;
     const text = draft;
     setDraft("");
+    setShowPromptTray(false);
     await sendMessage(text);
   };
 
@@ -288,161 +368,178 @@ export function GenieSidePanel({ variant = "docked" }: { variant?: "docked" | "p
         />
       )}
       <aside
-        className="genie-panel"
+        className={`genie-shell${variant === "page" ? " genie-shell-page" : ""}`}
         aria-label="Genie AI Assistant"
         data-testid="genie-side-panel"
-        style={
-          variant === "page"
-            ? {
-                width: "100%",
-                height: "min(74vh, 680px)",
-                position: "relative",
-                top: 0,
-                right: 0,
-                bottom: 0,
-                border: "1px solid var(--border)",
-                borderRadius: "var(--radius-lg)",
-                overflow: "hidden",
-              }
-            : undefined
-        }
       >
-        <div className="genie-header">
-          <div>
-            <h2>
+        {/* 1. Botanical Concierge Header */}
+        <header className="genie-head">
+          <div className="genie-head-identity">
+            <div className="genie-avatar-badge" aria-hidden="true">
               <SparkleIcon size={17} />
-              Genie
-              <span className="genie-provider-pill" data-testid="genie-provider-badge">
-                {badgeText}
-              </span>
-            </h2>
-            <p>Smart ordering, reviews &amp; recommendations (approval required)</p>
+            </div>
+            <div className="genie-head-copy">
+              <div className="genie-head-title-row">
+                <h2>Genie</h2>
+                <span className="genie-model-pill" data-testid="genie-provider-badge">
+                  {badgeText}
+                </span>
+              </div>
+              <p>Concierge for dishes, orders &amp; support</p>
+            </div>
           </div>
-          {variant === "docked" && (
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={() => setPanelOpen(false)}
-              aria-label="Close Genie panel"
-              style={{ minHeight: 36, width: 36, padding: 0 }}
-            >
-              <CloseIcon size={18} />
-            </button>
-          )}
-        </div>
 
-        <div className="genie-filter-rail" aria-label="Filter recommendations">
-          {quickFilters.map((qf) => {
-            const active = activeFilterKeys.includes(qf.key);
-            return (
+          <div className="genie-head-actions">
+            {isConversationActive && (
               <button
-                key={qf.key}
                 type="button"
-                className={`chip genie-filter-chip${active ? " active" : ""}`}
-                onClick={() => toggleFilterChip(qf.key)}
+                className="genie-head-icon-btn"
+                onClick={() => void clearMemory()}
+                disabled={isSending}
+                title="Reset conversation & memory"
+                aria-label="Reset Genie conversation"
+              >
+                <RotateCcwIcon size={15} />
+              </button>
+            )}
+            {variant === "docked" && (
+              <Link
+                href="/genie"
+                className="genie-head-icon-btn"
+                title="Open full Genie Studio"
+                aria-label="Open full Genie Studio"
+              >
+                <MaximizeIcon size={15} />
+              </Link>
+            )}
+            {variant === "docked" && (
+              <button
+                type="button"
+                className="genie-head-icon-btn"
+                onClick={() => setPanelOpen(false)}
+                aria-label="Close Genie panel"
+              >
+                <CloseIcon size={17} />
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* 2. Unified Slim Filter & Memory Strip */}
+        <div className="genie-context-strip">
+          <div className="genie-chip-rail" aria-label="Filter recommendations">
+            {quickFilters.map((qf) => {
+              const active = activeFilterKeys.includes(qf.key);
+              return (
+                <button
+                  key={qf.key}
+                  type="button"
+                  className={`genie-filter-pill${active ? " active" : ""}`}
+                  onClick={() => toggleFilterChip(qf.key)}
+                  disabled={isSending}
+                >
+                  {qf.label}
+                </button>
+              );
+            })}
+            {activeFilterKeys.length > 0 && (
+              <button
+                type="button"
+                className="genie-filter-pill clear"
+                onClick={clearFilters}
                 disabled={isSending}
               >
-                {qf.label}
+                Clear
               </button>
-            );
-          })}
-          {activeFilterKeys.length > 0 && (
-            <button
-              type="button"
-              className="chip genie-filter-chip"
-              onClick={clearFilters}
-              disabled={isSending}
-            >
-              Clear
-            </button>
+            )}
+          </div>
+
+          {rememberedPreferences.length > 0 && (
+            <div className="genie-memory-strip" data-testid="genie-memory-bar">
+              <span className="genie-memory-tag">Memory</span>
+              <div className="genie-memory-scroll">
+                {rememberedPreferences.map((pref) => (
+                  <span key={pref} className="genie-memory-chip">
+                    {pref}
+                  </span>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="genie-memory-clear"
+                data-testid="genie-clear-memory-btn"
+                onClick={() => void clearMemory()}
+                disabled={isSending}
+              >
+                Reset
+              </button>
+            </div>
           )}
         </div>
 
-        {rememberedPreferences.length > 0 && (
-          <div className="genie-memory-bar" data-testid="genie-memory-bar">
-            <span className="genie-memory-label">Memory:</span>
-            <div className="genie-memory-pills">
-              {rememberedPreferences.map((pref) => (
-                <span key={pref} className="genie-memory-pill">
-                  {pref}
-                </span>
-              ))}
+        {/* 3. Scrollable Concierge Feed */}
+        <div className="genie-feed" role="log" aria-live="polite">
+          {!isConversationActive ? (
+            <div className="genie-welcome-stage">
+              <div className="genie-welcome-card">
+                <p className="genie-welcome-lead">
+                  Tell me what you feel like eating, a budget, or a nutrition goal. Every order or
+                  account change waits for your explicit approval.
+                </p>
+              </div>
+
+              <div className="genie-intent-grid" aria-label="Quick concierge actions">
+                {INTENT_CARDS.map((intent) => {
+                  const Icon = intent.icon;
+                  return (
+                    <button
+                      key={intent.id}
+                      type="button"
+                      className="genie-intent-btn"
+                      onClick={() => void sendMessage(intent.prompt)}
+                      disabled={isSending}
+                    >
+                      <span className="genie-intent-icon" aria-hidden="true">
+                        <Icon size={15} />
+                      </span>
+                      <span className="genie-intent-text">
+                        <strong>{intent.title}</strong>
+                        <span>{intent.subtitle}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {initialRecommendations.length > 0 && (
+                <div
+                  className="genie-shelf"
+                  data-testid="genie-initial-recommendations"
+                >
+                  <div className="genie-shelf-head">
+                    <span>Picked for your taste</span>
+                    <Link href="/restaurants" className="genie-inline-link-btn">
+                      Browse all
+                    </Link>
+                  </div>
+                  <div className="genie-dish-stack">
+                    {initialRecommendations
+                      .slice(0, variant === "page" ? 4 : 2)
+                      .map((dish) => (
+                        <DishRecommendationCard
+                          key={dish.dish_id}
+                          dish={dish}
+                          cartQty={cartQtyMap.get(dish.dish_id) ?? 0}
+                          onAdd={(d) => void addRecommendedDishToCart(d)}
+                        />
+                      ))}
+                  </div>
+                </div>
+              )}
             </div>
-            <button
-              type="button"
-              className="genie-memory-reset-btn"
-              data-testid="genie-clear-memory-btn"
-              onClick={() => void clearMemory()}
-              disabled={isSending}
-            >
-              Reset
-            </button>
-          </div>
-        )}
-
-        <div className="genie-prompts" aria-label="Quick prompts">
-          {QUICK_PROMPTS.map((prompt) => (
-            <button
-              key={prompt}
-              type="button"
-              className="chip"
-              onClick={() => void sendMessage(prompt)}
-              disabled={isSending}
-              style={{ fontSize: 11.5, minHeight: 28, padding: "0 10px" }}
-            >
-              {prompt}
-            </button>
-          ))}
-        </div>
-
-        <div className="genie-messages" role="log" aria-live="polite">
-          {messages.map((msg) => (
-            <div key={msg.id} className={`genie-bubble ${msg.role}`}>
-              <div>{msg.content}</div>
-
-              {msg.appliedFilters && msg.appliedFilters.length > 0 && (
-                <div className="genie-applied-filters">
-                  {msg.appliedFilters.map((f) => (
-                    <span key={f} className="genie-reason-pill">
-                      {f}
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              {msg.recommendations && msg.recommendations.length > 0 && (
-                <div className="genie-rec-cards">
-                  {msg.recommendations.slice(0, variant === "page" ? 5 : 3).map((dish) => (
-                    <DishRecommendationCard
-                      key={dish.dish_id}
-                      dish={dish}
-                      onAdd={(d) => void addRecommendedDishToCart(d)}
-                    />
-                  ))}
-                </div>
-              )}
-
-              {msg.restaurantsFilterHref && msg.recommendations && msg.recommendations.length > 0 && (
-                <Link href={msg.restaurantsFilterHref} className="genie-view-all-link">
-                  View matching kitchens →
-                </Link>
-              )}
-
-              {msg.pendingAction && (
-                <GeniePermissionCard
-                  action={msg.pendingAction}
-                  isBusy={confirmingActionId === msg.pendingAction.action_id}
-                  onConfirm={(actionId, decision, edits) =>
-                    void confirmPendingAction(actionId, decision, edits)
-                  }
-                />
-              )}
-
-              {msg.toolUsed && msg.toolUsed !== "ready" && msg.toolUsed !== "none" && (
-                <span className="genie-tool-tag">tool: {msg.toolUsed}</span>
-              )}
-
-              {(() => {
+          ) : (
+            <div className="genie-thread">
+              {messages.slice(1).map((msg) => {
                 const visibleActionCards = (msg.actionCards ?? []).filter(
                   (card) =>
                     !(
@@ -451,88 +548,183 @@ export function GenieSidePanel({ variant = "docked" }: { variant?: "docked" | "p
                       msg.recommendations.length > 0
                     ),
                 );
-                if (visibleActionCards.length === 0) return null;
                 return (
-                  <div className="genie-action-cards">
-                    {visibleActionCards.map((card) => (
-                      <Link
-                        key={`${card.type}-${card.id}`}
-                        href={card.href}
-                        className="genie-action-card"
-                      >
-                        <strong>{card.title}</strong>
-                        <span>{card.subtitle}</span>
-                        {card.meta && (
-                          <span className="num" style={{ color: "var(--brand)", fontWeight: 700 }}>
-                            {card.meta}
-                          </span>
+                  <div key={msg.id} className={`genie-turn ${msg.role}`}>
+                    {msg.role === "assistant" && (
+                      <div className="genie-turn-avatar" aria-hidden="true">
+                        <SparkleIcon size={13} />
+                      </div>
+                    )}
+                    <div className={`genie-msg-bubble ${msg.role}`}>
+                      <div className="genie-msg-text">{msg.content}</div>
+
+                      {msg.appliedFilters && msg.appliedFilters.length > 0 && (
+                        <div className="genie-applied-strip">
+                          {msg.appliedFilters.map((f) => (
+                            <span key={f} className="genie-match-pill">
+                              {f}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {msg.recommendations && msg.recommendations.length > 0 && (
+                        <div className="genie-dish-stack" style={{ marginTop: 10 }}>
+                          {msg.recommendations
+                            .slice(0, variant === "page" ? 5 : 3)
+                            .map((dish) => (
+                              <DishRecommendationCard
+                                key={dish.dish_id}
+                                dish={dish}
+                                cartQty={cartQtyMap.get(dish.dish_id) ?? 0}
+                                onAdd={(d) => void addRecommendedDishToCart(d)}
+                              />
+                            ))}
+                        </div>
+                      )}
+
+                      {msg.restaurantsFilterHref &&
+                        msg.recommendations &&
+                        msg.recommendations.length > 0 && (
+                          <Link
+                            href={msg.restaurantsFilterHref}
+                            className="genie-view-link"
+                          >
+                            View matching kitchens →
+                          </Link>
                         )}
-                      </Link>
-                    ))}
+
+                      {msg.pendingAction && (
+                        <GeniePermissionCard
+                          action={msg.pendingAction}
+                          isBusy={confirmingActionId === msg.pendingAction.action_id}
+                          onConfirm={(actionId, decision, edits) =>
+                            void confirmPendingAction(actionId, decision, edits)
+                          }
+                        />
+                      )}
+
+                      {visibleActionCards.length > 0 && (
+                        <div className="genie-link-cards">
+                          {visibleActionCards.map((card) => (
+                            <Link
+                              key={`${card.type}-${card.id}`}
+                              href={card.href}
+                              className="genie-link-card"
+                            >
+                              <div className="genie-link-card-copy">
+                                <strong>{card.title}</strong>
+                                <span>{card.subtitle}</span>
+                              </div>
+                              {card.meta && (
+                                <span className="num genie-link-card-meta">
+                                  {card.meta}
+                                </span>
+                              )}
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+
+                      {msg.toolUsed &&
+                        msg.toolUsed !== "ready" &&
+                        msg.toolUsed !== "none" && (
+                          <span className="genie-tool-tag">tool: {msg.toolUsed}</span>
+                        )}
+
+                      {msg.followUpSuggestions && msg.followUpSuggestions.length > 0 && (
+                        <div className="genie-followups">
+                          {msg.followUpSuggestions.map((s) => (
+                            <button
+                              key={s}
+                              type="button"
+                              className="genie-followup-pill"
+                              onClick={() => void sendMessage(s)}
+                              disabled={isSending}
+                            >
+                              {s}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 );
-              })()}
+              })}
 
-              {msg.followUpSuggestions && msg.followUpSuggestions.length > 0 && (
-                <div className="genie-followup-chips">
-                  {msg.followUpSuggestions.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      className="genie-followup-btn"
-                      onClick={() => void sendMessage(s)}
-                      disabled={isSending}
-                    >
-                      + {s}
-                    </button>
-                  ))}
+              {isSending && (
+                <div className="genie-turn assistant" aria-busy="true">
+                  <div className="genie-turn-avatar" aria-hidden="true">
+                    <SparkleIcon size={13} />
+                  </div>
+                  <div className="genie-msg-bubble assistant genie-thinking-bubble">
+                    <span className="genie-dot-pulse" aria-hidden="true">
+                      <span />
+                      <span />
+                      <span />
+                    </span>
+                    <span className="muted-copy" style={{ fontSize: 12.5 }}>
+                      Thinking…
+                    </span>
+                  </div>
                 </div>
               )}
             </div>
-          ))}
-
-          {showInitialShelf && (
-            <div className="genie-initial-shelf" data-testid="genie-initial-recommendations">
-              <div className="genie-shelf-label">Picked for your profile</div>
-              <div className="genie-rec-cards">
-                {initialRecommendations.slice(0, variant === "page" ? 4 : 2).map((dish) => (
-                  <DishRecommendationCard
-                    key={dish.dish_id}
-                    dish={dish}
-                    onAdd={(d) => void addRecommendedDishToCart(d)}
-                  />
-                ))}
-              </div>
-            </div>
           )}
-
-          {isSending && (
-            <div className="genie-bubble assistant" aria-busy="true">
-              Finding the best matches for you…
-            </div>
-          )}
+          <div ref={feedEndRef} />
         </div>
 
-        <form className="genie-composer" onSubmit={(e) => void handleSubmit(e)}>
+        {/* 4. Toggleable Quick Prompts Tray (Active Thread Only) */}
+        {isConversationActive && showPromptTray && (
+          <div className="genie-prompt-tray" aria-label="Quick prompts">
+            {QUICK_PROMPTS.map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                className="genie-followup-pill"
+                onClick={() => {
+                  setShowPromptTray(false);
+                  void sendMessage(prompt);
+                }}
+                disabled={isSending}
+              >
+                {prompt}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* 5. Capsule Composer (strictly ONE <input> inside genie-side-panel) */}
+        <form className="genie-composer-bar" onSubmit={(e) => void handleSubmit(e)}>
+          {isConversationActive && (
+            <button
+              type="button"
+              className={`genie-tray-toggle${showPromptTray ? " active" : ""}`}
+              onClick={() => setShowPromptTray((prev) => !prev)}
+              aria-label="Toggle quick prompts"
+              title="Quick prompts"
+            >
+              <SparkleIcon size={15} />
+            </button>
+          )}
           <label htmlFor={`genie-input-${variant}`} className="sr-only">
             Ask Genie
           </label>
           <input
             id={`genie-input-${variant}`}
-            className="field-input"
-            placeholder="Find veg under ₹200, high protein, mild…"
+            className="genie-composer-input"
+            placeholder="Ask for veg under ₹200, high protein, or order status…"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             disabled={isSending}
           />
           <button
             type="submit"
-            className="btn-primary"
+            className="genie-send-btn"
             aria-label="Send message to Genie"
             disabled={isSending || !draft.trim()}
-            style={{ padding: "0 14px" }}
           >
-            <SendIcon size={17} />
+            <SendIcon size={16} />
           </button>
         </form>
       </aside>

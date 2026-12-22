@@ -1,12 +1,19 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { apiFetch, getOrderWebSocketUrl } from "@/lib/api";
 import { useAuth } from "@/hooks/use-auth";
-import type { CustomerOrder, TrackingPacket } from "@/types/customer";
+import { useCart } from "@/providers/cart-provider";
+import type {
+  CustomerOrder,
+  SupportIssueCategory,
+  SupportResolutionType,
+  SupportTicket,
+  TrackingPacket,
+} from "@/types/customer";
 import { OrderTrackingMap } from "@/components/customer/order-tracking-map";
-import { ArrowLeftIcon, BikeIcon } from "@/components/customer/icons";
+import { ArrowLeftIcon, BikeIcon, SupportIcon } from "@/components/customer/icons";
 
 export default function OrderTrackingPage({
   params,
@@ -15,17 +22,67 @@ export default function OrderTrackingPage({
 }) {
   const { orderId } = use(params);
   const { token } = useAuth();
+  const { showToast } = useCart();
   const [order, setOrder] = useState<CustomerOrder | null>(null);
   const [packet, setPacket] = useState<TrackingPacket | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Order-scoped support tickets & quick complaint form
+  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [showComplaintForm, setShowComplaintForm] = useState(false);
+  const [issueCategory, setIssueCategory] = useState<SupportIssueCategory>("FOOD_QUALITY");
+  const [requestedResolution, setRequestedResolution] = useState<SupportResolutionType>("REFUND");
+  const [complaintText, setComplaintText] = useState("");
+  const [submittingComplaint, setSubmittingComplaint] = useState(false);
+
+  const loadOrderTickets = useCallback(async () => {
+    if (!token || !orderId) return;
+    try {
+      const rows = await apiFetch<SupportTicket[]>(
+        `/api/customer/support/tickets?order_id=${encodeURIComponent(orderId)}`,
+        { token },
+      );
+      setTickets(rows);
+    } catch {
+      // Non-fatal on tracking page
+    }
+  }, [token, orderId]);
 
   useEffect(() => {
     if (!token) return;
     apiFetch<CustomerOrder>(`/api/customer/orders/${orderId}`, { token })
       .then(setOrder)
       .catch((err) => setError(err instanceof Error ? err.message : "Could not load order."));
-  }, [token, orderId]);
+    void loadOrderTickets();
+  }, [token, orderId, loadOrderTickets]);
+
+  const handleSubmitComplaint = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!token || !order || complaintText.trim().length < 5) return;
+    setSubmittingComplaint(true);
+    setError(null);
+    try {
+      const created = await apiFetch<SupportTicket>("/api/customer/support/tickets", {
+        method: "POST",
+        token,
+        body: JSON.stringify({
+          order_id: order.id,
+          issue_category: issueCategory,
+          requested_resolution: requestedResolution,
+          description: complaintText.trim(),
+        }),
+      });
+      setTickets((prev) => [created, ...prev]);
+      setComplaintText("");
+      setShowComplaintForm(false);
+      showToast(`Support ticket ${created.id} created`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not raise complaint.");
+    } finally {
+      setSubmittingComplaint(false);
+    }
+  };
 
   useEffect(() => {
     if (!token || !orderId) return;
@@ -233,6 +290,111 @@ export default function OrderTrackingPage({
               >
                 Cancel Order
               </button>
+            )}
+          </section>
+
+          <section className="surface-card" aria-label="Order support and service requests">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+              <h2 style={{ margin: 0, fontSize: 16, display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <SupportIcon size={16} />
+                Order Support
+              </h2>
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ minHeight: 34, padding: "0 12px", fontSize: 12.5 }}
+                onClick={() => setShowComplaintForm((prev) => !prev)}
+                data-testid="order-raise-complaint-btn"
+              >
+                {showComplaintForm ? "Close" : "Raise a Complaint"}
+              </button>
+            </div>
+
+            {showComplaintForm && (
+              <form
+                onSubmit={(e) => void handleSubmitComplaint(e)}
+                style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: tickets.length > 0 ? 14 : 0 }}
+              >
+                <div className="field-group">
+                  <label htmlFor="order-complaint-category">Category</label>
+                  <select
+                    id="order-complaint-category"
+                    className="field-input"
+                    value={issueCategory}
+                    onChange={(e) => setIssueCategory(e.target.value as SupportIssueCategory)}
+                  >
+                    <option value="FOOD_QUALITY">Food Quality</option>
+                    <option value="MISSING_ITEM">Missing Item</option>
+                    <option value="DAMAGED_PACKAGING">Damaged Packaging</option>
+                    <option value="WRONG_ORDER">Wrong Order</option>
+                    <option value="LATE_DELIVERY">Late Delivery</option>
+                    <option value="OTHER">Other</option>
+                  </select>
+                </div>
+                <div className="field-group">
+                  <label htmlFor="order-complaint-resolution">Resolution</label>
+                  <select
+                    id="order-complaint-resolution"
+                    className="field-input"
+                    value={requestedResolution}
+                    onChange={(e) => setRequestedResolution(e.target.value as SupportResolutionType)}
+                  >
+                    <option value="REFUND">Refund</option>
+                    <option value="REPLACEMENT">Replacement</option>
+                    <option value="QUALITY_AUDIT">Quality Audit</option>
+                  </select>
+                </div>
+                <div className="field-group">
+                  <label htmlFor="order-complaint-desc">Issue details</label>
+                  <textarea
+                    id="order-complaint-desc"
+                    className="field-input support-textarea"
+                    rows={3}
+                    minLength={5}
+                    maxLength={800}
+                    required
+                    placeholder="Describe what went wrong with this order..."
+                    value={complaintText}
+                    onChange={(e) => setComplaintText(e.target.value)}
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  disabled={submittingComplaint || complaintText.trim().length < 5}
+                >
+                  {submittingComplaint ? "Submitting..." : "Submit Complaint"}
+                </button>
+              </form>
+            )}
+
+            {tickets.length === 0 ? (
+              !showComplaintForm && (
+                <p className="muted-copy" style={{ margin: 0, fontSize: 13 }}>
+                  Need help with this order? Raise a complaint above and track updates here.
+                </p>
+              )
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {tickets.map((tkt) => (
+                  <div key={tkt.id} className="support-order-ticket-row">
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        <strong className="num" style={{ fontSize: 13 }}>{tkt.id}</strong>
+                        <span className={`support-status-badge status-${tkt.status.toLowerCase()}`}>
+                          {tkt.status.replace("_", " ")}
+                        </span>
+                      </div>
+                      <div className="muted-copy" style={{ fontSize: 12.5, marginTop: 2 }}>
+                        {tkt.subject}
+                      </div>
+                    </div>
+                    <Link href={`/support?ticket=${tkt.id}`} className="btn-link-subtle">
+                      Track Ticket →
+                    </Link>
+                  </div>
+                ))}
+              </div>
             )}
           </section>
         </div>

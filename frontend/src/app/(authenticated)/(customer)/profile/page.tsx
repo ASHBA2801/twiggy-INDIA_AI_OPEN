@@ -1,14 +1,24 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/hooks/use-auth";
 import { useCart } from "@/providers/cart-provider";
 import { usePwa } from "@/providers/pwa-provider";
 import type { CustomerProfile } from "@/types/customer";
 import { DownloadIcon, MapPinIcon } from "@/components/customer/icons";
+import { McpConnectorsHub } from "@/components/customer/mcp-connectors-hub";
+
+type ProfileTab = "overview" | "addresses" | "preferences" | "settings";
+
+function parseProfileTab(value: string | null): ProfileTab {
+  if (value === "addresses" || value === "preferences" || value === "settings") {
+    return value;
+  }
+  return "overview";
+}
 
 const ALLERGENS = ["Dairy", "Gluten", "Peanuts", "Tree Nuts", "Soy", "Sesame", "Eggs", "Fish", "Shellfish"];
 const DIETS = [
@@ -19,13 +29,26 @@ const DIETS = [
   { value: "EGGETARIAN", label: "Eggetarian" },
 ];
 
-export default function ProfilePage() {
+function ProfilePageInner() {
   const { token, logout, refreshUser } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { addresses, refreshAddresses, showToast } = useCart();
   const { canInstall, isInstalled, promptInstall } = usePwa();
 
-  const [tab, setTab] = useState<"overview" | "addresses" | "preferences" | "settings">("overview");
+  const [tab, setTab] = useState<ProfileTab>(() => parseProfileTab(searchParams.get("tab")));
+
+  useEffect(() => {
+    const paramTab = searchParams.get("tab");
+    if (paramTab) {
+      setTab(parseProfileTab(paramTab));
+    }
+  }, [searchParams]);
+
+  const selectTab = (next: ProfileTab) => {
+    setTab(next);
+    router.replace(next === "overview" ? "/profile" : `/profile?tab=${next}`, { scroll: false });
+  };
   const [profile, setProfile] = useState<CustomerProfile | null>(null);
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
@@ -252,7 +275,7 @@ export default function ProfilePage() {
           role="tab"
           aria-selected={tab === "overview"}
           className={`chip${tab === "overview" ? " active" : ""}`}
-          onClick={() => setTab("overview")}
+          onClick={() => selectTab("overview")}
         >
           Profile Details
         </button>
@@ -261,7 +284,7 @@ export default function ProfilePage() {
           role="tab"
           aria-selected={tab === "addresses"}
           className={`chip${tab === "addresses" ? " active" : ""}`}
-          onClick={() => setTab("addresses")}
+          onClick={() => selectTab("addresses")}
         >
           Saved Addresses ({addresses.length})
         </button>
@@ -270,7 +293,7 @@ export default function ProfilePage() {
           role="tab"
           aria-selected={tab === "preferences"}
           className={`chip${tab === "preferences" ? " active" : ""}`}
-          onClick={() => setTab("preferences")}
+          onClick={() => selectTab("preferences")}
         >
           Dietary &amp; Allergens
         </button>
@@ -279,9 +302,10 @@ export default function ProfilePage() {
           role="tab"
           aria-selected={tab === "settings"}
           className={`chip${tab === "settings" ? " active" : ""}`}
-          onClick={() => setTab("settings")}
+          onClick={() => selectTab("settings")}
+          data-testid="tab-app-settings"
         >
-          App &amp; Orders
+          App Settings
         </button>
       </div>
 
@@ -476,40 +500,63 @@ export default function ProfilePage() {
       )}
 
       {tab === "settings" && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 560 }}>
-          <div className="surface-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <h2 style={{ margin: 0, fontSize: 17 }}>Install Twiggy PWA</h2>
-            <p className="muted-copy" style={{ fontSize: 13.5 }}>
-              {isInstalled
-                ? "Twiggy is installed as a standalone app on this device."
-                : "Install Twiggy on your phone or laptop home screen for faster launching and offline shell caching."}
-            </p>
-            {canInstall && (
-              <button
-                type="button"
-                className="btn-primary"
-                style={{ width: "fit-content" }}
-                onClick={() => void promptInstall()}
-              >
-                <DownloadIcon size={16} />
-                Install Twiggy App
-              </button>
-            )}
+        <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 960 }}>
+          <div className="settings-quick-grid">
+            <div className="surface-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <h2 style={{ margin: 0, fontSize: 17 }}>Install Twiggy PWA</h2>
+              <p className="muted-copy" style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5 }}>
+                {isInstalled
+                  ? "Twiggy is installed as a standalone app on this device."
+                  : "Install Twiggy on your home screen for faster launching and offline shell caching."}
+              </p>
+              {canInstall && (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{ width: "fit-content" }}
+                  onClick={() => void promptInstall()}
+                >
+                  <DownloadIcon size={16} />
+                  Install Twiggy App
+                </button>
+              )}
+            </div>
+
+            <div className="surface-card" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 12 }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: 17 }}>Support &amp; Orders</h2>
+                <p className="muted-copy" style={{ margin: "6px 0 0", fontSize: 13.5, lineHeight: 1.5 }}>
+                  Raise complaints directly, track service requests, or review past orders.
+                </p>
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <Link href="/support" className="btn-primary">
+                  Open Support Desk
+                </Link>
+                <Link href="/orders" className="btn-secondary">
+                  View Orders
+                </Link>
+              </div>
+            </div>
           </div>
 
-          <div className="surface-card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <div>
-              <h2 style={{ margin: 0, fontSize: 17 }}>Order History &amp; Tracking</h2>
-              <p className="muted-copy" style={{ fontSize: 13.5 }}>
-                View past receipts and active deliveries.
-              </p>
-            </div>
-            <Link href="/orders" className="btn-secondary">
-              View orders
-            </Link>
-          </div>
+          <McpConnectorsHub />
         </div>
       )}
     </div>
+  );
+}
+
+export default function ProfilePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="page-container">
+          <div className="surface-card">Loading profile settings…</div>
+        </div>
+      }
+    >
+      <ProfilePageInner />
+    </Suspense>
   );
 }

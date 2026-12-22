@@ -317,3 +317,125 @@ export interface GenieChatMessage {
   orderPlaced?: boolean;
   reviewSubmitted?: boolean;
 }
+
+export type McpClientTarget = "ANY" | "CLAUDE" | "GEMINI" | "OPENAI";
+export type McpAgentProvider = "claude" | "gemini" | "openai";
+
+export interface McpAccessTokenDto {
+  id: string;
+  name: string;
+  client_target: McpClientTarget;
+  token_prefix: string;
+  created_at: string;
+  expires_at: string | null;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  is_active: boolean;
+}
+
+export interface McpAccessTokenCreatedDto extends McpAccessTokenDto {
+  token: string;
+}
+
+export interface McpClientProviderInfo {
+  provider: McpAgentProvider;
+  label: string;
+  configured: boolean;
+  model: string;
+  env_key: string;
+}
+
+export interface McpToolSummaryDto {
+  name: string;
+  description: string;
+  read_only: boolean;
+  requires_confirmation: boolean;
+}
+
+export interface McpClientConfigsResponse {
+  mcp_http_url: string;
+  mcp_sse_url: string;
+  openai_openapi_url: string;
+  tool_count: number;
+  tools: McpToolSummaryDto[];
+  providers: Record<McpAgentProvider, McpClientProviderInfo>;
+  configs: {
+    claude_desktop: Record<string, unknown>;
+    claude_code: Record<string, unknown>;
+    gemini_cli: Record<string, unknown>;
+    openai_chatgpt: Record<string, unknown>;
+  };
+  cli_commands: Record<McpAgentProvider, string>;
+}
+
+export interface McpToolCallTraceDto {
+  tool_name: string;
+  arguments: Record<string, unknown>;
+  is_error: boolean;
+  result: unknown;
+}
+
+export interface McpAgentChatResponse {
+  provider: McpAgentProvider;
+  model: string;
+  reply: string;
+  rounds: number;
+  protocol_version: string;
+  tool_calls: McpToolCallTraceDto[];
+}
+
+export type SupportIssueCategory =
+  | "FOOD_QUALITY"
+  | "MISSING_ITEM"
+  | "DAMAGED_PACKAGING"
+  | "WRONG_ORDER"
+  | "LATE_DELIVERY"
+  | "OTHER";
+
+export type SupportResolutionType = "REFUND" | "REPLACEMENT" | "QUALITY_AUDIT";
+export type SupportTicketStatus = "OPEN" | "IN_REVIEW" | "RESOLVED";
+
+export interface SupportTicketTimelineStep {
+  key: SupportTicketStatus;
+  label: string;
+  detail: string;
+  completed: boolean;
+  active: boolean;
+}
+
+export interface SupportTicketEvent {
+  id: string;
+  actor_type: "CUSTOMER" | "RESTAURANT" | "SYSTEM";
+  actor_label: string;
+  event_type: "CREATED" | "STATUS_CHANGED" | "MESSAGE" | "RESOLVED";
+  message: string;
+  created_at: string;
+}
+
+export interface SupportTicket {
+  id: string;
+  order_id: string | null;
+  restaurant_id: string | null;
+  restaurant_name: string | null;
+  order_status: string | null;
+  order_grand_total: number | null;
+  subject: string;
+  issue_category: SupportIssueCategory;
+  requested_resolution: SupportResolutionType;
+  description: string;
+  status: SupportTicketStatus;
+  resolution_note: string;
+  timeline: SupportTicketTimelineStep[];
+  events: SupportTicketEvent[];
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+}
+
+export interface CreateSupportTicketInput {
+  order_id?: string | null;
+  issue_category: SupportIssueCategory;
+  requested_resolution: SupportResolutionType;
+  subject?: string;
+  description: string;
+}

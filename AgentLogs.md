@@ -17,6 +17,84 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-22 14:33 IST] In-App MCP Settings, Complete Genie UI Redesign & End-to-End Customer Support / Complaint Tracking
+- **Summary:** Moved MCP settings out of `/genie#mcp-connectors` directly into **App Settings** (`/profile?tab=settings`) with a direct top-bar Settings button and a clean in-app interface (no raw `HTTP:` / `SSE:` URL pills in the header; collapsible Desktop/CLI JSON configs). Completely redesigned **Genie** (`GenieSidePanel` docked widget/mobile sheet and the new 2-column `/genie` Genie Studio) inside Twiggy's Botanical Herb Emerald & Warm Oat Paper system while keeping the single-`<input>` composer and all E2E test invariants intact. Implemented end-to-end customer **Support & Service Request Tracking** (direct complaint creation for order-linked and general issues, 3-step live progress timeline, chronological activity thread, follow-up messaging, customer resolve, restaurant-owner review endpoints, and Genie `TKT-*` tracking with cross-user refusal).
+- **Files Created:**
+  - `backend/migrations/20261222_143000_support_ticket_tracking.sql` — PostgreSQL migration making `order_id`/`restaurant_id` nullable on `order_support_tickets`, adding `subject`/`resolution_note`/`resolved_at`, and creating `support_ticket_events` + indexes.
+  - `backend/app/modules/support/__init__.py` — support module package.
+  - `backend/app/modules/support/service.py` — `create_support_ticket_for_user`, `list_support_tickets_for_user`, `get_support_ticket_for_user`, `add_customer_ticket_message`, `resolve_support_ticket_by_customer`, `list_support_tickets_for_restaurant`, `update_support_ticket_for_restaurant`.
+  - `backend/app/modules/support/router.py` — `/api/customer/support/tickets*` and `/api/restaurant/{restaurant_id}/owner/support-tickets*`.
+  - `backend/tests/test_support_tickets.py` — 2 suites covering direct order-linked & general complaints, timeline/events, follow-up messages & resolve (`409`), cross-user `403`, `401` / `twg_mcp_*` isolation, Genie `TKT-*` tracking & refusal, and owner review RBAC.
+  - `frontend/src/app/(authenticated)/(customer)/support/page.tsx` — dedicated Support & Service Requests desk with `<Suspense>`, direct complaint composer, status filters, 3-step visual tracker, activity feed, follow-up composer, and Mark Resolved button.
+- **Files Modified:**
+  - Backend: `backend/app/database/db.py`, `backend/app/main.py`, `backend/app/agent/action_service.py` (reuses `create_support_ticket_for_user`, links to `/support?ticket=...`), `backend/app/mcp/tools.py` (reuses `create_support_ticket_for_user`), `backend/app/agent/guardrails.py` (`extract_ticket_ids`, `find_unowned_ticket_reference`, support keywords & `report_order_issue` tracking guard), `backend/app/agent/router.py` (live Genie support ticket / complaint tracking response).
+  - Frontend: `frontend/src/types/customer.ts`, `frontend/src/components/customer/icons.tsx`, `frontend/src/components/customer/mcp-connectors-hub.tsx` (In-App MCP Settings without raw URL header pills + collapsible Desktop/CLI configs), `frontend/src/components/customer/customer-shell.tsx` (`Support` nav link + `App Settings` icon link), `frontend/src/app/(authenticated)/(customer)/profile/page.tsx` (`<Suspense>`, `?tab=` sync, inline `<McpConnectorsHub />` in `App Settings`), `frontend/src/app/(authenticated)/(customer)/orders/page.tsx` (`Track Support Requests` + `Report Issue`), `frontend/src/app/(authenticated)/(customer)/orders/[orderId]/page.tsx` (inline `Order Support` ticket list + quick complaint form), `frontend/src/components/customer/genie-side-panel.tsx` (complete Botanical Concierge redesign), `frontend/src/app/(authenticated)/(customer)/genie/page.tsx` (2-column Genie Studio), `frontend/src/app/globals.css`.
+  - Docs: `ARCHITECTURE.md` (updated Sections 4, 5, 7, 8).
+- **Verification:**
+  - `npm run db:migrate` → **Applied `20261222_143000_support_ticket_tracking.sql`** on PostgreSQL `twiggy`.
+  - `backend`: `python -m pytest tests` → **130 passed in 55.24s**.
+  - `frontend`: `npm test` → **3 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **passed**; `npm run build` → **34/34 pages generated**.
+  - Impeccable detector: `.agents\skills\impeccable\scripts\impeccable.cmd detect --json --changed` → 0 issues in new/edited CSS; 1 pre-existing false-positive warning on `.diet-mark.non-veg::after` (`border-bottom: 7px solid`, FSSAI triangle icon).
+- **Notes / Open Items:**
+  - All customer views maintain strict role isolation (zero `/restaurant/*` or `/delivery/*` links or labels).
+  - Run Playwright E2E tests against live dev servers if visual browser verification is desired.
+
+## [2026-12-22 14:04 IST] Support MCP `resources/templates/list` for Codex Desktop Compatibility
+- **Summary:** Fixed Codex Desktop (`rmcp`) reporting `-32601: Method 'resources/templates/list' not found` during MCP startup for `twiggy_food_assistant`. Twiggy had already completed the handshake and exposed all 14 tools (`~2.3K tokens`); adding `resources/templates/list` eliminates the warning/error during capability discovery.
+- **Files Modified:**
+  - `backend/app/mcp/protocol.py` — added `resources/templates/list` handler returning `{"resourceTemplates": []}`.
+  - `backend/tests/test_mcp_server_and_claude.py` — added assertion for `resources/templates/list` returning `200` and `{"resourceTemplates": []}`.
+  - `ARCHITECTURE.md` — updated `app/mcp/protocol.py` catalog entry to include `resources/templates/list`.
+- **Verification:**
+  - `backend`: `pytest tests/test_mcp_server_and_claude.py -v` → **4 passed, 1 warning in 9.11s** (`StarletteDeprecationWarning` on `TestClient`).
+- **Notes / Open Items:**
+  - Keep `url = "http://127.0.0.1:8000/api/mcp"` in `~/.codex/config.toml` rather than temporary `trycloudflare.com` URLs that time out.
+
+---
+
+## [2026-12-22 11:58 IST] Twiggy Customer MCP Server & Sequential MCP Clients (Claude, Gemini, OpenAI ChatGPT)
+- **Summary:** Built Twiggy's standards-compliant Customer MCP Server (Streamable HTTP `/api/mcp`, legacy HTTP+SSE `/api/mcp/sse`, and local `stdio` bridge `backend/scripts/mcp_stdio.py`) backed by personal revocable SHA-256-hashed `twg_mcp_*` tokens (strictly isolated from portal auth) and all 14 customer tools with `confirm=true` safety gates on `place_order` and `cancel_order`, plus 3 resources and 2 prompts. Sequentially built and verified the **Claude** MCP client (Anthropic `/v1/messages`), **Gemini** MCP client (`generateContent` function calling with schema sanitization & `thoughtSignature` preservation), and **OpenAI ChatGPT** MCP client (`/v1/chat/completions`, Responses API MCP config, and Custom GPT Actions OpenAPI 3.1.0 bridge), along with a unified CLI runner and a customer-clean MCP Connectors Hub on `/genie#mcp-connectors`.
+- **Files Created:**
+  - `backend/migrations/20261222_120000_mcp_access_tokens.sql` — PostgreSQL migration creating `mcp_access_tokens` and `idx_mcp_access_tokens_user_id`.
+  - `backend/app/mcp/tokens.py` — `create_mcp_access_token`, `list_mcp_access_tokens`, `revoke_mcp_access_token`, `verify_mcp_access_token`, `authenticate_mcp_token_string`, `authenticate_mcp_request` (`twg_mcp_*` tokens accepted strictly on MCP routes, never in `verify_access_token`).
+  - `backend/app/mcp/tools.py` — `MCP_TOOL_SPECS` (all 14 customer tools), `execute_mcp_tool` (ownership checks, `confirm=true` gates on `place_order`/`cancel_order`, single-partner privacy, post-pickup GPS gate, cross-user refusal), plus `list_mcp_resources`/`read_mcp_resource` (`twiggy://customer/{profile,cart,coupons}`) and `list_mcp_prompts`/`get_mcp_prompt`.
+  - `backend/app/mcp/protocol.py` — `TwiggyMCPServer` JSON-RPC 2.0 dispatcher supporting `2025-03-26` & `2024-11-05`, notifications, and batch arrays.
+  - `backend/app/mcp/router.py` — `/api/mcp` (Streamable HTTP), `/api/mcp/sse` + `/api/mcp/messages` (owner-scoped SSE), `/api/mcp/openai/openapi.json`, `/api/mcp/openai/actions/{tool_name}`, `/api/customer/mcp/tokens[/{token_id}]`, `/api/customer/mcp/clients/configs`, and `/api/customer/mcp/clients/{provider}/chat`.
+  - `backend/app/mcp/clients/__init__.py` — package exports for shared session/transports and Claude/Gemini/OpenAI clients.
+  - `backend/app/mcp/clients/base.py` — `TwiggyMCPClientSession` (with context manager), `MCPToolCallRecord`, `MCPAgentRunResult`, `InProcessMCPTransport`, `StreamableHTTPMCPTransport`, and `StdioSubprocessMCPTransport`.
+  - `backend/app/mcp/clients/claude_client.py` — `ClaudeMCPAgentClient` (`x-api-key`, `input_schema`, coalesced history, grouped `tool_result` blocks), `build_claude_desktop_config`, `build_claude_code_config`.
+  - `backend/app/mcp/clients/gemini_client.py` — `GeminiMCPAgentClient` (`x-goog-api-key` header, recursive `_sanitize_schema_for_gemini`, HTTP 404 model fallback, verbatim `thoughtSignature` preservation), `build_gemini_cli_config`.
+  - `backend/app/mcp/clients/openai_client.py` — `OpenAIMCPAgentClient` (`/v1/chat/completions` loop + safe malformed JSON arg handling), `build_chatgpt_mcp_connector_config`, `build_openai_actions_openapi_schema` (OpenAPI 3.1.0).
+  - `backend/scripts/mcp_stdio.py` — newline-delimited JSON-RPC 2.0 stdio bridge (direct DB & remote HTTP proxy modes, per-call token re-verification).
+  - `backend/scripts/mcp_client.py` — unified CLI (`--agent claude|gemini|openai`, `--transport http|stdio|inprocess`, `--show-tools`, `--prompt`, `--interactive`).
+  - `backend/tests/test_mcp_server_and_claude.py` — token lifecycle & scope isolation (`401` on portal endpoints), Streamable HTTP `/api/mcp` tools/resources/prompts/safety gates, stdio round-trip, and `ClaudeMCPAgentClient` multi-tool loop.
+  - `backend/tests/test_mcp_gemini_client.py` — schema sanitization, `.gemini/settings.json` builder, and `GeminiMCPAgentClient` fallback + `thoughtSignature` + `functionResponse` loop.
+  - `backend/tests/test_mcp_openai_client.py` — `OpenAIMCPAgentClient` multi-tool loop & malformed arg handling, OpenAPI 3.1.0 schema & Actions execution, configs/chat endpoints (`503` when unset + mocked `200`), and `scripts/mcp_client.py --show-tools`.
+  - `frontend/src/components/customer/mcp-connectors-hub.tsx` — customer-clean MCP Connectors Hub (token CRUD with one-time reveal & snippet interpolation, sequential `1. Claude` / `2. Gemini` / `3. OpenAI ChatGPT` tabs, copyable configs, interactive test runner with tool trace).
+- **Files Modified:**
+  - `backend/.env.example` & `backend/app/core/config.py` — added optional `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `GEMINI_MCP_MODEL`, `OPENAI_API_KEY`, `OPENAI_MODEL`, and `MCP_LLM_TIMEOUT_SECONDS`.
+  - `backend/app/database/db.py` — added `mcp_access_tokens` table & index to `POSTGRES_SCHEMA_SQL` (inherited by `SCHEMA_SQL`).
+  - `backend/app/main.py` — mounted `mcp_router` under `/api`.
+  - `backend/app/mcp/__init__.py` — updated docstring to reflect implemented MCP Server & Clients.
+  - `backend/app/mcp/authorization.py` — exported `ALL_CUSTOMER_MCP_TOOLS` (keeping `MANDATORY_MCP_TOOLS` = 8 and `EXTENDED_CUSTOMER_MCP_TOOLS` = 6 unchanged).
+  - `frontend/src/types/customer.ts` — added MCP token, config, provider, and agent chat DTOs.
+  - `frontend/src/app/(authenticated)/(customer)/genie/page.tsx` — rendered `<McpConnectorsHub />` under `id="mcp-connectors"` (without altering docked `GenieSidePanel`).
+  - `frontend/src/app/(authenticated)/(customer)/profile/page.tsx` — added `"Connect External AI Agents (MCP)"` card in Settings tab linking to `/genie#mcp-connectors`.
+  - `frontend/src/app/globals.css` — added responsive `.mcp-hub-*` styles using Botanical Herb Emerald & Warm Oat Paper tokens.
+  - `ARCHITECTURE.md` — updated Sections 4, 5, 6, 7, and 8 with all new MCP tables, endpoints, modules, scripts, UI component, and test suites.
+- **Verification:**
+  - `npm run db:migrate` → **Applied `20261222_120000_mcp_access_tokens.sql`** on PostgreSQL `twiggy` (fixed a semicolon inside a SQL comment that conflicted with `_PgCompatConnection.executescript`).
+  - `backend` (sequential):
+    - `pytest tests/test_mcp_server_and_claude.py -v` → **4 passed in 8.86s** (after fixing frozen `settings` monkeypatch in test fixture, adding `is_available` to `_build_order_preview` SELECT, and exercising `StreamableHTTPMCPTransport` directly against `TestClient`).
+    - `pytest tests/test_mcp_gemini_client.py -v` → **2 passed in 1.88s**.
+    - `pytest tests/test_mcp_openai_client.py -v` → **3 passed in 7.27s**.
+  - `backend` (full): `pytest tests` → **128 passed, 1 warning in 69.56s** (`StarletteDeprecationWarning` on `TestClient`).
+  - `frontend`: `npm test` → **3 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **passed**; `npm run build` → **33/33 pages generated**.
+- **Notes / Open Items:**
+  - To run the built-in interactive SDK clients or `backend/scripts/mcp_client.py`, set `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, and/or `OPENAI_API_KEY` in `backend/.env` (server-side only). Without those keys, the chat endpoint returns an honest `503` while external host configs (Claude Desktop/Code, Gemini CLI, ChatGPT Remote MCP & Custom GPT Actions) work immediately with a generated `twg_mcp_*` token.
+
+---
+
 ## [2026-12-22 11:30 IST] Replace Repetitive Genie Refusal with Concise Non-Repeating No-Access & Out-of-Scope Replies
 - **Summary:** Replaced Genie's repetitive self-introductory refusal paragraph (`"I'm Genie, Twiggy's food assistant..."` plus repeated 3 follow-up chips) with concise, direct, non-repeating refusal responses tailored to `NO_ACCESS` (e.g., `"who am I?"`, `"what is my password?"`, `"what is the weather today"`, `"stock price of Apple"`) and `OUT_OF_SCOPE` (e.g., `"tell me a joke"`, `"who is the president of India"`, `"write python code to sort a list"`). Kept zero LLM token spend on blocked messages, preserved `"I'm sorry, I can't access other user's data."` for cross-user queries, removed repeated follow-up chips from refusals (kept on `SMALLTALK` only), and preserved food-with-weather queries like `"recommend hot soup for rainy weather"`.
 - **Files Modified:**

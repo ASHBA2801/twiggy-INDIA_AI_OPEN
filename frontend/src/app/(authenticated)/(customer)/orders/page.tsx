@@ -7,7 +7,7 @@ import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/hooks/use-auth";
 import { useCart } from "@/providers/cart-provider";
 import type { CustomerOrder } from "@/types/customer";
-import { BikeIcon } from "@/components/customer/icons";
+import { BikeIcon, SupportIcon } from "@/components/customer/icons";
 
 export default function OrdersPage() {
   const { token } = useAuth();
@@ -38,9 +38,13 @@ export default function OrdersPage() {
         <div>
           <h1>Your orders</h1>
           <p className="muted-copy" style={{ marginTop: 4, fontSize: 14 }}>
-            Track active deliveries live or reorder past favourites.
+            Track active deliveries live, reorder past favourites, or raise a complaint.
           </p>
         </div>
+        <Link href="/support" className="btn-secondary">
+          <SupportIcon size={16} />
+          Track Support Requests
+        </Link>
       </div>
 
       {loading ? (
@@ -119,6 +123,13 @@ export default function OrdersPage() {
                   >
                     Reorder
                   </button>
+                  <Link
+                    href={`/support?orderId=${order.id}&compose=1`}
+                    className="btn-ghost"
+                  >
+                    <SupportIcon size={15} />
+                    Report Issue
+                  </Link>
                 </div>
               </article>
             );

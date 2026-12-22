@@ -49,6 +49,7 @@ from app.agent.action_service import (
 from app.agent.guardrails import (
     OUT_OF_SCOPE_REPLIES,
     evaluate_message_scope,
+    extract_ticket_ids,
     is_tool_call_in_context,
     pick_non_repeating_reply,
 )
@@ -82,6 +83,7 @@ from app.core.security import AuthenticatedUser
 from app.database.db import get_connection
 from app.mcp.authorization import can_invoke_mcp_tool
 from app.modules.carts.router import get_cart_state
+from app.modules.support.service import list_support_tickets_for_user
 
 router = APIRouter(prefix="/customer/genie", tags=["customer-genie"])
 
@@ -758,6 +760,93 @@ def genie_chat(
             provider_used=proposal.provider_used,
             model_used=proposal.model_used,
             fallback_triggered=proposal.fallback_triggered,
+            remembered_preferences=format_remembered_preferences(memory),
+        )
+
+    # 2b-track. Track own support tickets / complaints / service requests
+    mentioned_ticket_ids = extract_ticket_ids(text)
+    is_support_tracking_query = bool(mentioned_ticket_ids) or any(
+        k in lower
+        for k in (
+            "track my complaint",
+            "track complaint",
+            "track my ticket",
+            "track ticket",
+            "track my support",
+            "track support",
+            "my support tickets",
+            "my tickets",
+            "my complaints",
+            "my service requests",
+            "service requests",
+            "status of ticket",
+            "status of my ticket",
+            "status of my complaint",
+            "support status",
+            "complaint status",
+        )
+    )
+    if is_support_tracking_query:
+        if (
+            blocked := _guard_tool_call(
+                user, "report_order_issue", lower, has_active_order=has_active
+            )
+        ) is not None:
+            return blocked
+        tickets = list_support_tickets_for_user(uid)
+        if mentioned_ticket_ids:
+            tickets = [t for t in tickets if t.id in mentioned_ticket_ids]
+        memory = load_genie_memory(uid)
+        if not tickets:
+            reply = (
+                "You don't have any support tickets or service requests yet. "
+                "You can raise a complaint directly in Support anytime."
+            )
+            append_genie_conversation_turn(uid, text, reply, [])
+            return GenieChatResponse(
+                reply=reply,
+                tool_used="report_order_issue",
+                action_cards=[
+                    GenieActionCard(
+                        type="support",
+                        id="support-new",
+                        title="Open Support Desk",
+                        subtitle="File a new complaint or service request",
+                        href="/support?compose=1",
+                    )
+                ],
+                remembered_preferences=format_remembered_preferences(memory),
+            )
+        top = tickets[:3]
+        if len(top) == 1:
+            t = top[0]
+            note_suffix = f" Resolution note: {t.resolution_note}" if t.resolution_note else ""
+            reply = (
+                f"Ticket {t.id} ({t.subject}) is currently {t.status.replace('_', ' ')}."
+                f"{note_suffix}"
+            )
+        else:
+            summary_parts = [f"{t.id} ({t.status.replace('_', ' ')})" for t in top]
+            reply = (
+                f"You have {len(tickets)} support request(s). Latest: "
+                + ", ".join(summary_parts)
+                + ". Tap a ticket below for the full timeline."
+            )
+        append_genie_conversation_turn(uid, text, reply, [])
+        return GenieChatResponse(
+            reply=reply,
+            tool_used="report_order_issue",
+            action_cards=[
+                GenieActionCard(
+                    type="support",
+                    id=t.id,
+                    title=f"{t.id} · {t.status.replace('_', ' ')}",
+                    subtitle=t.subject,
+                    meta=t.requested_resolution.replace("_", " ").title(),
+                    href=f"/support?ticket={t.id}",
+                )
+                for t in top
+            ],
             remembered_preferences=format_remembered_preferences(memory),
         )
 

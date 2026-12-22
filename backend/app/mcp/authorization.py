@@ -30,6 +30,10 @@ EXTENDED_CUSTOMER_MCP_TOOLS: tuple[str, ...] = (
     "update_profile_preferences",
 )
 
+ALL_CUSTOMER_MCP_TOOLS: tuple[str, ...] = (
+    MANDATORY_MCP_TOOLS + EXTENDED_CUSTOMER_MCP_TOOLS
+)
+
 MCP_TOOL_PERMISSIONS: dict[str, Permission] = {
     "search_restaurants": Permission.CUSTOMER_BROWSE_RESTAURANTS,
     "get_menu": Permission.CUSTOMER_VIEW_MENU,

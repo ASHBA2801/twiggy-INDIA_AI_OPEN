@@ -47,6 +47,15 @@ class Settings:
     genie_llm_timeout_seconds: float = float(
         os.getenv("GENIE_LLM_TIMEOUT_SECONDS", "6.0")
     )
+    # External MCP client agent configuration (server-side only; resolved dynamically at runtime)
+    anthropic_api_key: str = os.getenv("ANTHROPIC_API_KEY", "")
+    anthropic_model: str = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-20250514")
+    gemini_mcp_model: str = os.getenv("GEMINI_MCP_MODEL", "gemini-2.5-flash")
+    openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
+    openai_model: str = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+    mcp_llm_timeout_seconds: float = float(
+        os.getenv("MCP_LLM_TIMEOUT_SECONDS", "20.0")
+    )
     cors_origins: tuple[str, ...] = _parse_cors_origins(
         os.getenv(
             "TWIGGY_CORS_ORIGINS",

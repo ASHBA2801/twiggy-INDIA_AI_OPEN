@@ -14,7 +14,9 @@ import {
   DownloadIcon,
   HomeIcon,
   MapPinIcon,
+  SettingsIcon,
   SparkleIcon,
+  SupportIcon,
   UserIcon,
 } from "@/components/customer/icons";
 
@@ -134,6 +136,13 @@ export function CustomerShell({ children }: { children: ReactNode }) {
             Orders
           </Link>
           <Link
+            href="/support"
+            className={`nav-link${pathname.startsWith("/support") ? " active" : ""}`}
+          >
+            <SupportIcon size={16} />
+            <span>Support</span>
+          </Link>
+          <Link
             href="/cart"
             className={`nav-link${pathname === "/cart" ? " active" : ""}`}
             data-testid="header-cart-link"
@@ -157,6 +166,15 @@ export function CustomerShell({ children }: { children: ReactNode }) {
 
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <WorkspaceSwitcher />
+          <Link
+            href="/profile?tab=settings"
+            className="header-icon-btn"
+            aria-label="App Settings"
+            title="App Settings & MCP"
+            data-testid="header-settings-link"
+          >
+            <SettingsIcon size={18} />
+          </Link>
           {canInstall && (
             <button
               type="button"

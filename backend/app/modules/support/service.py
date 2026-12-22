@@ -1,0 +1,637 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Literal
+from uuid import uuid4
+
+from fastapi import HTTPException, status
+from pydantic import BaseModel
+
+from app.database.db import get_connection
+
+SupportIssueCategory = Literal[
+    "FOOD_QUALITY",
+    "MISSING_ITEM",
+    "DAMAGED_PACKAGING",
+    "WRONG_ORDER",
+    "LATE_DELIVERY",
+    "OTHER",
+]
+SupportResolutionType = Literal["REFUND", "REPLACEMENT", "QUALITY_AUDIT"]
+SupportTicketStatus = Literal["OPEN", "IN_REVIEW", "RESOLVED"]
+SupportActorType = Literal["CUSTOMER", "RESTAURANT", "SYSTEM"]
+SupportEventType = Literal["CREATED", "STATUS_CHANGED", "MESSAGE", "RESOLVED"]
+
+VALID_ISSUE_CATEGORIES: tuple[str, ...] = (
+    "FOOD_QUALITY",
+    "MISSING_ITEM",
+    "DAMAGED_PACKAGING",
+    "WRONG_ORDER",
+    "LATE_DELIVERY",
+    "OTHER",
+)
+VALID_RESOLUTIONS: tuple[str, ...] = ("REFUND", "REPLACEMENT", "QUALITY_AUDIT")
+VALID_TICKET_STATUSES: tuple[str, ...] = ("OPEN", "IN_REVIEW", "RESOLVED")
+
+
+class SupportTicketTimelineStep(BaseModel):
+    key: SupportTicketStatus
+    label: str
+    detail: str
+    completed: bool
+    active: bool
+
+
+class SupportTicketEventResponse(BaseModel):
+    id: str
+    actor_type: SupportActorType
+    actor_label: str
+    event_type: SupportEventType
+    message: str
+    created_at: str
+
+
+class SupportTicketResponse(BaseModel):
+    id: str
+    order_id: str | None = None
+    restaurant_id: str | None = None
+    restaurant_name: str | None = None
+    order_status: str | None = None
+    order_grand_total: int | None = None
+    subject: str
+    issue_category: SupportIssueCategory
+    requested_resolution: SupportResolutionType
+    description: str
+    status: SupportTicketStatus
+    resolution_note: str = ""
+    timeline: list[SupportTicketTimelineStep]
+    events: list[SupportTicketEventResponse]
+    created_at: str
+    updated_at: str
+    resolved_at: str | None = None
+
+
+def _category_label(category: str) -> str:
+    return category.replace("_", " ").title()
+
+
+def _resolution_label(resolution: str) -> str:
+    return resolution.replace("_", " ").title()
+
+
+def _build_default_subject(
+    *, issue_category: str, requested_resolution: str, order_id: str | None
+) -> str:
+    cat = _category_label(issue_category)
+    if order_id:
+        return f"{cat} · Order {order_id}"
+    return f"Service Request · {cat} ({_resolution_label(requested_resolution)})"
+
+
+def _build_timeline(ticket_status: str) -> list[SupportTicketTimelineStep]:
+    st = ticket_status.upper()
+    if st == "OPEN":
+        return [
+            SupportTicketTimelineStep(
+                key="OPEN",
+                label="Request Logged",
+                detail="Received and queued for review.",
+                completed=True,
+                active=True,
+            ),
+            SupportTicketTimelineStep(
+                key="IN_REVIEW",
+                label="Under Review",
+                detail="Support and kitchen team are investigating.",
+                completed=False,
+                active=False,
+            ),
+            SupportTicketTimelineStep(
+                key="RESOLVED",
+                label="Resolved",
+                detail="Resolution shared and request closed.",
+                completed=False,
+                active=False,
+            ),
+        ]
+    if st == "IN_REVIEW":
+        return [
+            SupportTicketTimelineStep(
+                key="OPEN",
+                label="Request Logged",
+                detail="Received and queued for review.",
+                completed=True,
+                active=False,
+            ),
+            SupportTicketTimelineStep(
+                key="IN_REVIEW",
+                label="Under Review",
+                detail="Currently being reviewed by the restaurant team.",
+                completed=True,
+                active=True,
+            ),
+            SupportTicketTimelineStep(
+                key="RESOLVED",
+                label="Resolved",
+                detail="Awaiting final resolution confirmation.",
+                completed=False,
+                active=False,
+            ),
+        ]
+    return [
+        SupportTicketTimelineStep(
+            key="OPEN",
+            label="Request Logged",
+            detail="Received and queued for review.",
+            completed=True,
+            active=False,
+        ),
+        SupportTicketTimelineStep(
+            key="IN_REVIEW",
+            label="Under Review",
+            detail="Reviewed by the team.",
+            completed=True,
+            active=False,
+        ),
+        SupportTicketTimelineStep(
+            key="RESOLVED",
+            label="Resolved",
+            detail="Request has been resolved.",
+            completed=True,
+            active=True,
+        ),
+    ]
+
+
+def _get_user_display_name(conn: Any, user_id: str) -> str:
+    row = conn.execute(
+        "SELECT full_name FROM users WHERE id = ?", (user_id,)
+    ).fetchone()
+    if row and row["full_name"]:
+        return str(row["full_name"]).strip()
+    return "Customer"
+
+
+def _row_to_ticket_response(
+    conn: Any, row: Any, *, events_rows: list[Any] | None = None
+) -> SupportTicketResponse:
+    tid = str(row["id"])
+    if events_rows is None:
+        events_rows = conn.execute(
+            """
+            SELECT id, actor_type, actor_label, event_type, message, created_at
+            FROM support_ticket_events
+            WHERE ticket_id = ?
+            ORDER BY created_at ASC, id ASC
+            """,
+            (tid,),
+        ).fetchall()
+
+    events = [
+        SupportTicketEventResponse(
+            id=str(e["id"]),
+            actor_type=e["actor_type"],
+            actor_label=str(e["actor_label"]),
+            event_type=e["event_type"],
+            message=str(e["message"]),
+            created_at=str(e["created_at"]),
+        )
+        for e in events_rows
+    ]
+    if not events:
+        events = [
+            SupportTicketEventResponse(
+                id=f"evt-legacy-{tid}",
+                actor_type="CUSTOMER",
+                actor_label="Customer",
+                event_type="CREATED",
+                message=str(row["description"]),
+                created_at=str(row["created_at"]),
+            )
+        ]
+
+    row_keys = set(row.keys())
+    order_id = str(row["order_id"]) if row["order_id"] else None
+    rest_id = str(row["restaurant_id"]) if row["restaurant_id"] else None
+    rest_name = str(row["restaurant_name"]) if "restaurant_name" in row_keys and row["restaurant_name"] else None
+    order_status = str(row["order_status"]) if "order_status" in row_keys and row["order_status"] else None
+    order_grand_total = (
+        int(row["order_grand_total"])
+        if "order_grand_total" in row_keys and row["order_grand_total"] is not None
+        else None
+    )
+    raw_subject = str(row["subject"]).strip() if "subject" in row_keys and row["subject"] else ""
+    subject = raw_subject or _build_default_subject(
+        issue_category=str(row["issue_category"]),
+        requested_resolution=str(row["requested_resolution"]),
+        order_id=order_id,
+    )
+    resolution_note = (
+        str(row["resolution_note"])
+        if "resolution_note" in row_keys and row["resolution_note"] is not None
+        else ""
+    )
+    resolved_at = (
+        str(row["resolved_at"])
+        if "resolved_at" in row_keys and row["resolved_at"]
+        else None
+    )
+    ticket_status = str(row["status"])
+
+    return SupportTicketResponse(
+        id=tid,
+        order_id=order_id,
+        restaurant_id=rest_id,
+        restaurant_name=rest_name,
+        order_status=order_status,
+        order_grand_total=order_grand_total,
+        subject=subject,
+        issue_category=row["issue_category"],
+        requested_resolution=row["requested_resolution"],
+        description=str(row["description"]),
+        status=ticket_status,
+        resolution_note=resolution_note,
+        timeline=_build_timeline(ticket_status),
+        events=events,
+        created_at=str(row["created_at"]),
+        updated_at=str(row["updated_at"]),
+        resolved_at=resolved_at,
+    )
+
+
+_TICKET_SELECT_SQL = """
+    SELECT
+        t.*,
+        r.name AS restaurant_name,
+        o.status AS order_status,
+        o.grand_total AS order_grand_total
+    FROM order_support_tickets t
+    LEFT JOIN restaurants r ON r.id = t.restaurant_id
+    LEFT JOIN orders o ON o.id = t.order_id
+"""
+
+
+def _insert_event(
+    conn: Any,
+    *,
+    ticket_id: str,
+    actor_type: SupportActorType,
+    actor_label: str,
+    event_type: SupportEventType,
+    message: str,
+    created_at: str,
+) -> None:
+    evt_id = f"evt-{uuid4().hex[:10]}"
+    conn.execute(
+        """
+        INSERT INTO support_ticket_events (
+            id, ticket_id, actor_type, actor_label, event_type, message, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (evt_id, ticket_id, actor_type, actor_label, event_type, message, created_at),
+    )
+
+
+def create_support_ticket_for_user(
+    user_id: str,
+    *,
+    order_id: str | None = None,
+    issue_category: str,
+    requested_resolution: str,
+    description: str,
+    subject: str = "",
+    raw_message: str = "",
+) -> SupportTicketResponse:
+    """Create a support ticket (order-linked or general service request) with initial events."""
+    cat = issue_category.strip().upper()
+    if cat not in VALID_ISSUE_CATEGORIES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"issue_category must be one of {', '.join(VALID_ISSUE_CATEGORIES)}.",
+        )
+    res = requested_resolution.strip().upper()
+    if res not in VALID_RESOLUTIONS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"requested_resolution must be one of {', '.join(VALID_RESOLUTIONS)}.",
+        )
+    desc = description.strip()[:800]
+    if len(desc) < 5:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Please provide a description of at least 5 characters.",
+        )
+
+    cleaned_order_id = order_id.strip().upper() if order_id and order_id.strip() else None
+    now_iso = datetime.now(timezone.utc).isoformat()
+    ticket_id = f"TKT-{uuid4().hex[:8].upper()}"
+
+    with get_connection() as conn:
+        restaurant_id: str | None = None
+        if cleaned_order_id is not None:
+            order_row = conn.execute(
+                "SELECT id, user_id, restaurant_id FROM orders WHERE id = ?",
+                (cleaned_order_id,),
+            ).fetchone()
+            if order_row is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Order not found.",
+                )
+            if str(order_row["user_id"]) != str(user_id):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="You do not own this order.",
+                )
+            # Server-derived restaurant_id — never trust client input.
+            restaurant_id = str(order_row["restaurant_id"])
+
+        final_subject = (subject.strip()[:120] if subject else "") or _build_default_subject(
+            issue_category=cat,
+            requested_resolution=res,
+            order_id=cleaned_order_id,
+        )
+        customer_label = _get_user_display_name(conn, user_id)
+
+        conn.execute(
+            """
+            INSERT INTO order_support_tickets (
+                id, order_id, user_id, restaurant_id, subject, issue_category,
+                requested_resolution, description, raw_message, status,
+                resolution_note, created_at, updated_at, resolved_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', '', ?, ?, NULL)
+            """,
+            (
+                ticket_id,
+                cleaned_order_id,
+                user_id,
+                restaurant_id,
+                final_subject,
+                cat,
+                res,
+                desc,
+                (raw_message or desc)[:800],
+                now_iso,
+                now_iso,
+            ),
+        )
+        _insert_event(
+            conn,
+            ticket_id=ticket_id,
+            actor_type="CUSTOMER",
+            actor_label=customer_label,
+            event_type="CREATED",
+            message=desc,
+            created_at=now_iso,
+        )
+        system_msg = (
+            f"Ticket logged for order {cleaned_order_id} ({_resolution_label(res)} requested)."
+            if cleaned_order_id
+            else f"Service request logged ({_resolution_label(res)} requested)."
+        )
+        _insert_event(
+            conn,
+            ticket_id=ticket_id,
+            actor_type="SYSTEM",
+            actor_label="Twiggy Support",
+            event_type="STATUS_CHANGED",
+            message=system_msg,
+            created_at=now_iso,
+        )
+
+        row = conn.execute(
+            f"{_TICKET_SELECT_SQL} WHERE t.id = ?", (ticket_id,)
+        ).fetchone()
+        return _row_to_ticket_response(conn, row)
+
+
+def list_support_tickets_for_user(
+    user_id: str,
+    *,
+    order_id: str | None = None,
+    status_filter: str | None = None,
+) -> list[SupportTicketResponse]:
+    clauses = ["t.user_id = ?"]
+    params: list[Any] = [user_id]
+    if order_id and order_id.strip():
+        clauses.append("t.order_id = ?")
+        params.append(order_id.strip().upper())
+    if status_filter and status_filter.strip():
+        st = status_filter.strip().upper()
+        if st == "ACTIVE":
+            clauses.append("t.status IN ('OPEN', 'IN_REVIEW')")
+        elif st in VALID_TICKET_STATUSES:
+            clauses.append("t.status = ?")
+            params.append(st)
+
+    where_sql = " AND ".join(clauses)
+    with get_connection() as conn:
+        rows = conn.execute(
+            f"{_TICKET_SELECT_SQL} WHERE {where_sql} ORDER BY t.updated_at DESC, t.created_at DESC",
+            tuple(params),
+        ).fetchall()
+        return [_row_to_ticket_response(conn, r) for r in rows]
+
+
+def get_support_ticket_for_user(user_id: str, ticket_id: str) -> SupportTicketResponse:
+    tid = ticket_id.strip().upper()
+    with get_connection() as conn:
+        row = conn.execute(
+            f"{_TICKET_SELECT_SQL} WHERE t.id = ?", (tid,)
+        ).fetchone()
+        if row is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Support ticket not found.",
+            )
+        if str(row["user_id"]) != str(user_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not own this support ticket.",
+            )
+        return _row_to_ticket_response(conn, row)
+
+
+def add_customer_ticket_message(
+    user_id: str, ticket_id: str, message: str
+) -> SupportTicketResponse:
+    tid = ticket_id.strip().upper()
+    cleaned = message.strip()[:600]
+    if len(cleaned) < 2:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Message must be at least 2 characters.",
+        )
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM order_support_tickets WHERE id = ?", (tid,)
+        ).fetchone()
+        if row is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Support ticket not found.",
+            )
+        if str(row["user_id"]) != str(user_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not own this support ticket.",
+            )
+        if str(row["status"]) == "RESOLVED":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This support ticket is already resolved.",
+            )
+
+        customer_label = _get_user_display_name(conn, user_id)
+        _insert_event(
+            conn,
+            ticket_id=tid,
+            actor_type="CUSTOMER",
+            actor_label=customer_label,
+            event_type="MESSAGE",
+            message=cleaned,
+            created_at=now_iso,
+        )
+        conn.execute(
+            "UPDATE order_support_tickets SET updated_at = ? WHERE id = ?",
+            (now_iso, tid),
+        )
+        refreshed = conn.execute(
+            f"{_TICKET_SELECT_SQL} WHERE t.id = ?", (tid,)
+        ).fetchone()
+        return _row_to_ticket_response(conn, refreshed)
+
+
+def resolve_support_ticket_by_customer(
+    user_id: str, ticket_id: str, note: str = ""
+) -> SupportTicketResponse:
+    tid = ticket_id.strip().upper()
+    cleaned_note = note.strip()[:500]
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM order_support_tickets WHERE id = ?", (tid,)
+        ).fetchone()
+        if row is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Support ticket not found.",
+            )
+        if str(row["user_id"]) != str(user_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not own this support ticket.",
+            )
+        if str(row["status"]) == "RESOLVED":
+            refreshed = conn.execute(
+                f"{_TICKET_SELECT_SQL} WHERE t.id = ?", (tid,)
+            ).fetchone()
+            return _row_to_ticket_response(conn, refreshed)
+
+        existing_note = str(row["resolution_note"] or "") if "resolution_note" in row.keys() else ""
+        final_note = existing_note or cleaned_note or "Marked resolved by customer."
+        customer_label = _get_user_display_name(conn, user_id)
+        conn.execute(
+            """
+            UPDATE order_support_tickets
+            SET status = 'RESOLVED', resolution_note = ?, resolved_at = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (final_note, now_iso, now_iso, tid),
+        )
+        _insert_event(
+            conn,
+            ticket_id=tid,
+            actor_type="CUSTOMER",
+            actor_label=customer_label,
+            event_type="RESOLVED",
+            message=cleaned_note or "Customer marked this service request as resolved.",
+            created_at=now_iso,
+        )
+        refreshed = conn.execute(
+            f"{_TICKET_SELECT_SQL} WHERE t.id = ?", (tid,)
+        ).fetchone()
+        return _row_to_ticket_response(conn, refreshed)
+
+
+# ---------------------------------------------------------------------------
+# Restaurant Owner operational support handlers (zero customer PII exposed)
+# ---------------------------------------------------------------------------
+
+def list_support_tickets_for_restaurant(
+    restaurant_id: str,
+) -> list[SupportTicketResponse]:
+    with get_connection() as conn:
+        rows = conn.execute(
+            f"{_TICKET_SELECT_SQL} WHERE t.restaurant_id = ? ORDER BY t.updated_at DESC, t.created_at DESC",
+            (restaurant_id,),
+        ).fetchall()
+        return [_row_to_ticket_response(conn, r) for r in rows]
+
+
+def update_support_ticket_for_restaurant(
+    restaurant_id: str,
+    ticket_id: str,
+    *,
+    new_status: Literal["IN_REVIEW", "RESOLVED"],
+    resolution_note: str = "",
+) -> SupportTicketResponse:
+    tid = ticket_id.strip().upper()
+    cleaned_note = resolution_note.strip()[:500]
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM order_support_tickets WHERE id = ?", (tid,)
+        ).fetchone()
+        if row is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Support ticket not found.",
+            )
+        if str(row["restaurant_id"] or "") != str(restaurant_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This support ticket does not belong to your restaurant.",
+            )
+
+        rest_row = conn.execute(
+            "SELECT name FROM restaurants WHERE id = ?", (restaurant_id,)
+        ).fetchone()
+        actor_label = str(rest_row["name"]) if rest_row and rest_row["name"] else "Restaurant Team"
+
+        existing_note = str(row["resolution_note"] or "") if "resolution_note" in row.keys() else ""
+        final_note = cleaned_note or existing_note
+        resolved_at = now_iso if new_status == "RESOLVED" else None
+        event_type: SupportEventType = "RESOLVED" if new_status == "RESOLVED" else "STATUS_CHANGED"
+        event_msg = (
+            cleaned_note
+            if cleaned_note
+            else (
+                "Restaurant team marked this request as resolved."
+                if new_status == "RESOLVED"
+                else "Restaurant team started reviewing this request."
+            )
+        )
+
+        conn.execute(
+            """
+            UPDATE order_support_tickets
+            SET status = ?, resolution_note = ?, resolved_at = COALESCE(?, resolved_at), updated_at = ?
+            WHERE id = ?
+            """,
+            (new_status, final_note, resolved_at, now_iso, tid),
+        )
+        _insert_event(
+            conn,
+            ticket_id=tid,
+            actor_type="RESTAURANT",
+            actor_label=actor_label,
+            event_type=event_type,
+            message=event_msg,
+            created_at=now_iso,
+        )
+        refreshed = conn.execute(
+            f"{_TICKET_SELECT_SQL} WHERE t.id = ?", (tid,)
+        ).fetchone()
+        return _row_to_ticket_response(conn, refreshed)

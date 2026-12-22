@@ -140,3 +140,79 @@ export const BikeIcon = (p: IconProps) => (
     <path d="m6.5 16.5 3.5-7H8" />
   </IconBase>
 );
+
+export const SettingsIcon = (p: IconProps) => (
+  <IconBase {...p}>
+    <circle cx="12" cy="12" r="3" />
+    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+  </IconBase>
+);
+
+export const SupportIcon = (p: IconProps) => (
+  <IconBase {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <circle cx="12" cy="12" r="3.5" />
+    <path d="m14.5 9.5 3.8-3.8" />
+    <path d="m5.7 18.3 3.8-3.8" />
+    <path d="m9.5 9.5-3.8-3.8" />
+    <path d="m18.3 18.3-3.8-3.8" />
+  </IconBase>
+);
+
+export const RotateCcwIcon = (p: IconProps) => (
+  <IconBase {...p}>
+    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+    <path d="M3 3v5h5" />
+  </IconBase>
+);
+
+export const ChevronDownIcon = (p: IconProps) => (
+  <IconBase {...p}>
+    <path d="m6 9 6 6 6-6" />
+  </IconBase>
+);
+
+export const CheckIcon = (p: IconProps) => (
+  <IconBase {...p}>
+    <path d="m5 12 4.5 4.5L19 7" />
+  </IconBase>
+);
+
+export const ShieldCheckIcon = (p: IconProps) => (
+  <IconBase {...p}>
+    <path d="M12 3 4 6.5v5.3c0 4.9 3.4 8.2 8 9.2 4.6-1 8-4.3 8-9.2V6.5L12 3Z" />
+    <path d="m9 12 2 2 4-4" />
+  </IconBase>
+);
+
+export const PlusIcon = (p: IconProps) => (
+  <IconBase {...p}>
+    <path d="M12 5v14" />
+    <path d="M5 12h14" />
+  </IconBase>
+);
+
+export const FlameIcon = (p: IconProps) => (
+  <IconBase {...p}>
+    <path d="M12 3s5 4.2 5 9a5 5 0 0 1-10 0c0-2.1 1.1-4.1 2.2-5.4.3 1.4 1.3 2.2 2.2 2.2 0-2.5.6-5.8.6-5.8Z" />
+  </IconBase>
+);
+
+export const WalletIcon = (p: IconProps) => (
+  <IconBase {...p}>
+    <path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7Z" />
+    <path d="M16 12h4" />
+  </IconBase>
+);
+
+export const BoltIcon = (p: IconProps) => (
+  <IconBase {...p}>
+    <path d="M13 2 4.5 13H11l-1 9 9.5-11H13l0-9Z" />
+  </IconBase>
+);
+
+export const MessageSquareIcon = (p: IconProps) => (
+  <IconBase {...p}>
+    <path d="M21 14a3 3 0 0 1-3 3H8l-4 4V6a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3v8Z" />
+  </IconBase>
+);
