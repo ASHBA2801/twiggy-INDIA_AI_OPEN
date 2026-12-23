@@ -7,6 +7,7 @@ import { useCart } from "@/providers/cart-provider";
 import { useGenie } from "@/providers/genie-provider";
 import { usePwa } from "@/providers/pwa-provider";
 import { GenieSidePanel } from "@/components/customer/genie-side-panel";
+import { AdminNavLink } from "@/components/admin/admin-nav-link";
 import { WorkspaceSwitcher } from "@/components/workspace/workspace-switcher";
 import {
   BagIcon,
@@ -147,6 +148,7 @@ export function CustomerShell({ children }: { children: ReactNode }) {
 
         <div className="topbar-actions">
           <WorkspaceSwitcher />
+          <AdminNavLink />
           <Link
             href="/support"
             className="header-icon-btn mobile-support-icon"

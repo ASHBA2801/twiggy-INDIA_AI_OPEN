@@ -32,8 +32,10 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse, StreamingResponse
+from httpx import HTTPError
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.ai_runtime import is_agent_enabled
 from app.core.authorization import require_permission
 from app.core.permissions import Permission
 from app.core.security import AuthenticatedUser
@@ -596,7 +598,18 @@ def api_get_mcp_client_configs(
     host_only = _extract_hostname(base_url.split("://", 1)[-1].split("/", 1)[0])
     is_local_url = host_only in _LOCAL_HOSTS
 
+    agent_enabled = is_agent_enabled("mcp")
+    providers = {
+        "claude": get_claude_provider_status(),
+        "gemini": get_gemini_provider_status(),
+        "openai": get_openai_provider_status(),
+    }
+    if not agent_enabled:
+        for provider_status in providers.values():
+            provider_status["configured"] = False
+
     return {
+        "agent_enabled": agent_enabled,
         "mcp_http_url": mcp_http_url,
         "mcp_sse_url": mcp_sse_url,
         "openai_openapi_url": openapi_url,
@@ -610,11 +623,7 @@ def api_get_mcp_client_configs(
             }
             for spec in MCP_TOOL_SPECS
         ],
-        "providers": {
-            "claude": get_claude_provider_status(),
-            "gemini": get_gemini_provider_status(),
-            "openai": get_openai_provider_status(),
-        },
+        "providers": providers,
         "configs": {
             "claude_desktop": build_claude_desktop_config(
                 repo_root, token_placeholder, base_url
@@ -688,11 +697,11 @@ def api_run_mcp_client_chat(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail=str(exc),
             ) from exc
-        except RuntimeError as exc:
+        except (HTTPError, RuntimeError, ValueError):
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=str(exc),
-            ) from exc
+                detail="The AI provider could not complete the request.",
+            ) from None
 
 
 # Restaurant MCP tokens bind every request to one restaurant and are separate

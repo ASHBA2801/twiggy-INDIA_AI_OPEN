@@ -71,6 +71,10 @@ class SupportTicketResponse(BaseModel):
     resolved_at: str | None = None
 
 
+
+class AdminSupportTicketResponse(SupportTicketResponse):
+    user_id: str
+
 def _category_label(category: str) -> str:
     return category.replace("_", " ").title()
 
@@ -126,7 +130,7 @@ def _build_timeline(ticket_status: str) -> list[SupportTicketTimelineStep]:
             SupportTicketTimelineStep(
                 key="IN_REVIEW",
                 label="Under Review",
-                detail="Currently being reviewed by the restaurant team.",
+                detail="Currently being reviewed by the support or restaurant team.",
                 completed=True,
                 active=True,
             ),
@@ -600,38 +604,104 @@ def update_support_ticket_for_restaurant(
         ).fetchone()
         actor_label = str(rest_row["name"]) if rest_row and rest_row["name"] else "Restaurant Team"
 
-        existing_note = str(row["resolution_note"] or "") if "resolution_note" in row.keys() else ""
-        final_note = cleaned_note or existing_note
-        resolved_at = now_iso if new_status == "RESOLVED" else None
-        event_type: SupportEventType = "RESOLVED" if new_status == "RESOLVED" else "STATUS_CHANGED"
-        event_msg = (
-            cleaned_note
-            if cleaned_note
-            else (
-                "Restaurant team marked this request as resolved."
-                if new_status == "RESOLVED"
-                else "Restaurant team started reviewing this request."
-            )
-        )
-
-        conn.execute(
-            """
-            UPDATE order_support_tickets
-            SET status = ?, resolution_note = ?, resolved_at = COALESCE(?, resolved_at), updated_at = ?
-            WHERE id = ?
-            """,
-            (new_status, final_note, resolved_at, now_iso, tid),
-        )
-        _insert_event(
+        return _apply_ticket_staff_update(
             conn,
-            ticket_id=tid,
+            row,
+            new_status=new_status,
+            cleaned_note=cleaned_note,
             actor_type="RESTAURANT",
             actor_label=actor_label,
-            event_type=event_type,
-            message=event_msg,
-            created_at=now_iso,
+            now_iso=now_iso,
         )
-        refreshed = conn.execute(
+
+
+def _apply_ticket_staff_update(
+    conn: Any,
+    row: Any,
+    *,
+    new_status: Literal["IN_REVIEW", "RESOLVED"],
+    cleaned_note: str,
+    actor_type: SupportActorType,
+    actor_label: str,
+    now_iso: str,
+) -> SupportTicketResponse:
+    tid = str(row["id"])
+    final_note = cleaned_note or str(row["resolution_note"] or "")
+    resolved_at = now_iso if new_status == "RESOLVED" else None
+    event_type: SupportEventType = "RESOLVED" if new_status == "RESOLVED" else "STATUS_CHANGED"
+    action = (
+        "marked this request as resolved."
+        if new_status == "RESOLVED"
+        else "started reviewing this request."
+    )
+    event_label = "Restaurant team" if actor_type == "RESTAURANT" else actor_label
+
+    conn.execute(
+        """
+        UPDATE order_support_tickets
+        SET status = ?, resolution_note = ?, resolved_at = COALESCE(?, resolved_at), updated_at = ?
+        WHERE id = ?
+        """,
+        (new_status, final_note, resolved_at, now_iso, tid),
+    )
+    _insert_event(
+        conn,
+        ticket_id=tid,
+        actor_type=actor_type,
+        actor_label=actor_label,
+        event_type=event_type,
+        message=cleaned_note or f"{event_label} {action}",
+        created_at=now_iso,
+    )
+    refreshed = conn.execute(
+        f"{_TICKET_SELECT_SQL} WHERE t.id = ?", (tid,)
+    ).fetchone()
+    return _row_to_ticket_response(conn, refreshed)
+
+
+def get_support_ticket_for_admin(ticket_id: str) -> AdminSupportTicketResponse:
+    with get_connection() as conn:
+        row = conn.execute(
+            f"{_TICKET_SELECT_SQL} WHERE t.id = ?", (ticket_id.strip().upper(),)
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Support ticket not found.")
+        ticket = _row_to_ticket_response(conn, row)
+        return AdminSupportTicketResponse(**ticket.model_dump(), user_id=str(row["user_id"]))
+
+
+def update_support_ticket_for_admin(
+    ticket_id: str,
+    *,
+    new_status: Literal["IN_REVIEW", "RESOLVED"],
+    resolution_note: str = "",
+) -> AdminSupportTicketResponse:
+    tid = ticket_id.strip().upper()
+    with get_connection() as conn:
+        # Take the write lock before reading the current state on SQLite and PostgreSQL.
+        locked = conn.execute(
+            "UPDATE order_support_tickets SET status = status WHERE id = ?", (tid,)
+        )
+        if locked.rowcount != 1:
+            raise HTTPException(status_code=404, detail="Support ticket not found.")
+        row = conn.execute(
             f"{_TICKET_SELECT_SQL} WHERE t.id = ?", (tid,)
         ).fetchone()
-        return _row_to_ticket_response(conn, refreshed)
+        cleaned_note = resolution_note.strip()
+        if row["status"] == "RESOLVED":
+            if new_status != "RESOLVED" or (cleaned_note and cleaned_note != row["resolution_note"]):
+                raise HTTPException(status_code=409, detail="This support ticket is already resolved.")
+            ticket = _row_to_ticket_response(conn, row)
+        elif row["status"] == new_status and not cleaned_note:
+            ticket = _row_to_ticket_response(conn, row)
+        else:
+            ticket = _apply_ticket_staff_update(
+                conn,
+                row,
+                new_status=new_status,
+                cleaned_note=cleaned_note,
+                actor_type="SYSTEM",
+                actor_label="Twiggy Support",
+                now_iso=datetime.now(timezone.utc).isoformat(),
+            )
+        return AdminSupportTicketResponse(**ticket.model_dump(), user_id=str(row["user_id"]))

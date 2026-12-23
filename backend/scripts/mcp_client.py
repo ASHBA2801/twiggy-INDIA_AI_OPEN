@@ -37,6 +37,9 @@ from app.mcp.clients import (
     StdioSubprocessMCPTransport,
     StreamableHTTPMCPTransport,
     TwiggyMCPClientSession,
+    resolve_claude_config,
+    resolve_gemini_mcp_config,
+    resolve_openai_config,
 )
 from app.mcp.tokens import InactiveAccountError, authenticate_mcp_token_string
 
@@ -55,11 +58,17 @@ def _build_transport(args: argparse.Namespace):
 
 
 def _create_agent_client(agent_name: str, session: TwiggyMCPClientSession):
+    # Deployments with a server database honor the same controls as built-in chat.
+    # Standalone CLI installations use credentials provided by their local user.
+    local_credentials = not (os.getenv("DATABASE_URL") or os.getenv("TWIGGY_DB_PATH"))
     if agent_name == "claude":
-        return ClaudeMCPAgentClient(session)
+        config = resolve_claude_config(local_credentials=True) if local_credentials else None
+        return ClaudeMCPAgentClient(session, config=config)
     if agent_name == "gemini":
-        return GeminiMCPAgentClient(session)
-    return OpenAIMCPAgentClient(session)
+        config = resolve_gemini_mcp_config(local_credentials=True) if local_credentials else None
+        return GeminiMCPAgentClient(session, config=config)
+    config = resolve_openai_config(local_credentials=True) if local_credentials else None
+    return OpenAIMCPAgentClient(session, config=config)
 
 
 def main() -> int:

@@ -726,3 +726,27 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
   - `cd frontend && npm test` — failed under Node 24 because `node --test tests/` treats the directory as a module. `node --test tests/*.test.mjs` — 6 passed, with the existing module-type warning.
   - `cd frontend && npm run typecheck` — passed. `npm run build` — passed, generating all 36 pages.
 - **Notes / Open Items:** Restaurant links contain credentials. Deployments must redact `/api/mcp/restaurant/connect/{token}` paths in infrastructure logs. Hosted agents require a publicly reachable HTTPS deployment.
+
+
+## [2026-12-23 06:22 UTC] Platform Administration and AI Controls
+
+- **Summary:** Added allowlisted platform administration, account and support operations, system health, and persistent controls for server-run Genie and MCP AI providers and agents. Session authorization reads current database state to enforce account deactivation and revocation across instances.
+- **Files Created:**
+  - `backend/app/modules/admin/{__init__,authorization,schemas,router,ai}.py` — admin authorization, models, operations, and AI control routes.
+  - `backend/app/core/ai_runtime.py` — provider/agent settings and Fernet-encrypted managed credentials.
+  - `backend/migrations/20261223_020000_admin_ai_controls.sql` — provider and agent configuration tables.
+  - `backend/tests/test_admin.py`, `backend/tests/test_admin_ai.py` — admin operations and AI controls tests.
+  - `frontend/src/app/(authenticated)/admin/page.tsx` — admin route.
+  - `frontend/src/components/admin/{admin-console.tsx,admin-operations.tsx,admin-ui.tsx,admin-ai.tsx,admin-nav-link.tsx,admin.module.css}` — administration interface, navigation, and styling.
+  - `frontend/src/hooks/use-admin-access.ts`, `frontend/src/types/admin.ts` — access hook and admin API types.
+- **Files Modified:**
+  - `backend/.env.example`, `backend/app/core/config.py`, `backend/requirements.txt` — admin and encryption configuration and cryptography dependency.
+  - `backend/app/database/db.py`, `backend/app/main.py` — base schemas and admin router registration.
+  - `backend/app/core/cache.py`, `backend/app/modules/cache/router.py`, `backend/app/modules/auth/sessions.py` — authoritative session validation, throttled activity writes, and cache handling.
+  - `backend/app/modules/support/service.py` — customer-visible admin ticket status and resolution events.
+  - `backend/app/agent/{llm_service,router}.py`, `backend/app/mcp/{router,clients/claude_client,clients/gemini_client,clients/openai_client}.py`, `backend/scripts/mcp_client.py` — runtime AI provider and agent controls.
+  - `backend/tests/test_google_auth_sessions_cache.py` — updated session/cache verification.
+  - `frontend/src/components/customer/customer-shell.tsx`, `frontend/src/components/delivery/delivery-portal-shell.tsx`, `frontend/src/components/restaurant/{handler-portal-shell,owner-portal-shell}.tsx` — admin navigation for allowed users.
+  - `README.md`, `ARCHITECTURE.md`, `AgentLogs.md` — setup, architecture, and change record.
+- **Verification:** Backend `python -m pytest tests` — 144 passed on isolated SQLite; targeted 12 passed after timing-sensitive test clock correction. Provider HTTP was mocked. `git diff --check` passed. Frontend `npm run typecheck` passed; `node --test tests/*.test.mjs` passed 6/6. `npm test` failed under Node 24 because the directory argument is treated as a module (existing issue). Frontend `npm run build` passed (37 pages). Chromium production smoke passed on isolated SQLite for signed-out and non-admin denial, admin link, health, user search/deactivation/session revocation/reactivation, reviews filter, complaint timeline/status, agent/provider switches, key save/remove/reset, and 390px mobile.
+- **Notes / Open Items:** PostgreSQL migration not live-tested. Existing Starlette/httpx TestClient deprecation warning. A completely unavailable database can block authentication before admin health is reached; a metrics query failure after authorization reports degraded health.

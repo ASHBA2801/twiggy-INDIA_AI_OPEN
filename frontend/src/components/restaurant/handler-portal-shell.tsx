@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
+import { AdminNavLink } from "@/components/admin/admin-nav-link";
 import { WorkspaceSwitcher } from "@/components/workspace/workspace-switcher";
 
 const NAV_ITEMS = [
@@ -90,6 +91,7 @@ export function HandlerPortalShell({ children }: { children: ReactNode }) {
 
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <WorkspaceSwitcher />
+          <AdminNavLink />
           {activeMembership.role === "OWNER" && (
             <Link href="/restaurant/owner" className="btn-secondary" style={{ minHeight: 36, padding: "0 12px", fontSize: 12.5 }}>
               Owner Console

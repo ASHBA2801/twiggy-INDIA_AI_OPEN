@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import UUID
 
 from dotenv import load_dotenv
 
@@ -24,12 +25,20 @@ def _parse_cors_origins(raw: str) -> tuple[str, ...]:
     return tuple(origin.strip() for origin in raw.split(",") if origin.strip())
 
 
+def _parse_admin_user_ids(raw: str) -> frozenset[str]:
+    try:
+        return frozenset(str(UUID(entry.strip())) for entry in raw.split(",") if entry.strip())
+    except ValueError:
+        raise ValueError("TWIGGY_ADMIN_USER_IDS must contain only comma-separated user UUIDs.") from None
+
+
 @dataclass(frozen=True)
 class Settings:
     app_name: str = "Twiggy"
     environment: str = os.getenv("TWIGGY_ENV", "development")
     api_prefix: str = "/api"
     secret_key: str = os.getenv("TWIGGY_SECRET_KEY", "")
+    admin_user_ids: frozenset[str] = _parse_admin_user_ids(os.getenv("TWIGGY_ADMIN_USER_IDS", ""))
     access_token_ttl_seconds: int = int(
         os.getenv("TWIGGY_TOKEN_TTL_SECONDS", "86400")
     )

@@ -111,7 +111,7 @@ def clear_cache(
 
     if req.scope in ("user", "all"):
         cleared_entries += invalidate_user_cache(str(user.id))
-        cleared_namespaces.extend(["user_profile", "user_memberships", "auth_session"])
+        cleared_namespaces.extend(["user_profile", "user_memberships"])
 
     if req.scope in ("catalog", "all"):
         if req.restaurant_id:

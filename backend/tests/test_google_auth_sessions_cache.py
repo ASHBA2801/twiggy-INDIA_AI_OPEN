@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import time
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -376,7 +376,9 @@ def test_session_absolute_expiry_and_sliding_idle_expiry(
     isolated_client: TestClient, monkeypatch
 ):
     # 1. Absolute expiry test
-    monkeypatch.setenv("TWIGGY_TOKEN_TTL_SECONDS", "1")
+    token_time = datetime.now(timezone.utc).timestamp()
+    monkeypatch.setattr("app.core.security.time", SimpleNamespace(time=lambda: token_time))
+    monkeypatch.setenv("TWIGGY_TOKEN_TTL_SECONDS", "60")
     monkeypatch.setenv("TWIGGY_SESSION_IDLE_TIMEOUT_SECONDS", "60")
     r_abs = isolated_client.post(
         "/api/auth/login",
@@ -386,7 +388,7 @@ def test_session_absolute_expiry_and_sliding_idle_expiry(
     tok_abs = r_abs.json()["access_token"]
     assert isolated_client.get("/api/auth/me", headers=_auth_header(tok_abs)).status_code == 200
 
-    time.sleep(1.15)
+    token_time += 61
     r_abs_exp = isolated_client.get("/api/auth/me", headers=_auth_header(tok_abs))
     assert r_abs_exp.status_code == 401
     assert r_abs_exp.headers.get("x-session-status") == "expired"
@@ -402,14 +404,13 @@ def test_session_absolute_expiry_and_sliding_idle_expiry(
     tok_idle = r_idle.json()["access_token"]
     sid_idle = r_idle.json()["session"]["session_id"]
 
-    # Backdate idle_expires_at in DB and clear session cache to simulate inactivity without long sleeps
+    # Backdate idle_expires_at in DB to simulate inactivity without long sleeps.
     past_iso = (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat()
     with get_connection() as conn:
         conn.execute(
             "UPDATE user_sessions SET idle_expires_at = ? WHERE id = ?",
             (past_iso, sid_idle),
         )
-    app_cache.clear_all()
 
     r_idle_exp = isolated_client.get("/api/auth/me", headers=_auth_header(tok_idle))
     assert r_idle_exp.status_code == 401

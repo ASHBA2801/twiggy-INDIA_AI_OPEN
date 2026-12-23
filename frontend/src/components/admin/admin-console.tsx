@@ -1,0 +1,154 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import {
+  ArrowLeftIcon, BoltIcon, MessageSquareIcon, RotateCcwIcon, ShieldCheckIcon, StarIcon, UserIcon,
+} from "@/components/customer/icons";
+import { useAdminAccess } from "@/hooks/use-admin-access";
+import { useAuth } from "@/hooks/use-auth";
+import type { AdminHealth } from "@/types/admin";
+import { AdminComplaints, AdminReviews, AdminUsers } from "./admin-operations";
+import { AdminAi } from "./admin-ai";
+import { Badge, RequestError, formatCount, useAdminResource } from "./admin-ui";
+import styles from "./admin.module.css";
+
+const SECTIONS = [
+  { id: "overview", label: "Overview", icon: BoltIcon },
+  { id: "users", label: "Users", icon: UserIcon },
+  { id: "reviews", label: "Reviews", icon: StarIcon },
+  { id: "complaints", label: "Complaints", icon: MessageSquareIcon },
+  { id: "ai", label: "AI settings", icon: ShieldCheckIcon },
+] as const;
+
+const METRICS = [
+  { label: "Users", fields: [["Total users", "users_total"], ["Active users", "users_active"], ["Active sessions", "sessions_active"]] },
+  { label: "Marketplace", fields: [["Restaurants", "restaurants_total"], ["Orders", "orders_total"], ["Reviews", "reviews_total"]] },
+  { label: "Complaints", fields: [["Open", "complaints_open"], ["In review", "complaints_in_review"], ["Resolved", "complaints_resolved"]] },
+] as const;
+
+function uptimeLabel(seconds: number) {
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  if (days) return `${days}d ${hours % 24}h`;
+  if (hours) return `${hours}h ${minutes % 60}m`;
+  return `${minutes}m`;
+}
+
+function Overview({ token }: { token: string }) {
+  const { data, failed, pending, reload } = useAdminResource<AdminHealth>(token, "/health");
+
+  return (
+    <section className={styles.section} aria-labelledby="health-heading">
+      <div className={styles.sectionHeading}>
+        <div><h2 id="health-heading">System health</h2><p>Service status and activity across Twiggy.</p></div>
+        <button type="button" className={styles.secondary} disabled={pending} onClick={reload}>
+          <RotateCcwIcon size={15} /> Refresh
+        </button>
+      </div>
+      {failed && <RequestError message="System health could not be loaded." retry={reload} />}
+      {pending && !data && <p className={styles.empty} role="status">Checking system health…</p>}
+      {data && (
+        <>
+          <div className={styles.healthGrid} aria-busy={pending}>
+            <div className={styles.healthItem}>
+              <span>Application</span>
+              <Badge tone={data.status === "ok" ? "brand" : "danger"}>
+                {data.status === "ok" ? "Operational" : "Degraded"}
+              </Badge>
+            </div>
+            <div className={styles.healthItem}>
+              <span>Database</span>
+              <Badge tone={data.database === "ok" ? "brand" : "danger"}>
+                {data.database === "ok" ? "Connected" : "Unavailable"}
+              </Badge>
+            </div>
+            <div className={styles.healthItem}><span>Uptime</span><strong>{uptimeLabel(data.uptime_seconds)}</strong></div>
+          </div>
+          {data.database === "unavailable" && <p role="status" className={styles.notice}>Activity counts are unavailable while the database is offline.</p>}
+          <div className={styles.statGrid}>
+            {METRICS.map((group) => (
+              <article className={styles.card} key={group.label}>
+                <h3>{group.label}</h3>
+                <dl className={styles.metrics}>
+                  {group.fields.map(([label, key]) => (
+                    <div key={key}><dt>{label}</dt><dd>{formatCount(data[key])}</dd></div>
+                  ))}
+                </dl>
+              </article>
+            ))}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function Dashboard({ token }: { token: string }) {
+  const [section, setSection] = useState<(typeof SECTIONS)[number]["id"]>("overview");
+  const { user } = useAuth();
+
+  return (
+    <div className={styles.frame}>
+      <header className={styles.topbar}>
+        <div className={styles.topbarInner}>
+          <Link href="/restaurants" className={styles.brandLink}>
+            <span className={styles.brandIcon}><ShieldCheckIcon size={22} /></span>
+            <span>Twiggy</span>
+          </Link>
+          <Link href="/restaurants" className={styles.secondary}><ArrowLeftIcon size={16} /> Back to Twiggy</Link>
+        </div>
+      </header>
+
+      <main className={styles.workspace}>
+        <div className={styles.pageHeading}>
+          <h1>Admin console</h1>
+        </div>
+        <div className={styles.layout}>
+          <nav className={styles.nav} aria-label="Admin sections">
+            {SECTIONS.map(({ id, label, icon: Icon }) => (
+              <button key={id} type="button" aria-current={section === id ? "true" : undefined}
+                onClick={() => setSection(id)}>
+                <Icon size={18} /> {label}
+              </button>
+            ))}
+          </nav>
+          <div className={styles.content}>
+            {section === "overview" && <Overview token={token} />}
+            {section === "users" && <AdminUsers token={token} currentUserId={user?.id} />}
+            {section === "reviews" && <AdminReviews token={token} />}
+            {section === "complaints" && <AdminComplaints token={token} />}
+            {section === "ai" && <AdminAi token={token} />}
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+export function AdminConsole() {
+  const { access, token, retry } = useAdminAccess();
+  if (access === "allowed" && token) return <Dashboard key={token} token={token} />;
+
+  return (
+    <main className={styles.guard}>
+      <div className={styles.card}>
+        <span className={styles.brandIcon}><ShieldCheckIcon size={23} /></span>
+        <h1>Admin console</h1>
+        {access === "checking" && <p role="status">Checking administrator access…</p>}
+        {access === "signed-out" && (
+          <><p>Sign in to continue.</p><Link className={styles.primary} href="/login">Sign in</Link></>
+        )}
+        {access === "denied" && (
+          <><p>Administrator access is required.</p><Link className={styles.secondary} href="/restaurants">Back to Twiggy</Link></>
+        )}
+        {access === "error" && (
+          <><p role="alert">Administrator access could not be verified.</p>
+            <button type="button" className={styles.secondary} onClick={retry}>Try again</button></>
+        )}
+      </div>
+    </main>
+  );
+}

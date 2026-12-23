@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
+import { AdminNavLink } from "@/components/admin/admin-nav-link";
 import { WorkspaceSwitcher } from "@/components/workspace/workspace-switcher";
 import { MorningStockModal } from "@/components/restaurant/morning-stock-modal";
 
@@ -146,6 +147,7 @@ export function OwnerPortalShell({ children }: { children: ReactNode }) {
 
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <WorkspaceSwitcher />
+          <AdminNavLink />
           <button
             type="button"
             className="btn-ghost"

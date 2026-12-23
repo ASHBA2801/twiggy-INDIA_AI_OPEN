@@ -77,6 +77,7 @@ from app.agent.recommendation_service import (
     recommend_food,
     GenieFoodFilters,
 )
+from app.core.ai_runtime import is_agent_enabled
 from app.core.authorization import require_permission
 from app.core.permissions import Permission
 from app.core.security import AuthenticatedUser
@@ -512,6 +513,8 @@ def genie_recommendations(
     ),
 ) -> GenieRecommendationsOverviewResponse:
     """Return personalized initial dish picks, memory summary, saved history, and provider status."""
+    if not is_agent_enabled("genie"):
+        raise HTTPException(503, "Genie is currently unavailable.")
     _ensure_mcp_allowed(user, "get_menu")
     uid = str(user.id)
     ctx = load_user_recommendation_context(uid)
@@ -569,6 +572,8 @@ def genie_confirm_action(
     ),
 ) -> GenieChatResponse:
     """Approve or decline a pending permission-gated Genie action owned by this user."""
+    if payload.decision == "APPROVE" and not is_agent_enabled("genie"):
+        raise HTTPException(503, "Genie is currently unavailable.")
     uid = str(user.id)
     with get_connection() as conn:
         row = conn.execute(
@@ -630,6 +635,8 @@ def genie_chat(
     ),
 ) -> GenieChatResponse:
     """Personal customer Genie assistant routed strictly through the 8 MCP customer tools."""
+    if not is_agent_enabled("genie"):
+        raise HTTPException(503, "Genie is currently unavailable.")
     text = payload.message.strip()
     lower = text.lower()
     uid = str(user.id)

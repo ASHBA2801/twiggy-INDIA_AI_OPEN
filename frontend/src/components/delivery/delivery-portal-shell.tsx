@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
+import { AdminNavLink } from "@/components/admin/admin-nav-link";
 import { WorkspaceSwitcher } from "@/components/workspace/workspace-switcher";
 
 const NAV_ITEMS = [
@@ -85,6 +86,7 @@ export function DeliveryPortalShell({ children }: { children: ReactNode }) {
 
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <WorkspaceSwitcher />
+          <AdminNavLink />
           <button
             type="button"
             className="btn-ghost"

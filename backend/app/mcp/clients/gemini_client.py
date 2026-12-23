@@ -11,11 +11,12 @@ Connects Gemini to Twiggy's Customer MCP Server through `TwiggyMCPClientSession`
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
 
+from app.core.ai_runtime import is_agent_enabled, resolve_provider_api_key
 from app.mcp.clients.base import (
     MCPAgentRunResult,
     MCPToolCallRecord,
@@ -45,12 +46,12 @@ _ALLOWED_SCHEMA_KEYS = {
 
 
 class GeminiMCPConfigError(RuntimeError):
-    """Raised when GEMINI_API_KEY is missing."""
+    """Raised when the agent or provider credential is unavailable."""
 
 
 @dataclass(frozen=True)
 class GeminiMCPConfig:
-    api_key: str
+    api_key: str = field(repr=False)
     model: str
     fallback_models: tuple[str, ...]
     timeout_seconds: float
@@ -67,7 +68,7 @@ def _dedupe(items: list[str]) -> list[str]:
     return out
 
 
-def resolve_gemini_mcp_config() -> GeminiMCPConfig:
+def resolve_gemini_mcp_config(*, local_credentials: bool = False) -> GeminiMCPConfig:
     raw_timeout = os.getenv("MCP_LLM_TIMEOUT_SECONDS", "20.0").strip()
     try:
         timeout = max(1.0, min(60.0, float(raw_timeout)))
@@ -87,7 +88,11 @@ def resolve_gemini_mcp_config() -> GeminiMCPConfig:
         )
     )
     return GeminiMCPConfig(
-        api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+        api_key=(
+            os.getenv("GEMINI_API_KEY", "").strip()
+            if local_credentials
+            else resolve_provider_api_key("gemini")
+        ),
         model=primary,
         fallback_models=fallbacks,
         timeout_seconds=timeout,
@@ -213,17 +218,18 @@ class GeminiMCPAgentClient:
         max_tool_rounds: int = 6,
     ) -> None:
         self._session = mcp_session
-        self._config = config or resolve_gemini_mcp_config()
+        self._config = config
         self._transport = http_transport
         self._max_tool_rounds = max(1, min(10, int(max_tool_rounds)))
 
     def _post_with_model_fallback(
         self,
         client: httpx.Client,
+        config: GeminiMCPConfig,
         headers: dict[str, str],
         body: dict[str, Any],
     ) -> tuple[str, dict[str, Any]]:
-        candidates = _dedupe([self._config.model, *self._config.fallback_models])
+        candidates = _dedupe([config.model, *config.fallback_models])
         last_error = "Gemini API request failed."
         for idx, model in enumerate(candidates):
             url = f"{GEMINI_API_BASE}/{model}:generateContent"
@@ -233,7 +239,7 @@ class GeminiMCPAgentClient:
                 continue
             if resp.status_code >= 400:
                 raise RuntimeError(
-                    f"Gemini API error HTTP {resp.status_code} ({model}): {resp.text[:240]}"
+                    f"Gemini API error HTTP {resp.status_code} ({model})"
                 )
             return model, resp.json()
         raise RuntimeError(last_error)
@@ -245,9 +251,12 @@ class GeminiMCPAgentClient:
         history: list[dict[str, str]] | None = None,
         system_prompt: str | None = None,
     ) -> MCPAgentRunResult:
-        if not self._config.api_key:
+        if self._config is None and not is_agent_enabled("mcp"):
+            raise GeminiMCPConfigError("Twiggy built-in MCP chat is unavailable.")
+        config = self._config or resolve_gemini_mcp_config()
+        if not config.api_key:
             raise GeminiMCPConfigError(
-                "GEMINI_API_KEY is not configured in backend/.env."
+                "Gemini API credentials are unavailable."
             )
 
         if not self._session.initialized:
@@ -259,16 +268,16 @@ class GeminiMCPAgentClient:
             raise ValueError("user_message must not be empty.")
 
         headers = {
-            "x-goog-api-key": self._config.api_key,
+            "x-goog-api-key": config.api_key,
             "Content-Type": "application/json",
         }
         all_tool_calls: list[MCPToolCallRecord] = []
-        model_used = self._config.model
+        model_used = config.model
         rounds = 0
         final_text = ""
 
         with httpx.Client(
-            timeout=self._config.timeout_seconds, transport=self._transport
+            timeout=config.timeout_seconds, transport=self._transport
         ) as client:
             for round_idx in range(1, self._max_tool_rounds + 1):
                 rounds = round_idx
@@ -281,7 +290,7 @@ class GeminiMCPAgentClient:
                     "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}},
                     "generationConfig": {"temperature": 0.2},
                 }
-                model_used, data = self._post_with_model_fallback(client, headers, body)
+                model_used, data = self._post_with_model_fallback(client, config, headers, body)
                 candidates = data.get("candidates") or []
                 if not candidates or not isinstance(candidates[0], dict):
                     raise ValueError("Malformed Gemini response: missing candidates.")

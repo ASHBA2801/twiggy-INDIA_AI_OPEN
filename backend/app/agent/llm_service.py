@@ -1,7 +1,6 @@
 """Genie LLM provider service: Gemini Flash-Lite primary with OpenRouter failsafe.
 
-All API keys are read dynamically from the environment at call time (server-side only,
-never exposed to the frontend or placed in URL query strings).
+Provider credentials are resolved at call time from server runtime settings.
 
 When neither provider is configured or both fail/timeout, the orchestrator returns
 `(None, fallback_triggered, errors)` so `app.agent.router` seamlessly uses the
@@ -23,6 +22,8 @@ from typing import Any, Literal
 
 import httpx
 
+from app.core.ai_runtime import is_agent_enabled, resolve_provider_api_key
+
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
 
@@ -38,9 +39,9 @@ OPENROUTER_FALLBACK_MODEL = "openrouter/free"
 
 @dataclass(frozen=True)
 class LLMConfig:
-    gemini_api_key: str
+    gemini_api_key: str = field(repr=False)
     gemini_model: str
-    openrouter_api_key: str
+    openrouter_api_key: str = field(repr=False)
     openrouter_model: str
     timeout_seconds: float
 
@@ -55,17 +56,17 @@ class LLMDecisionResult:
 
 
 def resolve_llm_config() -> LLMConfig:
-    """Resolve LLM settings dynamically so runtime env overrides & tests take effect immediately."""
+    """Resolve current provider credentials and deployment model defaults."""
     raw_timeout = os.getenv("GENIE_LLM_TIMEOUT_SECONDS", "6.0").strip()
     try:
         timeout = max(0.5, min(30.0, float(raw_timeout)))
     except ValueError:
         timeout = 6.0
     return LLMConfig(
-        gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+        gemini_api_key=resolve_provider_api_key("gemini"),
         gemini_model=os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip()
         or DEFAULT_GEMINI_MODEL,
-        openrouter_api_key=os.getenv("OPENROUTER_API_KEY", "").strip(),
+        openrouter_api_key=resolve_provider_api_key("openrouter"),
         openrouter_model=os.getenv(
             "OPENROUTER_MODEL", DEFAULT_OPENROUTER_MODEL
         ).strip()
@@ -283,6 +284,8 @@ def generate_genie_llm_decision(
 
     Returns `(decision_or_none, fallback_triggered, safe_error_summaries)`.
     """
+    if not is_agent_enabled("genie"):
+        return None, True, []
     cfg = resolve_llm_config()
     errors: list[str] = []
     fallback_triggered = False

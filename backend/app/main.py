@@ -9,6 +9,7 @@ from app.core.config import settings
 from app.database.db import init_db
 from app.database.seed import seed_db
 from app.mcp.router import router as mcp_router
+from app.modules.admin.router import router as admin_router
 from app.modules.auth.router import router as auth_router
 from app.modules.cache.router import router as cache_router
 from app.modules.carts.router import router as carts_router
@@ -20,6 +21,7 @@ from app.modules.restaurants.router import router as restaurants_router
 from app.modules.support.router import router as support_router
 
 _NO_STORE_PREFIXES = (
+    "/api/admin/",
     "/api/auth/",
     "/api/cache/",
     "/api/customer/cart",
@@ -68,6 +70,7 @@ def create_app() -> FastAPI:
 
     # Auth + Cache + Customer domain + Restaurant Owner/Handler + Delivery Partner portals
     app.include_router(auth_router, prefix=settings.api_prefix)
+    app.include_router(admin_router, prefix=settings.api_prefix)
     app.include_router(cache_router, prefix=settings.api_prefix)
     app.include_router(restaurants_router, prefix=settings.api_prefix)
     app.include_router(restaurant_portal_router, prefix=settings.api_prefix)

@@ -13,11 +13,12 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
 
+from app.core.ai_runtime import is_agent_enabled, resolve_provider_api_key
 from app.mcp.clients.base import (
     MCPAgentRunResult,
     MCPToolCallRecord,
@@ -33,18 +34,18 @@ OPENAI_MCP_SYSTEM_PROMPT = _build_default_mcp_system_prompt("ChatGPT")
 
 
 class OpenAIMCPConfigError(RuntimeError):
-    """Raised when OPENAI_API_KEY is missing."""
+    """Raised when the agent or provider credential is unavailable."""
 
 
 @dataclass(frozen=True)
 class OpenAIMCPConfig:
-    api_key: str
+    api_key: str = field(repr=False)
     model: str
     base_url: str
     timeout_seconds: float
 
 
-def resolve_openai_config() -> OpenAIMCPConfig:
+def resolve_openai_config(*, local_credentials: bool = False) -> OpenAIMCPConfig:
     raw_timeout = os.getenv("MCP_LLM_TIMEOUT_SECONDS", "20.0").strip()
     try:
         timeout = max(1.0, min(60.0, float(raw_timeout)))
@@ -55,7 +56,11 @@ def resolve_openai_config() -> OpenAIMCPConfig:
         or DEFAULT_OPENAI_BASE_URL
     )
     return OpenAIMCPConfig(
-        api_key=os.getenv("OPENAI_API_KEY", "").strip(),
+        api_key=(
+            os.getenv("OPENAI_API_KEY", "").strip()
+            if local_credentials
+            else resolve_provider_api_key("openai")
+        ),
         model=os.getenv("OPENAI_MODEL", DEFAULT_OPENAI_MODEL).strip()
         or DEFAULT_OPENAI_MODEL,
         base_url=base_url,
@@ -120,7 +125,7 @@ class OpenAIMCPAgentClient:
         max_tool_rounds: int = 6,
     ) -> None:
         self._session = mcp_session
-        self._config = config or resolve_openai_config()
+        self._config = config
         self._transport = http_transport
         self._max_tool_rounds = max(1, min(10, int(max_tool_rounds)))
 
@@ -131,9 +136,12 @@ class OpenAIMCPAgentClient:
         history: list[dict[str, str]] | None = None,
         system_prompt: str | None = None,
     ) -> MCPAgentRunResult:
-        if not self._config.api_key:
+        if self._config is None and not is_agent_enabled("mcp"):
+            raise OpenAIMCPConfigError("Twiggy built-in MCP chat is unavailable.")
+        config = self._config or resolve_openai_config()
+        if not config.api_key:
             raise OpenAIMCPConfigError(
-                "OPENAI_API_KEY is not configured in backend/.env."
+                "OpenAI API credentials are unavailable."
             )
 
         if not self._session.initialized:
@@ -148,9 +156,9 @@ class OpenAIMCPAgentClient:
         if len(messages) < 2:
             raise ValueError("user_message must not be empty.")
 
-        endpoint = f"{self._config.base_url}/chat/completions"
+        endpoint = f"{config.base_url}/chat/completions"
         headers = {
-            "Authorization": f"Bearer {self._config.api_key}",
+            "Authorization": f"Bearer {config.api_key}",
             "Content-Type": "application/json",
         }
         all_tool_calls: list[MCPToolCallRecord] = []
@@ -158,12 +166,12 @@ class OpenAIMCPAgentClient:
         final_text = ""
 
         with httpx.Client(
-            timeout=self._config.timeout_seconds, transport=self._transport
+            timeout=config.timeout_seconds, transport=self._transport
         ) as client:
             for round_idx in range(1, self._max_tool_rounds + 1):
                 rounds = round_idx
                 body = {
-                    "model": self._config.model,
+                    "model": config.model,
                     "messages": messages,
                     "tools": openai_tools,
                     "tool_choice": "auto",
@@ -172,7 +180,7 @@ class OpenAIMCPAgentClient:
                 resp = client.post(endpoint, headers=headers, json=body)
                 if resp.status_code >= 400:
                     raise RuntimeError(
-                        f"OpenAI API error HTTP {resp.status_code}: {resp.text[:240]}"
+                        f"OpenAI API error HTTP {resp.status_code}"
                     )
                 data = resp.json()
                 choices = data.get("choices") or []
@@ -251,7 +259,7 @@ class OpenAIMCPAgentClient:
 
         return MCPAgentRunResult(
             provider="openai",
-            model=self._config.model,
+            model=config.model,
             reply=final_text,
             tool_calls=all_tool_calls,
             rounds=rounds,

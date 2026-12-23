@@ -3,7 +3,7 @@
 Design invariants:
 - Every key is automatically scoped to the active database (`TWIGGY_DB_PATH` or
   `DATABASE_URL`) so isolated pytest temp databases never cross-contaminate.
-- Every user-specific entry is tagged with `user:{user_id}` and/or `session:{session_id}`
+- Every user-specific entry is tagged with `user:{user_id}`
   so logout, session revocation, and profile/address edits evict stale data immediately.
 - Every restaurant/menu/stock entry is tagged with `catalog` and `restaurant:{restaurant_id}`
   so menu updates, stock changes, orders, cancellations, reviews, and kitchen toggles
@@ -257,11 +257,6 @@ app_cache = TwiggyCache(
 def invalidate_user_cache(user_id: str) -> int:
     """Evict all cached entries scoped to a single user (profile, coords, sessions, views)."""
     return app_cache.invalidate_tag(f"user:{user_id}")
-
-
-def invalidate_session_cache(session_id: str) -> int:
-    """Evict a single session's cached auth lookup immediately."""
-    return app_cache.invalidate_tag(f"session:{session_id}")
 
 
 def invalidate_restaurant_cache(restaurant_id: str | None = None) -> int:

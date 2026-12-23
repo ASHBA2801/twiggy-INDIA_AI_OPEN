@@ -19,13 +19,11 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException, status
 
-from app.core.cache import app_cache, invalidate_session_cache, invalidate_user_cache
+from app.core.cache import invalidate_user_cache
 from app.core.config import settings
 from app.core.permissions import AccountType
 from app.database.db import get_connection
 
-_SESSION_CACHE_NAMESPACE = "auth_session"
-_SESSION_CACHE_TTL_SECONDS = 30.0
 _TOUCH_THROTTLE_SECONDS = 15.0
 
 
@@ -179,8 +177,14 @@ def create_session(
     clean_ip = (ip_address or "")[:64]
     max_active = get_session_max_active()
 
-    evicted_sids: list[str] = []
     with get_connection() as conn:
+        # Serialize session creation with account activity changes.
+        active_account = conn.execute(
+            "UPDATE users SET is_active = is_active WHERE id = ? AND is_active = 1",
+            (str(user.id),),
+        )
+        if active_account.rowcount != 1:
+            raise HTTPException(status_code=403, detail="Account is inactive.")
         # Mark already-expired active rows for this user before counting active slots
         conn.execute(
             """
@@ -232,14 +236,10 @@ def create_session(
                     """,
                     (now_iso, old_sid),
                 )
-                evicted_sids.append(old_sid)
 
         row = conn.execute(
             "SELECT * FROM user_sessions WHERE id = ?", (session_id,)
         ).fetchone()
-
-    for old_sid in evicted_sids:
-        invalidate_session_cache(old_sid)
 
     return token, _serialize_session(row, now=now, current_session_id=session_id)
 
@@ -249,74 +249,13 @@ def validate_and_touch_session(
     user_id: str,
     raw_token: str,
 ) -> Any:
-    """Validate a session-backed token against cache/DB and extend its sliding idle expiry."""
+    """Validate the current DB state so revocations apply across workers."""
     from app.core.security import AuthenticatedUser, InvalidTokenError
 
     token_hash = hash_session_token(raw_token)
     now = datetime.now(timezone.utc)
     now_iso = now.isoformat()
     idle_ttl = get_session_idle_timeout_seconds()
-
-    cached_hit, cached_record = app_cache.get(_SESSION_CACHE_NAMESPACE, session_id)
-    if cached_hit and cached_record is not None:
-        if cached_record["user_id"] != user_id or not hmac.compare_digest(
-            cached_record["token_hash"], token_hash
-        ):
-            raise InvalidTokenError("Invalid session token.", reason="invalid")
-
-        expires_dt = _parse_iso(cached_record["expires_at"])
-        idle_dt = _parse_iso(cached_record["idle_expires_at"])
-        if expires_dt <= now:
-            invalidate_session_cache(session_id)
-            raise InvalidTokenError("Your session has expired. Please sign in again.", reason="expired")
-        if idle_dt <= now:
-            invalidate_session_cache(session_id)
-            raise InvalidTokenError(
-                "Your session expired due to inactivity. Please sign in again.",
-                reason="idle_expired",
-            )
-
-        last_act_dt = _parse_iso(cached_record["last_activity_at"])
-        should_touch = (
-            idle_ttl <= 30
-            or (now - last_act_dt).total_seconds() >= _TOUCH_THROTTLE_SECONDS
-        )
-        if should_touch:
-            new_idle_dt = min(now + timedelta(seconds=idle_ttl), expires_dt)
-            new_idle_iso = new_idle_dt.isoformat()
-            with get_connection() as conn:
-                conn.execute(
-                    """
-                    UPDATE user_sessions
-                    SET last_activity_at = ?, idle_expires_at = ?
-                    WHERE id = ? AND revoked_at IS NULL
-                    """,
-                    (now_iso, new_idle_iso, session_id),
-                )
-            cached_record = {
-                **cached_record,
-                "last_activity_at": now_iso,
-                "idle_expires_at": new_idle_iso,
-            }
-            cache_ttl = min(
-                _SESSION_CACHE_TTL_SECONDS,
-                max(1.0, (min(expires_dt, new_idle_dt) - now).total_seconds()),
-            )
-            app_cache.set(
-                _SESSION_CACHE_NAMESPACE,
-                session_id,
-                cached_record,
-                ttl_seconds=cache_ttl,
-                tags={f"user:{user_id}", f"session:{session_id}"},
-            )
-
-        return AuthenticatedUser(
-            id=UUID(cached_record["user_id"]),
-            email=cached_record["email"],
-            account_type=AccountType(cached_record["account_type"]),
-            is_active=bool(cached_record["is_active"]),
-            session_id=session_id,
-        )
 
     with get_connection() as conn:
         row = conn.execute(
@@ -373,42 +312,28 @@ def validate_and_touch_session(
                 reason="idle_expired",
             )
 
-        new_idle_dt = min(now + timedelta(seconds=idle_ttl), expires_dt)
-        new_idle_iso = new_idle_dt.isoformat()
-        conn.execute(
-            """
-            UPDATE user_sessions
-            SET last_activity_at = ?, idle_expires_at = ?
-            WHERE id = ?
-            """,
-            (now_iso, new_idle_iso, session_id),
-        )
+        if not row["is_active"]:
+            raise InvalidTokenError("Account is inactive.", reason="revoked")
 
-    record = {
-        "session_id": str(row["session_id"]),
-        "user_id": str(row["user_id"]),
-        "token_hash": str(row["token_hash"]),
-        "email": str(row["email"]),
-        "account_type": str(row["account_type"]),
-        "is_active": bool(row["is_active"]),
-        "last_activity_at": now_iso,
-        "expires_at": str(row["expires_at"]),
-        "idle_expires_at": new_idle_iso,
-    }
-    effective_remaining = max(1.0, (min(expires_dt, new_idle_dt) - now).total_seconds())
-    app_cache.set(
-        _SESSION_CACHE_NAMESPACE,
-        session_id,
-        record,
-        ttl_seconds=min(_SESSION_CACHE_TTL_SECONDS, effective_remaining),
-        tags={f"user:{record['user_id']}", f"session:{session_id}"},
-    )
+        last_activity = _parse_iso(row["last_activity_at"])
+        if idle_ttl <= 30 or (now - last_activity).total_seconds() >= _TOUCH_THROTTLE_SECONDS:
+            new_idle_dt = min(now + timedelta(seconds=idle_ttl), expires_dt)
+            touched = conn.execute(
+                """
+                UPDATE user_sessions
+                SET last_activity_at = ?, idle_expires_at = ?
+                WHERE id = ? AND revoked_at IS NULL AND token_hash = ?
+                """,
+                (now_iso, new_idle_dt.isoformat(), session_id, token_hash),
+            )
+            if touched.rowcount != 1:
+                raise InvalidTokenError("Your session has been revoked.", reason="revoked")
 
     return AuthenticatedUser(
-        id=UUID(record["user_id"]),
-        email=record["email"],
-        account_type=AccountType(record["account_type"]),
-        is_active=record["is_active"],
+        id=UUID(str(row["user_id"])),
+        email=str(row["email"]),
+        account_type=AccountType(row["account_type"]),
+        is_active=True,
         session_id=session_id,
     )
 
@@ -474,7 +399,6 @@ def refresh_session(
             "SELECT * FROM user_sessions WHERE id = ?", (session_id,)
         ).fetchone()
 
-    invalidate_session_cache(session_id)
     return new_token, _serialize_session(updated, now=now, current_session_id=session_id)
 
 
@@ -510,8 +434,28 @@ def revoke_session(
                 "SELECT * FROM user_sessions WHERE id = ?", (session_id,)
             ).fetchone()
 
-    invalidate_session_cache(session_id)
     return _serialize_session(row, now=now)
+
+
+def revoke_user_sessions_in_transaction(
+    conn: Any,
+    user_id: str,
+    *,
+    revoked_at: str,
+    reason: str,
+    keep_session_id: str | None = None,
+) -> int:
+    """Revoke a user's sessions in the caller's transaction."""
+    query = """
+        UPDATE user_sessions
+        SET revoked_at = ?, revoked_reason = ?
+        WHERE user_id = ? AND revoked_at IS NULL
+    """
+    params = (revoked_at, reason, user_id)
+    if keep_session_id:
+        query += " AND id != ?"
+        params += (keep_session_id,)
+    return conn.execute(query, params).rowcount
 
 
 def revoke_all_user_sessions(
@@ -520,44 +464,18 @@ def revoke_all_user_sessions(
     keep_session_id: str | None = None,
     reason: str = "LOGOUT_ALL",
 ) -> int:
-    """Revoke all active sessions belonging to `user_id` (optionally keeping one)."""
-    now_iso = datetime.now(timezone.utc).isoformat()
+    """Revoke all active sessions belonging to a user, optionally keeping one."""
     with get_connection() as conn:
-        if keep_session_id:
-            rows = conn.execute(
-                """
-                SELECT id FROM user_sessions
-                WHERE user_id = ? AND revoked_at IS NULL AND id != ?
-                """,
-                (user_id, keep_session_id),
-            ).fetchall()
-            conn.execute(
-                """
-                UPDATE user_sessions
-                SET revoked_at = ?, revoked_reason = ?
-                WHERE user_id = ? AND revoked_at IS NULL AND id != ?
-                """,
-                (now_iso, reason, user_id, keep_session_id),
-            )
-        else:
-            rows = conn.execute(
-                "SELECT id FROM user_sessions WHERE user_id = ? AND revoked_at IS NULL",
-                (user_id,),
-            ).fetchall()
-            conn.execute(
-                """
-                UPDATE user_sessions
-                SET revoked_at = ?, revoked_reason = ?
-                WHERE user_id = ? AND revoked_at IS NULL
-                """,
-                (now_iso, reason, user_id),
-            )
-
-    for r in rows:
-        invalidate_session_cache(str(r["id"]))
+        revoked = revoke_user_sessions_in_transaction(
+            conn,
+            user_id,
+            revoked_at=datetime.now(timezone.utc).isoformat(),
+            reason=reason,
+            keep_session_id=keep_session_id,
+        )
     if not keep_session_id:
         invalidate_user_cache(user_id)
-    return len(rows)
+    return revoked
 
 
 def list_user_sessions(
