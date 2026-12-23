@@ -88,3 +88,9 @@ Safety guarantees:
 
 - **"Cloud AI site cannot reach localhost":** Web apps like ChatGPT, Gemini, and Claude.ai connect from the internet, so open Twiggy on its public HTTPS URL (for example, `https://twiggy-virid.vercel.app`) when creating a link for web apps. Desktop apps on the same machine can use localhost.
 - **Want to disconnect or rotate a link?** Go to **Profile → App Settings → Active Connections** and click **Disconnect**. That link stops working immediately (`401`).
+
+## Restaurant owners and handlers
+
+Open **Connect AI** in the owner or kitchen dashboard, choose the restaurant if prompted, and create a connection. Copy the one-time link into an MCP-compatible agent's remote server settings. The connection is limited to the selected restaurant and the membership role shown when it was created; a role change or removed membership immediately stops it working. Connections expire after 90 days and can be disconnected from the same page. Each connection is private to its creator.
+
+The link is a credential: share it only with the intended agent and use a publicly reachable HTTPS deployment for hosted agents. Configure reverse proxies, access logs, monitoring, and error reporting to redact `/api/mcp/restaurant/connect/{token}` paths; URL credentials may otherwise be recorded by infrastructure outside the application. Bearer-token clients can use `/api/mcp/restaurant` with the restaurant token instead.

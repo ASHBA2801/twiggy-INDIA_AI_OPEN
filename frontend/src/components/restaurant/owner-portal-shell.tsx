@@ -14,6 +14,7 @@ const NAV_ITEMS = [
   { href: "/restaurant/owner/handlers", label: "Handlers" },
   { href: "/restaurant/owner/settlements", label: "Settlements" },
   { href: "/restaurant/owner/menu", label: "Menu & Margins" },
+  { href: "/restaurant/owner/connect", label: "Connect AI" },
 ];
 
 export function OwnerPortalShell({ children }: { children: ReactNode }) {

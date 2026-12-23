@@ -701,3 +701,28 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
   - `npm test` emits a harmless `MODULE_TYPELESS_PACKAGE_JSON` warning for `src/types/permissions.ts`.
   - Manual checks of `/health` and `/api/*` returning `404` were not run yet; `git status` was not run.
   - Production auth, database models/migrations, membership/assignment lookups, MCP server, and `POST /api/eval/token` are all **planned** (not implemented).
+
+## [2026-12-23 05:59 UTC] Restaurant MCP Connections and Operations
+
+- **Summary:** Added separate, revocable restaurant-scoped MCP connections for owners and handlers, with dashboard setup, role-aware order operations, and owner-only monthly business insights. Customer MCP credentials and transport remain separate.
+- **Files Created:**
+  - `backend/app/mcp/restaurant_tokens.py` — `RestaurantMcpPrincipal`, restaurant-only token authentication, and membership-protected token creation, listing, and revocation.
+  - `backend/app/mcp/restaurant_tools.py` — restaurant-scoped order listing, retrieval, status changes, pickup verification, and delivery completion.
+  - `backend/app/mcp/restaurant_insights.py` — owner-only IST monthly orders and read-only business insights.
+  - `backend/migrations/20261223_000000_restaurant_mcp_tokens.sql` — restaurant credential storage and index.
+  - `frontend/src/components/restaurant/mcp-connections.tsx` — restaurant selection, connection creation, one-time link copying, and revocation.
+  - `frontend/src/app/(authenticated)/restaurant/owner/connect/page.tsx` and `frontend/src/app/(authenticated)/restaurant/handler/connect/page.tsx` — dashboard connection pages.
+- **Files Modified:**
+  - `backend/app/database/db.py` — added `restaurant_mcp_tokens` to the SQLite and PostgreSQL base schemas.
+  - `backend/app/mcp/protocol.py` — added `TwiggyRestaurantMCPServer` with role-filtered tool discovery and execution.
+  - `backend/app/mcp/router.py` — mounted restaurant bearer and private URL streamable MCP endpoints with sensitive response headers.
+  - `backend/app/modules/restaurants/portal_router.py` — mounted restaurant credential management and added the agent-only forward status workflow and label gate.
+  - `frontend/src/components/restaurant/owner-portal-shell.tsx` and `frontend/src/components/restaurant/handler-portal-shell.tsx` — added Connect AI navigation.
+  - `ARCHITECTURE.md` — documented restaurant credentials, transport, dashboard, tools, and role boundaries.
+  - `MCP_CONNECT_GUIDE.md` — documented restaurant connection setup and URL credential handling.
+- **Verification:**
+  - `cd backend && python -m pytest tests` — 138 passed using isolated SQLite and an ephemeral secret; one dependency Starlette deprecation warning.
+  - Integrated HTTP smoke passed owner and handler discovery and denial, revocation, owner monthly reports, tenant and financial isolation, kitchen transitions and label gate, pickup verification, and delivery completion. Focused insights smoke passed pagination, redaction, and cross-tenant and handler denial.
+  - `cd frontend && npm test` — failed under Node 24 because `node --test tests/` treats the directory as a module. `node --test tests/*.test.mjs` — 6 passed, with the existing module-type warning.
+  - `cd frontend && npm run typecheck` — passed. `npm run build` — passed, generating all 36 pages.
+- **Notes / Open Items:** Restaurant links contain credentials. Deployments must redact `/api/mcp/restaurant/connect/{token}` paths in infrastructure logs. Hosted agents require a publicly reachable HTTPS deployment.

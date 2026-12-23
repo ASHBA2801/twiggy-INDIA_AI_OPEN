@@ -929,16 +929,40 @@ def update_kitchen_order_status(
     payload: OperationalStatusRequest,
     user: AuthenticatedUser = Depends(require_restaurant_membership()),
 ) -> OperationalActionResult:
+    return _update_kitchen_order_status(restaurant_id, order_id, payload, user)
+
+
+def _update_kitchen_order_status(
+    restaurant_id: str, order_id: str, payload: OperationalStatusRequest,
+    user: AuthenticatedUser, *, agent_guard: bool = False,
+) -> OperationalActionResult:
+    from app.database.db import using_postgres
+
     now = datetime.now(timezone.utc).isoformat()
     target = payload.status
     with get_connection() as conn:
-        row = conn.execute(
-            "SELECT * FROM orders WHERE id = ? AND restaurant_id = ?",
-            (order_id, restaurant_id),
-        ).fetchone()
+        if agent_guard and not using_postgres():
+            conn.execute("BEGIN IMMEDIATE")
+        query = "SELECT * FROM orders WHERE id = ? AND restaurant_id = ?"
+        if agent_guard and using_postgres():
+            query += " FOR UPDATE"
+        row = conn.execute(query, (order_id, restaurant_id)).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="Order not found.")
         current = str(row["status"])
+        if agent_guard:
+            allowed = {
+                "PREPARING": ("CONFIRMED",),
+                "PACKED": ("CONFIRMED", "PREPARING"),
+                "ORDER_READY": ("PACKED",),
+            }
+            if current == target:
+                return OperationalActionResult(
+                    order_id=order_id, status=current, qr_key=None, qr_deleted=False,
+                    partner_notified=current == "ORDER_READY", message="Order already has this status.",
+                )
+            if current not in allowed[target]:
+                raise HTTPException(status_code=409, detail=f"Cannot transition order from {current} to {target}.")
         if current in ("PICKED_UP", "ON_THE_WAY", "DELIVERED", "CANCELLED"):
             raise HTTPException(
                 status_code=409,
@@ -2149,3 +2173,7 @@ def owner_update_menu_item(
         updated = conn.execute("SELECT * FROM menu_items WHERE id = ?", (menu_item_id,)).fetchone()
     invalidate_restaurant_cache(restaurant_id)
     return _serialize_owner_menu_item(updated, comm_rate)
+
+# Restaurant MCP connection management shares portal membership authorization.
+from app.mcp.restaurant_tokens import router as restaurant_mcp_tokens_router
+router.include_router(restaurant_mcp_tokens_router)

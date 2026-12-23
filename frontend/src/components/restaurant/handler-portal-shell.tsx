@@ -10,6 +10,7 @@ const NAV_ITEMS = [
   { href: "/restaurant/handler", label: "Order Queue" },
   { href: "/restaurant/handler/labels", label: "QR Labels & Pickup" },
   { href: "/restaurant/handler/menu", label: "Dish Stock" },
+  { href: "/restaurant/handler/connect", label: "Connect AI" },
 ];
 
 export function HandlerPortalShell({ children }: { children: ReactNode }) {

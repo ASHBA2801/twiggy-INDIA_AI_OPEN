@@ -60,7 +60,12 @@ from app.mcp.clients.openai_client import (
     build_openai_actions_openapi_schema,
     get_openai_provider_status,
 )
-from app.mcp.protocol import ERR_PARSE, jsonrpc_error, mcp_server
+from app.mcp.protocol import ERR_PARSE, jsonrpc_error, mcp_server, restaurant_mcp_server
+from app.mcp.restaurant_tokens import (
+    RestaurantMcpPrincipal,
+    authenticate_restaurant_mcp_request,
+    authenticate_restaurant_mcp_url_token,
+)
 from app.mcp.tokens import (
     authenticate_mcp_request,
     authenticate_mcp_url_token,
@@ -688,3 +693,58 @@ def api_run_mcp_client_chat(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail=str(exc),
             ) from exc
+
+
+# Restaurant MCP tokens bind every request to one restaurant and are separate
+# from personal customer tokens and portal credentials.
+async def _restaurant_mcp_post(
+    request: Request, principal: RestaurantMcpPrincipal
+) -> Response:
+    try:
+        payload = await request.json()
+    except (json.JSONDecodeError, ValueError):
+        return JSONResponse(
+            status_code=400,
+            content=jsonrpc_error(None, ERR_PARSE, "Invalid JSON request body."),
+            headers=_NO_STORE_HEADERS,
+        )
+    result = await asyncio.to_thread(
+        restaurant_mcp_server.handle_payload, principal, payload
+    )
+    if result is None:
+        return Response(status_code=202, headers=_NO_STORE_HEADERS)
+    return JSONResponse(content=result, headers=_NO_STORE_HEADERS)
+
+
+@router.post("/mcp/restaurant")
+async def restaurant_mcp_post(
+    request: Request,
+    principal: RestaurantMcpPrincipal = Depends(authenticate_restaurant_mcp_request),
+) -> Response:
+    return await _restaurant_mcp_post(request, principal)
+
+
+@router.api_route("/mcp/restaurant", methods=["GET", "DELETE"], include_in_schema=False)
+async def restaurant_mcp_other(
+    principal: RestaurantMcpPrincipal = Depends(authenticate_restaurant_mcp_request),
+) -> Response:
+    return Response(status_code=405, headers={**_NO_STORE_HEADERS, "Allow": "POST"})
+
+
+@router.post("/mcp/restaurant/connect/{mcp_token}")
+async def restaurant_mcp_url_post(
+    request: Request,
+    principal: RestaurantMcpPrincipal = Depends(authenticate_restaurant_mcp_url_token),
+) -> Response:
+    return await _restaurant_mcp_post(request, principal)
+
+
+@router.api_route(
+    "/mcp/restaurant/connect/{mcp_token}",
+    methods=["GET", "DELETE"],
+    include_in_schema=False,
+)
+async def restaurant_mcp_url_other(
+    principal: RestaurantMcpPrincipal = Depends(authenticate_restaurant_mcp_url_token),
+) -> Response:
+    return Response(status_code=405, headers={**_NO_STORE_HEADERS, "Allow": "POST"})
