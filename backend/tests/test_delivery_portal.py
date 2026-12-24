@@ -103,6 +103,83 @@ def test_google_maps_polyline_decoder_and_offline_fallback(monkeypatch):
     assert est.source == "haversine_road_estimator"
 
 
+def test_google_routes_api_v2_compute_routes_and_matrix(monkeypatch):
+    from app.modules.delivery_partners import maps_service
+
+    monkeypatch.delenv("TWIGGY_DISABLE_ONLINE_MAPS", raising=False)
+    monkeypatch.setenv("GOOGLE_MAPS_API_KEY", "test-key-routes-v2")
+    maps_service._ROUTE_CACHE.clear()
+
+    captured: list[tuple[str, dict, dict]] = []
+
+    class FakeResponse:
+        def __init__(self, status_code: int, payload):
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, json=None, headers=None):
+            captured.append((url, json or {}, headers or {}))
+            if "computeRouteMatrix" in url:
+                return FakeResponse(
+                    200,
+                    [
+                        {
+                            "originIndex": 0,
+                            "destinationIndex": 0,
+                            "distanceMeters": 3450,
+                            "duration": "612s",
+                            "condition": "ROUTE_EXISTS",
+                        }
+                    ],
+                )
+            return FakeResponse(
+                200,
+                {
+                    "routes": [
+                        {
+                            "distanceMeters": 4200,
+                            "duration": "780s",
+                            "polyline": {"encodedPolyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@"},
+                        }
+                    ]
+                },
+            )
+
+    monkeypatch.setattr(maps_service.httpx, "Client", FakeClient)
+
+    est = maps_service.fetch_google_directions_route(
+        12.9749, 77.6387, 12.9716, 77.6412, waypoints=[(12.9730, 77.6400)]
+    )
+    assert est is not None
+    assert est.source == "google_maps_sdk"
+    assert est.distance_km == 4.2
+    assert est.duration_mins == 13
+    assert len(est.polyline) == 3
+    assert captured[0][0] == maps_service.GOOGLE_ROUTES_COMPUTE_URL
+    assert captured[0][1]["intermediates"] == [
+        {"location": {"latLng": {"latitude": 12.973, "longitude": 77.64}}}
+    ]
+
+    matrix = maps_service.fetch_google_distance_matrix(
+        [(12.9749, 77.6387)], [(12.9716, 77.6412)]
+    )
+    assert matrix == [[(3.45, 10)]]
+    maps_service._ROUTE_CACHE.clear()
+
+
 def test_equal_priority_assignment_lowest_order_count_then_rating(client):
     now = datetime.now(timezone.utc).isoformat()
     with get_connection() as conn:

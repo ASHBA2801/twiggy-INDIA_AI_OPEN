@@ -21,10 +21,25 @@ import httpx
 
 from app.core.config import settings
 
+GOOGLE_ROUTES_COMPUTE_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
+GOOGLE_ROUTES_MATRIX_URL = "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix"
 GOOGLE_DIRECTIONS_URL = "https://maps.googleapis.com/maps/api/directions/json"
 GOOGLE_DISTANCE_MATRIX_URL = "https://maps.googleapis.com/maps/api/distancematrix/json"
 
 _ROUTE_CACHE: dict[tuple[Any, ...], "RouteEstimate"] = {}
+
+
+def _parse_google_duration_seconds(raw: Any) -> int:
+    """Parse Routes API duration strings like '1234s' or '123.4s' into integer seconds."""
+    if raw is None:
+        return 0
+    if isinstance(raw, (int, float)):
+        return max(0, int(round(raw)))
+    text = str(raw).strip().rstrip("s")
+    try:
+        return max(0, int(round(float(text))))
+    except ValueError:
+        return 0
 
 
 @dataclass(frozen=True)
@@ -150,6 +165,61 @@ def _urban_road_leg(lat1: float, lng1: float, lat2: float, lng2: float) -> tuple
     return road_km, mins
 
 
+def _fetch_google_routes_v2(
+    origin_lat: float,
+    origin_lng: float,
+    dest_lat: float,
+    dest_lng: float,
+    api_key: str,
+    waypoints: list[tuple[float, float]] | None = None,
+) -> RouteEstimate | None:
+    """Query Google Routes API v2 (`computeRoutes`) for real road directions."""
+    body: dict[str, Any] = {
+        "origin": {"location": {"latLng": {"latitude": origin_lat, "longitude": origin_lng}}},
+        "destination": {"location": {"latLng": {"latitude": dest_lat, "longitude": dest_lng}}},
+        "travelMode": "DRIVE",
+        "routingPreference": "TRAFFIC_AWARE",
+        "polylineQuality": "OVERVIEW",
+    }
+    if waypoints:
+        body["intermediates"] = [
+            {"location": {"latLng": {"latitude": w[0], "longitude": w[1]}}}
+            for w in waypoints
+        ]
+    headers = {
+        "X-Goog-Api-Key": api_key,
+        "X-Goog-FieldMask": "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline",
+        "Content-Type": "application/json",
+    }
+    try:
+        with httpx.Client(timeout=4.0) as client:
+            resp = client.post(GOOGLE_ROUTES_COMPUTE_URL, json=body, headers=headers)
+            if resp.status_code != 200:
+                return None
+            data = resp.json()
+    except Exception:
+        return None
+
+    routes = data.get("routes")
+    if not isinstance(routes, list) or not routes:
+        return None
+    route = routes[0]
+    total_m = int(route.get("distanceMeters", 0) or 0)
+    total_s = _parse_google_duration_seconds(route.get("duration"))
+    dist_km = round(total_m / 1000.0, 2)
+    dur_mins = max(1, round(total_s / 60.0))
+    encoded = str(route.get("polyline", {}).get("encodedPolyline", "") or "")
+    polyline = decode_google_polyline(encoded) if encoded else _build_curved_polyline(
+        origin_lat, origin_lng, dest_lat, dest_lng
+    )
+    return RouteEstimate(
+        distance_km=dist_km,
+        duration_mins=dur_mins,
+        polyline=polyline,
+        source="google_maps_sdk",
+    )
+
+
 def fetch_google_directions_route(
     origin_lat: float,
     origin_lng: float,
@@ -157,7 +227,7 @@ def fetch_google_directions_route(
     dest_lng: float,
     waypoints: list[tuple[float, float]] | None = None,
 ) -> RouteEstimate | None:
-    """Query Google Maps Directions API; return None if unconfigured or unreachable."""
+    """Query Google Routes API v2 first, then legacy Directions API if available."""
     if not maps_sdk_configured():
         return None
     api_key = _get_api_key()
@@ -165,6 +235,13 @@ def fetch_google_directions_route(
     cache_key = (round(origin_lat, 4), round(origin_lng, 4), round(dest_lat, 4), round(dest_lng, 4), wp_key)
     if cache_key in _ROUTE_CACHE:
         return _ROUTE_CACHE[cache_key]
+
+    v2_estimate = _fetch_google_routes_v2(
+        origin_lat, origin_lng, dest_lat, dest_lng, api_key, waypoints=waypoints
+    )
+    if v2_estimate is not None:
+        _ROUTE_CACHE[cache_key] = v2_estimate
+        return v2_estimate
 
     params: dict[str, str] = {
         "origin": f"{origin_lat},{origin_lng}",
@@ -207,18 +284,74 @@ def fetch_google_directions_route(
     return estimate
 
 
+def _fetch_google_route_matrix_v2(
+    origins: list[tuple[float, float]],
+    destinations: list[tuple[float, float]],
+    api_key: str,
+) -> list[list[tuple[float, int]]] | None:
+    """Query Google Routes API v2 (`computeRouteMatrix`) for driving distances/ETAs."""
+    body = {
+        "origins": [
+            {"waypoint": {"location": {"latLng": {"latitude": lat, "longitude": lng}}}}
+            for lat, lng in origins
+        ],
+        "destinations": [
+            {"waypoint": {"location": {"latLng": {"latitude": lat, "longitude": lng}}}}
+            for lat, lng in destinations
+        ],
+        "travelMode": "DRIVE",
+        "routingPreference": "TRAFFIC_AWARE",
+    }
+    headers = {
+        "X-Goog-Api-Key": api_key,
+        "X-Goog-FieldMask": "originIndex,destinationIndex,duration,distanceMeters,condition",
+        "Content-Type": "application/json",
+    }
+    try:
+        with httpx.Client(timeout=4.0) as client:
+            resp = client.post(GOOGLE_ROUTES_MATRIX_URL, json=body, headers=headers)
+            if resp.status_code != 200:
+                return None
+            data = resp.json()
+    except Exception:
+        return None
+
+    if not isinstance(data, list) or not data:
+        return None
+
+    matrix: list[list[tuple[float, int]]] = [
+        [(999.0, 999) for _ in destinations] for _ in origins
+    ]
+    for elem in data:
+        oi = int(elem.get("originIndex", 0))
+        di = int(elem.get("destinationIndex", 0))
+        if not (0 <= oi < len(origins) and 0 <= di < len(destinations)):
+            continue
+        if elem.get("condition") and elem.get("condition") != "ROUTE_EXISTS":
+            continue
+        d_km = round(int(elem.get("distanceMeters", 0) or 0) / 1000.0, 2)
+        d_min = max(1, round(_parse_google_duration_seconds(elem.get("duration")) / 60.0))
+        matrix[oi][di] = (d_km, d_min)
+    return matrix
+
+
 def fetch_google_distance_matrix(
     origins: list[tuple[float, float]],
     destinations: list[tuple[float, float]],
 ) -> list[list[tuple[float, int]]] | None:
-    """Query Google Maps Distance Matrix API; return None if unconfigured or unreachable."""
+    """Query Google Routes API v2 matrix first, then legacy Distance Matrix API."""
     if not maps_sdk_configured() or not origins or not destinations:
         return None
+    api_key = _get_api_key()
+    v2_matrix = _fetch_google_route_matrix_v2(origins, destinations, api_key)
+    if v2_matrix is not None:
+        return v2_matrix
+
     params = {
         "origins": "|".join(f"{lat},{lng}" for lat, lng in origins),
         "destinations": "|".join(f"{lat},{lng}" for lat, lng in destinations),
         "mode": "driving",
-        "key": _get_api_key(),
+        "key": api_key,
     }
     try:
         with httpx.Client(timeout=3.5) as client:

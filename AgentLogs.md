@@ -17,6 +17,20 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-24 13:16 IST] Upgrade Backend Routing to Google Routes API v2 & Honest Route-Source Pill
+
+- **Summary:** Diagnosed why `DeliveryRouteMap` drew a straight estimated line across Coimbatore toward Bengaluru despite Google Maps tiles loading: `maps_service.py` called Google's legacy Directions API (`maps.googleapis.com/maps/api/directions/json`), which Google rejected with `REQUEST_DENIED: LegacyApiNotActivatedMapError`, while the newer Routes API (`routes.googleapis.com/directions/v2:computeRoutes`) returned `403 PERMISSION_DENIED` because the service is not yet enabled/permitted for the configured API key. Upgraded `maps_service.py` to call **Google Routes API v2** (`computeRoutes` and `computeRouteMatrix`) first with fallback to legacy Directions/Distance Matrix and then Haversine, and updated `DeliveryRouteMap` so the status pill distinguishes `"Google Maps · Live Road Route"` from `"Google Maps · Estimated Line (Enable Routes API)"`.
+- **Files Modified:**
+  - `backend/app/modules/delivery_partners/maps_service.py` — added `GOOGLE_ROUTES_COMPUTE_URL`, `GOOGLE_ROUTES_MATRIX_URL`, `_parse_google_duration_seconds`, `_fetch_google_routes_v2`, `_fetch_google_route_matrix_v2`, and prioritized Routes API v2 in `fetch_google_directions_route` and `fetch_google_distance_matrix`.
+  - `frontend/src/components/delivery/delivery-route-map.tsx` — updated status pill to honestly reflect whether `map_source === "google_maps_sdk"` or the estimated fallback line is being rendered.
+  - `backend/tests/test_delivery_portal.py` — added `test_google_routes_api_v2_compute_routes_and_matrix`.
+  - `ARCHITECTURE.md` — updated `maps_service.py` catalog entry.
+- **Verification:**
+  - `backend`: `python -m pytest tests/test_delivery_portal.py -v` → **7 passed in 24.89s**.
+  - `frontend`: `npm test` → **6 passed**; `npm run typecheck` → **0 errors**; `npm run build` → **37/37 pages generated (`EXIT test=0 typecheck=0 build=0`)**.
+- **Notes / Open Items:**
+  - To get live Google road-snapped routes from the backend key, enable **Routes API** (`routes.googleapis.com`) in Google Cloud Console on the project owning `GOOGLE_MAPS_API_KEY` (and ensure any API key restrictions include **Routes API**).
+
 ## [2026-12-24 12:04 IST] Google Maps JS SDK Support for DeliveryRouteMap & Shared Auth/Error Fallback
 
 - **Summary:** Fixed the Delivery Partner Active Delivery map (`DeliveryRouteMap`) always rendering the SVG fallback even when `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` is configured: it previously had no Google Maps JS SDK integration at all. Extracted a shared Google Maps SDK loader (`loadGoogleMapsSdk`) with `script.onerror` and `window.gm_authFailure` handling so both `DeliveryRouteMap` (multi-stop polylines, `K#` pickup / `H#` drop markers, and live GPS partner marker) and `OrderTrackingMap` render Google Maps when `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` is valid and fall back cleanly to the vector map instead of a blank canvas if the key is unset or rejected.

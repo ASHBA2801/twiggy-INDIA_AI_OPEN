@@ -166,8 +166,10 @@ export function DeliveryRouteMap({
       <div className="map-status-pill">
         <span className="live-dot" style={{ background: wsConnected ? "#ff5a26" : "#f59e0b" }} />
         <span>
-          {useGoogleMap || mapSource === "google_maps_sdk"
-            ? "Google Maps SDK · Live GPS WebSocket"
+          {useGoogleMap
+            ? mapSource === "google_maps_sdk"
+              ? "Google Maps · Live Road Route"
+              : "Google Maps · Estimated Line (Enable Routes API)"
             : sdkState === "error"
               ? "Route Map Fallback · Check Google Maps API Key"
               : "Route Map Ready · Live GPS WebSocket"}
