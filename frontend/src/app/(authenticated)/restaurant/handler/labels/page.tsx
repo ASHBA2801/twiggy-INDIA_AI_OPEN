@@ -115,16 +115,15 @@ export default function HandlerLabelsPage() {
 
       <section className="surface-card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <h2 style={{ margin: 0, fontSize: 16 }}>Look Up Order by 6-Character Code</h2>
-        <form onSubmit={(e) => void handleLookup(e)} style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+        <form onSubmit={(e) => void handleLookup(e)} className="restaurant-qr-lookup-form">
           <input
             type="text"
-            className="field-input num"
+            className="field-input num restaurant-qr-lookup-input"
             data-testid="qr-lookup-input"
             maxLength={6}
             placeholder="Enter 6-char code"
             value={lookupCode}
             onChange={(e) => setLookupCode(e.target.value.toUpperCase())}
-            style={{ maxWidth: 240, letterSpacing: "0.14em", fontWeight: 700 }}
           />
           <button
             type="submit"
@@ -166,10 +165,9 @@ export default function HandlerLabelsPage() {
             {(matchedOrder.status === "PACKED" || matchedOrder.status === "ORDER_READY") && (
               <button
                 type="button"
-                className="btn-primary"
+                className="btn-primary restaurant-qr-confirm-btn"
                 disabled={lookupBusy}
                 onClick={() => void handleConfirmPickupByCode(matchedOrder.qr_key)}
-                style={{ width: "fit-content" }}
               >
                 Confirm Pickup Handover
               </button>

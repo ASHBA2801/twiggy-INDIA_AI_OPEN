@@ -213,7 +213,7 @@ export function OwnerDishComposerModal({
 
   return (
     <div
-      className="modal-backdrop"
+      className="modal-backdrop restaurant-modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="dish-composer-title"
@@ -517,16 +517,7 @@ export function OwnerDishComposerModal({
             </section>
           )}
 
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "flex-end",
-              gap: 10,
-              paddingTop: 12,
-              borderTop: "1px solid var(--border)",
-            }}
-          >
+          <div className="restaurant-modal-footer">
             <button type="button" className="btn-secondary" onClick={onClose}>
               Cancel
             </button>

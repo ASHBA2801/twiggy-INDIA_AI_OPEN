@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
@@ -8,6 +8,16 @@ import { apiFetch } from "@/lib/api";
 import { AdminNavLink } from "@/components/admin/admin-nav-link";
 import { WorkspaceSwitcher } from "@/components/workspace/workspace-switcher";
 import { MorningStockModal } from "@/components/restaurant/morning-stock-modal";
+import {
+  BagIcon,
+  BarChartIcon,
+  CloseIcon,
+  ListIcon,
+  MenuIcon,
+  SparkleIcon,
+  UserIcon,
+  WalletIcon,
+} from "@/components/customer/icons";
 
 const NAV_ITEMS = [
   { href: "/restaurant/owner", label: "Dashboard" },
@@ -18,6 +28,28 @@ const NAV_ITEMS = [
   { href: "/restaurant/owner/connect", label: "Connect AI" },
 ];
 
+const PRIMARY_MOBILE_ITEMS = [
+  { href: "/restaurant/owner", label: "Home", icon: BarChartIcon },
+  { href: "/restaurant/owner/orders", label: "Orders", icon: BagIcon },
+  { href: "/restaurant/owner/menu", label: "Menu", icon: ListIcon },
+  { href: "/restaurant/owner/settlements", label: "Credits", icon: WalletIcon },
+];
+
+const MORE_MOBILE_ITEMS = [
+  {
+    href: "/restaurant/owner/handlers",
+    label: "Handlers & Kitchen Staff",
+    description: "Create accounts and monitor order load",
+    icon: UserIcon,
+  },
+  {
+    href: "/restaurant/owner/connect",
+    label: "Connect AI",
+    description: "Manage restaurant MCP agent links",
+    icon: SparkleIcon,
+  },
+];
+
 export function OwnerPortalShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -25,6 +57,20 @@ export function OwnerPortalShell({ children }: { children: ReactNode }) {
   const [toggling, setToggling] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [openingModalOpen, setOpeningModalOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+
+  useEffect(() => {
+    setMoreOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMoreOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [moreOpen]);
 
   if (isLoading) {
     return (
@@ -111,13 +157,15 @@ export function OwnerPortalShell({ children }: { children: ReactNode }) {
     }
   };
 
+  const isMoreRouteActive = MORE_MOBILE_ITEMS.some((item) => pathname === item.href);
+
   return (
-    <div className="portal-shell">
-      <header className="portal-topbar">
+    <div className="portal-shell restaurant-portal-shell">
+      <header className="portal-topbar restaurant-topbar">
         <div className="topbar-left">
           <Link href="/restaurant/owner" className="brand-wordmark">
             <img src="/icons/icon.svg" alt="" width={28} height={28} style={{ borderRadius: 7 }} />
-            <span>Twiggy Business</span>
+            <span className="restaurant-brand-label">Twiggy Business</span>
           </Link>
           <span className="portal-role-badge owner">Owner</span>
           <button
@@ -145,33 +193,20 @@ export function OwnerPortalShell({ children }: { children: ReactNode }) {
           ))}
         </nav>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div className="restaurant-topbar-actions">
           <WorkspaceSwitcher />
           <AdminNavLink />
           <button
             type="button"
-            className="btn-ghost"
+            className="btn-ghost restaurant-signout-btn"
             onClick={() => {
               void logout().finally(() => router.push("/login?reason=signed_out"));
             }}
-            style={{ fontSize: 13 }}
           >
             Sign out
           </button>
         </div>
       </header>
-
-      <nav className="portal-mobile-tabs" aria-label="Owner mobile navigation">
-        {NAV_ITEMS.map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            className={pathname === item.href ? "active" : ""}
-          >
-            {item.label}
-          </Link>
-        ))}
-      </nav>
 
       {notice && (
         <div className="portal-notice-bar" role="status">
@@ -188,6 +223,86 @@ export function OwnerPortalShell({ children }: { children: ReactNode }) {
       )}
 
       <main className="portal-main">{children}</main>
+
+      <nav
+        className="restaurant-bottom-nav owner-bottom-nav no-print"
+        aria-label="Owner mobile navigation"
+      >
+        {PRIMARY_MOBILE_ITEMS.map((item) => {
+          const active = pathname === item.href;
+          const Icon = item.icon;
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`restaurant-bottom-nav-item${active ? " active" : ""}`}
+              aria-current={active ? "page" : undefined}
+            >
+              <Icon size={20} />
+              <span>{item.label}</span>
+            </Link>
+          );
+        })}
+        <button
+          type="button"
+          className={`restaurant-bottom-nav-item${moreOpen || isMoreRouteActive ? " active" : ""}`}
+          aria-expanded={moreOpen}
+          aria-haspopup="dialog"
+          onClick={() => setMoreOpen((prev) => !prev)}
+        >
+          <MenuIcon size={20} />
+          <span>More</span>
+        </button>
+      </nav>
+
+      {moreOpen && (
+        <div
+          className="restaurant-more-backdrop no-print"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMoreOpen(false);
+          }}
+        >
+          <div
+            className="restaurant-more-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label="More owner sections"
+          >
+            <div className="restaurant-more-header">
+              <h2>More Owner Tools</h2>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close menu"
+                onClick={() => setMoreOpen(false)}
+              >
+                <CloseIcon size={18} />
+              </button>
+            </div>
+            <div className="restaurant-more-list">
+              {MORE_MOBILE_ITEMS.map((item) => {
+                const active = pathname === item.href;
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={`restaurant-more-link${active ? " active" : ""}`}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => setMoreOpen(false)}
+                  >
+                    <Icon size={20} />
+                    <span>
+                      <strong>{item.label}</strong>
+                      <small>{item.description}</small>
+                    </span>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {token && (
         <MorningStockModal

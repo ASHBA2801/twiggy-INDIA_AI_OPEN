@@ -106,7 +106,7 @@ export default function HandlerMenuPage() {
             Record morning opening counts, add servings anytime, or manually mark dishes Out of Stock.
           </p>
         </div>
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+        <div className="restaurant-page-actions restaurant-handler-menu-actions">
           <input
             type="search"
             className="field-input"
@@ -147,7 +147,7 @@ export default function HandlerMenuPage() {
 
       <div className="surface-card">
         <div className="portal-table-wrap">
-          <table className="portal-table">
+          <table className="portal-table restaurant-responsive-table">
             <thead>
               <tr>
                 <th>Dish &amp; Dietary Info</th>
@@ -180,66 +180,70 @@ export default function HandlerMenuPage() {
 
                 return (
                   <tr key={item.id}>
-                    <td style={{ minWidth: 230 }}>
-                      <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                        <span className={item.is_veg ? "fssai-mark veg" : "fssai-mark non-veg"} />
-                        <strong>{item.name}</strong>
-                      </span>
-                      <div className="num muted-copy" style={{ fontSize: 12, marginTop: 3 }}>
-                        {item.calories ?? 0} kcal · {item.protein_g ?? 0}g P
-                      </div>
-                      {(item.dietary_tags ?? []).length > 0 && (
-                        <div className="dietary-tags-row" style={{ marginTop: 4 }}>
-                          {(item.dietary_tags ?? []).slice(0, 3).map((tag) => (
-                            <span key={tag} className="dietary-tag-pill">
-                              {tag}
-                            </span>
-                          ))}
+                    <td data-label="Dish" data-primary="true" className="restaurant-dish-cell">
+                      <div>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                          <span className={item.is_veg ? "fssai-mark veg" : "fssai-mark non-veg"} />
+                          <strong>{item.name}</strong>
+                        </span>
+                        <div className="num muted-copy" style={{ fontSize: 12, marginTop: 3 }}>
+                          {item.calories ?? 0} kcal · {item.protein_g ?? 0}g P
                         </div>
-                      )}
+                        {(item.dietary_tags ?? []).length > 0 && (
+                          <div className="dietary-tags-row" style={{ marginTop: 4 }}>
+                            {(item.dietary_tags ?? []).slice(0, 3).map((tag) => (
+                              <span key={tag} className="dietary-tag-pill">
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </td>
-                    <td className="muted-copy">{item.category}</td>
-                    <td className="muted-copy" style={{ fontSize: 12.5 }}>
+                    <td data-label="Category" className="muted-copy">{item.category}</td>
+                    <td data-label="Allergens" className="muted-copy" style={{ fontSize: 12.5 }}>
                       {item.allergens.length > 0 ? item.allergens.join(", ") : "None"}
                     </td>
-                    <td style={{ minWidth: 195 }}>
-                      <span className={`portal-pill small num ${badgeClass}`}>
-                        {badgeLabel}
-                      </span>
-                      <div className="num muted-copy" style={{ fontSize: 11.5, marginTop: 4 }}>
-                        {reserved} awaiting pickup · {pickedUp} picked up
-                      </div>
-                      <div className="stock-inline-control">
-                        <input
-                          type="number"
-                          className="field-input num"
-                          data-testid={`handler-add-stock-input-${item.id}`}
-                          aria-label={`Add stock servings for ${item.name}`}
-                          min={1}
-                          max={500}
-                          value={addQtyDrafts[item.id] ?? 5}
-                          onChange={(e) =>
-                            setAddQtyDrafts((prev) => ({
-                              ...prev,
-                              [item.id]: Math.max(1, Number(e.target.value)),
-                            }))
-                          }
-                        />
-                        <button
-                          type="button"
-                          className="btn-secondary"
-                          data-testid={`handler-add-stock-btn-${item.id}`}
-                          disabled={busyId === item.id}
-                          onClick={() => void handleAddStock(item)}
-                        >
-                          + Add
-                        </button>
+                    <td data-label="Stock & Restock" data-stack="true" className="restaurant-stock-cell">
+                      <div>
+                        <span className={`portal-pill small num ${badgeClass}`}>
+                          {badgeLabel}
+                        </span>
+                        <div className="num muted-copy" style={{ fontSize: 11.5, marginTop: 4 }}>
+                          {reserved} awaiting pickup · {pickedUp} picked up
+                        </div>
+                        <div className="stock-inline-control">
+                          <input
+                            type="number"
+                            className="field-input num"
+                            data-testid={`handler-add-stock-input-${item.id}`}
+                            aria-label={`Add stock servings for ${item.name}`}
+                            min={1}
+                            max={500}
+                            value={addQtyDrafts[item.id] ?? 5}
+                            onChange={(e) =>
+                              setAddQtyDrafts((prev) => ({
+                                ...prev,
+                                [item.id]: Math.max(1, Number(e.target.value)),
+                              }))
+                            }
+                          />
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            data-testid={`handler-add-stock-btn-${item.id}`}
+                            disabled={busyId === item.id}
+                            onClick={() => void handleAddStock(item)}
+                          >
+                            + Add
+                          </button>
+                        </div>
                       </div>
                     </td>
-                    <td style={{ textAlign: "right" }}>
+                    <td data-label="Status" data-actions="true" style={{ textAlign: "right" }}>
                       <button
                         type="button"
-                        className={`portal-pill ${item.is_available ? "emerald" : "danger"}`}
+                        className={`portal-pill restaurant-row-action-btn ${item.is_available ? "emerald" : "danger"}`}
                         data-testid={`handler-toggle-oos-btn-${item.id}`}
                         style={{ cursor: "pointer", border: "none" }}
                         disabled={busyId === item.id}

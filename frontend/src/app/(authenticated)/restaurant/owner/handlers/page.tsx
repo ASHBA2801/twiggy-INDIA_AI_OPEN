@@ -123,7 +123,7 @@ export default function OwnerHandlersPage() {
                 onChange={(e) => setEmail(e.target.value)}
               />
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <div className="restaurant-form-row-2">
               <div className="field-group">
                 <label htmlFor="handler-phone">Phone</label>
                 <input
@@ -183,23 +183,21 @@ export default function OwnerHandlersPage() {
                 <div className="muted-copy" style={{ fontSize: 12.5 }}>
                   {m.email} · {m.station_label}
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 4 }}>
+                <div className="restaurant-staff-footer">
                   <span className="num" style={{ fontSize: 12.5, fontWeight: 700 }}>
                     {m.orders_handled} orders processed · {m.active_orders} active
                   </span>
-                  <div style={{ display: "flex", gap: 8 }}>
+                  <div className="restaurant-staff-actions">
                     <Link
                       href={`/restaurant/owner/orders?handler_id=${encodeURIComponent(m.user_id)}`}
-                      className="btn-ghost"
-                      style={{ minHeight: 30, padding: "0 8px", fontSize: 12 }}
+                      className="btn-ghost restaurant-row-action-btn"
                     >
                       View Orders
                     </Link>
                     {m.role === "HANDLER" && (
                       <button
                         type="button"
-                        className="btn-secondary"
-                        style={{ minHeight: 30, padding: "0 10px", fontSize: 12 }}
+                        className="btn-secondary restaurant-row-action-btn"
                         onClick={() => void toggleActive(m)}
                       >
                         {m.is_active ? "Deactivate" : "Reactivate"}

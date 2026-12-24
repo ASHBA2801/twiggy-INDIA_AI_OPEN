@@ -118,7 +118,7 @@ function OwnerOrdersContent() {
             Audit orders processed by every handler alongside full financials — and handle live orders directly when needed.
           </p>
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div className="restaurant-filter-controls">
           <select
             className="field-input"
             aria-label="Filter by handler"
@@ -158,7 +158,7 @@ function OwnerOrdersContent() {
 
       <div className="surface-card">
         <div className="portal-table-wrap">
-          <table className="portal-table">
+          <table className="portal-table restaurant-responsive-table">
             <thead>
               <tr>
                 <th>Order</th>
@@ -173,21 +173,25 @@ function OwnerOrdersContent() {
             <tbody>
               {orders.map((order) => (
                 <tr key={order.id}>
-                  <td>
-                    <div className="num" style={{ fontWeight: 700 }}>{order.id}</div>
-                    <div className="muted-copy" style={{ fontSize: 12 }}>
-                      {order.customer_name} · {order.items.length} item(s)
+                  <td data-label="Order">
+                    <div>
+                      <div className="num" style={{ fontWeight: 700 }}>{order.id}</div>
+                      <div className="muted-copy" style={{ fontSize: 12 }}>
+                        {order.customer_name} · {order.items.length} item(s)
+                      </div>
                     </div>
                   </td>
-                  <td>
-                    <strong>{order.handled_by_name ?? "Unassigned"}</strong>
-                    {order.handled_by_role && (
-                      <div className="muted-copy" style={{ fontSize: 11.5 }}>
-                        {order.handled_by_role}
-                      </div>
-                    )}
+                  <td data-label="Handler">
+                    <div>
+                      <strong>{order.handled_by_name ?? "Unassigned"}</strong>
+                      {order.handled_by_role && (
+                        <div className="muted-copy" style={{ fontSize: 11.5 }}>
+                          {order.handled_by_role}
+                        </div>
+                      )}
+                    </div>
                   </td>
-                  <td>
+                  <td data-label="Status & QR">
                     <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
                       <span className={`portal-pill small status-${order.status.toLowerCase()}`}>
                         {order.status.replace("_", " ")}
@@ -201,10 +205,10 @@ function OwnerOrdersContent() {
                       ) : null}
                     </div>
                   </td>
-                  <td className="num" style={{ textAlign: "right", fontWeight: 700 }}>
+                  <td data-label="Turnover" className="num" style={{ textAlign: "right", fontWeight: 700 }}>
                     ₹{order.gross_amount}
                   </td>
-                  <td className="num" style={{ textAlign: "right" }}>
+                  <td data-label="Profit (Margin)" className="num" style={{ textAlign: "right" }}>
                     <span style={{ color: "var(--brand-strong)", fontWeight: 700 }}>
                       ₹{order.profit_amount}
                     </span>{" "}
@@ -212,7 +216,7 @@ function OwnerOrdersContent() {
                       ({order.profit_margin_pct}%)
                     </span>
                   </td>
-                  <td>
+                  <td data-label="Settlement">
                     <span
                       className={`portal-pill small ${
                         order.settlement_status === "CREDITED"
@@ -225,13 +229,12 @@ function OwnerOrdersContent() {
                       {order.settlement_status}
                     </span>
                   </td>
-                  <td style={{ textAlign: "right" }}>
-                    <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                  <td data-label="Actions" data-actions="true" style={{ textAlign: "right" }}>
+                    <div className="restaurant-row-actions">
                       {order.status === "CONFIRMED" && (
                         <button
                           type="button"
-                          className="btn-primary"
-                          style={{ minHeight: 32, padding: "0 10px", fontSize: 12 }}
+                          className="btn-primary restaurant-row-action-btn"
                           disabled={busyId === order.id}
                           onClick={() => void handleStatus(order.id, "PREPARING")}
                         >
@@ -241,8 +244,7 @@ function OwnerOrdersContent() {
                       {(order.status === "PREPARING" || order.status === "PACKED" || order.status === "ORDER_READY") && (
                         <button
                           type="button"
-                          className="btn-secondary"
-                          style={{ minHeight: 32, padding: "0 10px", fontSize: 12 }}
+                          className="btn-secondary restaurant-row-action-btn"
                           disabled={busyId === order.id}
                           onClick={() => void openQrLabel(order)}
                         >
@@ -252,8 +254,7 @@ function OwnerOrdersContent() {
                       {order.status === "PICKED_UP" && (
                         <button
                           type="button"
-                          className="btn-primary"
-                          style={{ minHeight: 32, padding: "0 10px", fontSize: 12 }}
+                          className="btn-primary restaurant-row-action-btn"
                           disabled={busyId === order.id}
                           onClick={() => void completeDelivery(order.id)}
                         >

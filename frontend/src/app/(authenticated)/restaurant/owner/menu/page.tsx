@@ -109,7 +109,7 @@ export default function OwnerMenuPage() {
             Add dishes with measured ingredients for AI-calculated nutrition &amp; dietary tags, and manage live stock quantities.
           </p>
         </div>
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+        <div className="restaurant-page-actions">
           <button
             type="button"
             className="btn-secondary"
@@ -180,7 +180,7 @@ export default function OwnerMenuPage() {
 
       <section className="surface-card">
         <div className="portal-table-wrap">
-          <table className="portal-table">
+          <table className="portal-table restaurant-responsive-table">
             <thead>
               <tr>
                 <th>Dish &amp; AI Dietary Info</th>
@@ -215,81 +215,87 @@ export default function OwnerMenuPage() {
 
                 return (
                   <tr key={item.id} data-testid={`owner-menu-row-${item.id}`}>
-                    <td style={{ minWidth: 250 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <span className={item.is_veg ? "fssai-mark veg" : "fssai-mark non-veg"} />
-                        <strong>{item.name}</strong>
-                      </div>
-                      <div className="num muted-copy" style={{ fontSize: 12, marginTop: 3 }}>
-                        {item.calories ?? 0} kcal · {item.protein_g ?? 0}g P · {item.carbs_g ?? 0}g C · {item.fat_g ?? 0}g F · {(item.ingredients ?? []).length} ing.
-                      </div>
-                      {(item.dietary_tags ?? []).length > 0 && (
-                        <div className="dietary-tags-row" style={{ marginTop: 5 }}>
-                          {(item.dietary_tags ?? []).slice(0, 4).map((tag) => (
-                            <span key={tag} className="dietary-tag-pill">
-                              {tag}
-                            </span>
-                          ))}
+                    <td data-label="Dish" data-primary="true" className="restaurant-dish-cell">
+                      <div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <span className={item.is_veg ? "fssai-mark veg" : "fssai-mark non-veg"} />
+                          <strong>{item.name}</strong>
                         </div>
-                      )}
-                      {(item.allergens ?? []).length > 0 && (
-                        <div style={{ fontSize: 11.5, color: "var(--danger)", fontWeight: 600, marginTop: 4 }}>
-                          Allergens: {(item.allergens ?? []).join(", ")}
+                        <div className="num muted-copy" style={{ fontSize: 12, marginTop: 3 }}>
+                          {item.calories ?? 0} kcal · {item.protein_g ?? 0}g P · {item.carbs_g ?? 0}g C · {item.fat_g ?? 0}g F · {(item.ingredients ?? []).length} ing.
                         </div>
-                      )}
+                        {(item.dietary_tags ?? []).length > 0 && (
+                          <div className="dietary-tags-row" style={{ marginTop: 5 }}>
+                            {(item.dietary_tags ?? []).slice(0, 4).map((tag) => (
+                              <span key={tag} className="dietary-tag-pill">
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {(item.allergens ?? []).length > 0 && (
+                          <div style={{ fontSize: 11.5, color: "var(--danger)", fontWeight: 600, marginTop: 4 }}>
+                            Allergens: {(item.allergens ?? []).join(", ")}
+                          </div>
+                        )}
+                      </div>
                     </td>
-                    <td className="muted-copy">{item.category}</td>
-                    <td className="num" style={{ textAlign: "right", fontWeight: 700 }}>
+                    <td data-label="Category" className="muted-copy">{item.category}</td>
+                    <td data-label="Price" className="num" style={{ textAlign: "right", fontWeight: 700 }}>
                       ₹{item.price}
                     </td>
-                    <td className="num" style={{ textAlign: "right" }}>
+                    <td data-label="Cost %" className="num" style={{ textAlign: "right" }}>
                       {item.food_cost_pct}%
                     </td>
-                    <td className="num" style={{ textAlign: "right", color: "var(--brand-strong)", fontWeight: 700 }}>
-                      ₹{item.estimated_profit}
-                      <div style={{ fontSize: 11, color: "var(--muted)", fontWeight: 500 }}>
-                        {item.margin_pct}%
-                      </div>
-                    </td>
-                    <td style={{ minWidth: 205 }}>
-                      <span className={`portal-pill small num ${badgeClass}`} data-testid={`owner-stock-badge-${item.id}`}>
-                        {badgeLabel}
+                    <td data-label="Est. Profit" className="num" style={{ textAlign: "right", color: "var(--brand-strong)", fontWeight: 700 }}>
+                      <span>
+                        ₹{item.estimated_profit}
+                        <span style={{ display: "block", fontSize: 11, color: "var(--muted)", fontWeight: 500 }}>
+                          {item.margin_pct}%
+                        </span>
                       </span>
-                      <div className="num muted-copy" style={{ fontSize: 11.5, marginTop: 4 }}>
-                        {reserved} awaiting pickup · {pickedUp} picked up
-                      </div>
-                      <div className="stock-inline-control">
-                        <input
-                          type="number"
-                          className="field-input num"
-                          data-testid={`add-stock-input-${item.id}`}
-                          aria-label={`Add stock servings for ${item.name}`}
-                          min={1}
-                          max={500}
-                          value={addQtyDrafts[item.id] ?? 5}
-                          onChange={(e) =>
-                            setAddQtyDrafts((prev) => ({
-                              ...prev,
-                              [item.id]: Math.max(1, Number(e.target.value)),
-                            }))
-                          }
-                        />
-                        <button
-                          type="button"
-                          className="btn-secondary"
-                          data-testid={`add-stock-btn-${item.id}`}
-                          disabled={busyId === item.id}
-                          onClick={() => void handleAddStock(item)}
-                        >
-                          + Add
-                        </button>
+                    </td>
+                    <td data-label="Stock & Restock" data-stack="true" className="restaurant-stock-cell">
+                      <div>
+                        <span className={`portal-pill small num ${badgeClass}`} data-testid={`owner-stock-badge-${item.id}`}>
+                          {badgeLabel}
+                        </span>
+                        <div className="num muted-copy" style={{ fontSize: 11.5, marginTop: 4 }}>
+                          {reserved} awaiting pickup · {pickedUp} picked up
+                        </div>
+                        <div className="stock-inline-control">
+                          <input
+                            type="number"
+                            className="field-input num"
+                            data-testid={`add-stock-input-${item.id}`}
+                            aria-label={`Add stock servings for ${item.name}`}
+                            min={1}
+                            max={500}
+                            value={addQtyDrafts[item.id] ?? 5}
+                            onChange={(e) =>
+                              setAddQtyDrafts((prev) => ({
+                                ...prev,
+                                [item.id]: Math.max(1, Number(e.target.value)),
+                              }))
+                            }
+                          />
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            data-testid={`add-stock-btn-${item.id}`}
+                            disabled={busyId === item.id}
+                            onClick={() => void handleAddStock(item)}
+                          >
+                            + Add
+                          </button>
+                        </div>
                       </div>
                     </td>
-                    <td style={{ textAlign: "right", minWidth: 150 }}>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-end" }}>
+                    <td data-label="Actions" data-actions="true" className="restaurant-actions-cell" style={{ textAlign: "right" }}>
+                      <div className="restaurant-menu-actions">
                         <button
                           type="button"
-                          className={`portal-pill small ${item.is_available ? "danger" : "emerald"}`}
+                          className={`portal-pill small restaurant-row-action-btn ${item.is_available ? "danger" : "emerald"}`}
                           data-testid={`toggle-oos-btn-${item.id}`}
                           style={{ cursor: "pointer", border: "none" }}
                           disabled={busyId === item.id}
@@ -299,7 +305,7 @@ export default function OwnerMenuPage() {
                         </button>
                         <button
                           type="button"
-                          className="btn-link-subtle"
+                          className="btn-link-subtle restaurant-row-action-btn"
                           data-testid={`edit-dish-btn-${item.id}`}
                           onClick={() => {
                             setEditingItem(item);

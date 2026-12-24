@@ -97,13 +97,13 @@ export function PackingQrLabelModal({
 
   return (
     <div
-      className="modal-backdrop"
+      className="modal-backdrop restaurant-modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label={`Packing and pickup label ${label.qr_key}`}
       data-testid="packing-qr-modal"
     >
-      <div className="modal-panel" style={{ maxWidth: 520, width: "100%" }}>
+      <div className="modal-panel restaurant-modal-panel" style={{ maxWidth: 520, width: "100%" }}>
         <div className="modal-header no-print">
           <h2 style={{ margin: 0, fontSize: 19 }}>Packing &amp; Pickup Label</h2>
           <button
@@ -222,7 +222,7 @@ export function PackingQrLabelModal({
             </div>
           </div>
 
-          <div className="no-print" style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+          <div className="no-print restaurant-modal-actions">
             <button
               type="button"
               className="btn-secondary"
@@ -249,7 +249,7 @@ export function PackingQrLabelModal({
               <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 6 }}>
                 Verify Pickup Code
               </div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <div className="restaurant-verify-row">
                 <input
                   type="text"
                   className="field-input num"

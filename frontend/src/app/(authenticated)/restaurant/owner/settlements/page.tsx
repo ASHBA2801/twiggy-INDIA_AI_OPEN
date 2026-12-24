@@ -153,7 +153,7 @@ export default function OwnerSettlementsPage() {
         </div>
       </div>
 
-      <section className="surface-card" style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "space-between" }}>
+      <section className="surface-card restaurant-settlement-bar">
         <div>
           <strong style={{ fontSize: 15 }}>Settlement Controls</strong>
           <div className="muted-copy" style={{ fontSize: 12.5 }}>
@@ -161,7 +161,7 @@ export default function OwnerSettlementsPage() {
             <strong>{data.is_open ? "Open" : "Closed"}</strong>
           </div>
         </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        <div className="restaurant-settlement-actions">
           <button
             type="button"
             className="btn-primary"
@@ -205,7 +205,7 @@ export default function OwnerSettlementsPage() {
           </p>
         ) : (
           <div className="portal-table-wrap">
-            <table className="portal-table">
+            <table className="portal-table restaurant-responsive-table">
               <thead>
                 <tr>
                   <th>Order</th>
@@ -218,11 +218,11 @@ export default function OwnerSettlementsPage() {
               <tbody>
                 {data.cached_payments.map((row) => (
                   <tr key={row.id}>
-                    <td className="num" style={{ fontWeight: 700 }}>{row.order_id}</td>
-                    <td>{row.customer_name}</td>
-                    <td className="num" style={{ textAlign: "right" }}>₹{row.gross_amount}</td>
-                    <td className="num" style={{ textAlign: "right", color: "var(--muted)" }}>−₹{row.commission_amount}</td>
-                    <td className="num" style={{ textAlign: "right", color: "var(--brand-strong)", fontWeight: 700 }}>
+                    <td data-label="Order" className="num" style={{ fontWeight: 700 }}>{row.order_id}</td>
+                    <td data-label="Customer">{row.customer_name}</td>
+                    <td data-label="Gross" className="num" style={{ textAlign: "right" }}>₹{row.gross_amount}</td>
+                    <td data-label="Commission" className="num" style={{ textAlign: "right", color: "var(--muted)" }}>−₹{row.commission_amount}</td>
+                    <td data-label="Net Credit" className="num" style={{ textAlign: "right", color: "var(--brand-strong)", fontWeight: 700 }}>
                       ₹{row.net_amount}
                     </td>
                   </tr>
@@ -236,7 +236,7 @@ export default function OwnerSettlementsPage() {
       <section className="surface-card">
         <h2 style={{ margin: "0 0 12px", fontSize: 17 }}>Settlement Batch History</h2>
         <div className="portal-table-wrap">
-          <table className="portal-table">
+          <table className="portal-table restaurant-responsive-table">
             <thead>
               <tr>
                 <th>Batch ID</th>
@@ -250,8 +250,8 @@ export default function OwnerSettlementsPage() {
             <tbody>
               {data.batches.map((b) => (
                 <tr key={b.id}>
-                  <td className="num" style={{ fontWeight: 700 }}>{b.id}</td>
-                  <td>
+                  <td data-label="Batch ID" className="num" style={{ fontWeight: 700 }}>{b.id}</td>
+                  <td data-label="Trigger">
                     <span className={`portal-pill small ${b.trigger_type === "EARLY_CLAIM" ? "amber" : "emerald"}`}>
                       {b.trigger_type === "EARLY_CLAIM"
                         ? `Early Claim #${b.claim_number}`
@@ -260,12 +260,12 @@ export default function OwnerSettlementsPage() {
                           : "End of Day"}
                     </span>
                   </td>
-                  <td className="num">{b.business_date}</td>
-                  <td className="num" style={{ textAlign: "right" }}>{b.order_count}</td>
-                  <td className="num" style={{ textAlign: "right", fontWeight: 700, color: "var(--brand-strong)" }}>
+                  <td data-label="Business Date" className="num">{b.business_date}</td>
+                  <td data-label="Orders" className="num" style={{ textAlign: "right" }}>{b.order_count}</td>
+                  <td data-label="Net Credited" className="num" style={{ textAlign: "right", fontWeight: 700, color: "var(--brand-strong)" }}>
                     ₹{b.net_credited_amount.toLocaleString("en-IN")}
                   </td>
-                  <td className="muted-copy">{b.initiated_by_name}</td>
+                  <td data-label="Initiated By" className="muted-copy">{b.initiated_by_name}</td>
                 </tr>
               ))}
             </tbody>

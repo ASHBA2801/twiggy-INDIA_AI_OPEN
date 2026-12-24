@@ -132,9 +132,11 @@ export default function HandlerOrderQueuePage() {
             Prepare food, pack orders, generate &amp; paste the backend pickup QR label, and hand over to the delivery partner.
           </p>
         </div>
-        <button type="button" className="btn-secondary" onClick={() => void loadData()}>
-          Refresh Queue
-        </button>
+        <div className="restaurant-page-actions">
+          <button type="button" className="btn-secondary restaurant-refresh-btn" onClick={() => void loadData()}>
+            Refresh Queue
+          </button>
+        </div>
       </div>
 
       {overview && (
@@ -173,7 +175,7 @@ export default function HandlerOrderQueuePage() {
         </div>
       )}
 
-      <div className="filter-row" role="tablist" aria-label="Order queue status">
+      <div className="filter-row restaurant-status-rail" role="tablist" aria-label="Order queue status">
         {TABS.map((t) => (
           <button
             key={t.key}

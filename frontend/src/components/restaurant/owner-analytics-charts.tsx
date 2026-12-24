@@ -239,6 +239,9 @@ export function OwnerAnalyticsCharts({
             })}
           </svg>
         </div>
+        <p className="restaurant-mobile-scroll-hint">
+          Swipe chart horizontally to inspect all days
+        </p>
       </section>
 
       {/* Handler Throughput & Reviews Split Grid */}
@@ -349,7 +352,7 @@ export function OwnerAnalyticsCharts({
           </Link>
         </div>
         <div className="portal-table-wrap">
-          <table className="portal-table">
+          <table className="portal-table restaurant-responsive-table">
             <thead>
               <tr>
                 <th>Dish</th>
@@ -362,18 +365,18 @@ export function OwnerAnalyticsCharts({
             <tbody>
               {topDishes.map((dish) => (
                 <tr key={dish.menu_item_id}>
-                  <td>
+                  <td data-label="Dish">
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
                       <span className={dish.is_veg ? "fssai-mark veg" : "fssai-mark non-veg"} />
                       <strong>{dish.name}</strong>
                     </span>
                   </td>
-                  <td className="num" style={{ textAlign: "right" }}>{dish.quantity_sold}</td>
-                  <td className="num" style={{ textAlign: "right" }}>₹{dish.turnover.toLocaleString("en-IN")}</td>
-                  <td className="num" style={{ textAlign: "right", color: "var(--brand-strong)", fontWeight: 700 }}>
+                  <td data-label="Qty Sold" className="num" style={{ textAlign: "right" }}>{dish.quantity_sold}</td>
+                  <td data-label="Turnover" className="num" style={{ textAlign: "right" }}>₹{dish.turnover.toLocaleString("en-IN")}</td>
+                  <td data-label="Est. Profit" className="num" style={{ textAlign: "right", color: "var(--brand-strong)", fontWeight: 700 }}>
                     ₹{dish.estimated_profit.toLocaleString("en-IN")}
                   </td>
-                  <td className="num" style={{ textAlign: "right" }}>
+                  <td data-label="Margin %" className="num" style={{ textAlign: "right" }}>
                     <span className="portal-pill small emerald">{dish.margin_pct}%</span>
                   </td>
                 </tr>

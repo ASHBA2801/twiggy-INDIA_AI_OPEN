@@ -126,7 +126,7 @@ export function MorningStockModal({
 
   return (
     <div
-      className="modal-backdrop"
+      className="modal-backdrop restaurant-modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="morning-stock-title"
@@ -158,7 +158,7 @@ export function MorningStockModal({
 
         {error && <div className="error-banner" role="alert">{error}</div>}
 
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+        <div className="restaurant-morning-toolbar">
           <input
             type="search"
             className="field-input"
@@ -185,7 +185,7 @@ export function MorningStockModal({
             <p className="muted-copy">Loading dishes…</p>
           ) : (
             <div className="portal-table-wrap" style={{ maxHeight: 380, overflowY: "auto" }}>
-              <table className="portal-table">
+              <table className="portal-table restaurant-responsive-table">
                 <thead>
                   <tr>
                     <th>Dish</th>
@@ -197,14 +197,14 @@ export function MorningStockModal({
                 <tbody>
                   {filtered.map((item) => (
                     <tr key={item.id}>
-                      <td>
+                      <td data-label="Dish" data-primary="true">
                         <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
                           <span className={item.is_veg ? "fssai-mark veg" : "fssai-mark non-veg"} />
                           <strong>{item.name}</strong>
                         </span>
                       </td>
-                      <td className="muted-copy">{item.category}</td>
-                      <td style={{ textAlign: "right" }}>
+                      <td data-label="Category" className="muted-copy">{item.category}</td>
+                      <td data-label="Opening Stock" style={{ textAlign: "right" }}>
                         <input
                           type="number"
                           className="field-input num"
@@ -222,7 +222,7 @@ export function MorningStockModal({
                           style={{ width: 92, minHeight: 36, textAlign: "right", display: "inline-block" }}
                         />
                       </td>
-                      <td style={{ textAlign: "right" }}>
+                      <td data-label="Hold Out-of-Stock" style={{ textAlign: "right" }}>
                         <input
                           type="checkbox"
                           aria-label={`Hold ${item.name} out of stock`}
@@ -239,16 +239,7 @@ export function MorningStockModal({
             </div>
           )}
 
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "flex-end",
-              gap: 10,
-              paddingTop: 12,
-              borderTop: "1px solid var(--border)",
-            }}
-          >
+          <div className="restaurant-modal-footer">
             <button type="button" className="btn-secondary" onClick={onClose}>
               Cancel
             </button>

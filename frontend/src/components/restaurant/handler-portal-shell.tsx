@@ -6,12 +6,18 @@ import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
 import { AdminNavLink } from "@/components/admin/admin-nav-link";
 import { WorkspaceSwitcher } from "@/components/workspace/workspace-switcher";
+import {
+  BagIcon,
+  ListIcon,
+  QrCodeIcon,
+  SparkleIcon,
+} from "@/components/customer/icons";
 
 const NAV_ITEMS = [
-  { href: "/restaurant/handler", label: "Order Queue" },
-  { href: "/restaurant/handler/labels", label: "QR Labels & Pickup" },
-  { href: "/restaurant/handler/menu", label: "Dish Stock" },
-  { href: "/restaurant/handler/connect", label: "Connect AI" },
+  { href: "/restaurant/handler", label: "Order Queue", shortLabel: "Queue", icon: BagIcon },
+  { href: "/restaurant/handler/labels", label: "QR Labels & Pickup", shortLabel: "QR & Pickup", icon: QrCodeIcon },
+  { href: "/restaurant/handler/menu", label: "Dish Stock", shortLabel: "Stock", icon: ListIcon },
+  { href: "/restaurant/handler/connect", label: "Connect AI", shortLabel: "Connect AI", icon: SparkleIcon },
 ];
 
 export function HandlerPortalShell({ children }: { children: ReactNode }) {
@@ -61,12 +67,12 @@ export function HandlerPortalShell({ children }: { children: ReactNode }) {
   const activeMembership = memberships[0];
 
   return (
-    <div className="portal-shell">
-      <header className="portal-topbar">
+    <div className="portal-shell restaurant-portal-shell">
+      <header className="portal-topbar restaurant-topbar">
         <div className="topbar-left">
           <Link href="/restaurant/handler" className="brand-wordmark">
             <img src="/icons/icon.svg" alt="" width={28} height={28} style={{ borderRadius: 7 }} />
-            <span>Twiggy Kitchen</span>
+            <span className="restaurant-brand-label">Twiggy Kitchen</span>
           </Link>
           <span className="portal-role-badge handler">
             {activeMembership.role === "OWNER" ? "Owner · Station View" : "Handler Station"}
@@ -89,40 +95,51 @@ export function HandlerPortalShell({ children }: { children: ReactNode }) {
           })}
         </nav>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div className="restaurant-topbar-actions">
           <WorkspaceSwitcher />
           <AdminNavLink />
           {activeMembership.role === "OWNER" && (
-            <Link href="/restaurant/owner" className="btn-secondary" style={{ minHeight: 36, padding: "0 12px", fontSize: 12.5 }}>
+            <Link
+              href="/restaurant/owner"
+              className="btn-secondary restaurant-owner-jump-btn"
+            >
               Owner Console
             </Link>
           )}
           <button
             type="button"
-            className="btn-ghost"
+            className="btn-ghost restaurant-signout-btn"
             onClick={() => {
               void logout().finally(() => router.push("/login?reason=signed_out"));
             }}
-            style={{ fontSize: 13 }}
           >
             Sign out
           </button>
         </div>
       </header>
 
-      <nav className="portal-mobile-tabs" aria-label="Kitchen mobile navigation">
-        {NAV_ITEMS.map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            className={pathname === item.href ? "active" : ""}
-          >
-            {item.label}
-          </Link>
-        ))}
-      </nav>
-
       <main className="portal-main">{children}</main>
+
+      <nav
+        className="restaurant-bottom-nav handler-bottom-nav no-print"
+        aria-label="Kitchen mobile navigation"
+      >
+        {NAV_ITEMS.map((item) => {
+          const active = pathname === item.href;
+          const Icon = item.icon;
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`restaurant-bottom-nav-item${active ? " active" : ""}`}
+              aria-current={active ? "page" : undefined}
+            >
+              <Icon size={20} />
+              <span>{item.shortLabel}</span>
+            </Link>
+          );
+        })}
+      </nav>
     </div>
   );
 }

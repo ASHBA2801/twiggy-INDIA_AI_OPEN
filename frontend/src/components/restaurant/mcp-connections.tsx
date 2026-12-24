@@ -106,108 +106,130 @@ export function RestaurantMcpConnections({
     }
   }
   return (
-    <section className="surface-card" style={{ padding: 24, maxWidth: 760 }}>
-      <h1>Connect an AI agent</h1>
-      <p>
-        Connect an MCP-compatible agent to your restaurant. Its access is
-        limited to your restaurant and your current role.
-      </p>
-      <p>
-        Connections expire after 90 days. Treat the link like a password and
-        share it only with your agent provider. Cloud agents require a public
-        HTTPS deployment.
-      </p>
-      {membership && (
-        <p>
-          Access: {membership.role} · {membership.restaurantName}
+    <div className="portal-page">
+      <section className="surface-card restaurant-mcp-card">
+        <div className="page-head" style={{ marginBottom: 4 }}>
+          <div>
+            <h1>Connect an AI agent</h1>
+            <p className="muted-copy" style={{ marginTop: 6, fontSize: 14 }}>
+              Connect an MCP-compatible agent to your restaurant. Its access is
+              limited to your restaurant and your current role.
+            </p>
+          </div>
+        </div>
+        <p className="muted-copy" style={{ margin: 0, fontSize: 13 }}>
+          Connections expire after 90 days. Treat the link like a password and
+          share it only with your agent provider. Cloud agents require a public
+          HTTPS deployment.
         </p>
-      )}
-      {memberships.length > 1 && (
-        <p>
-          <label htmlFor="restaurant-mcp-restaurant">Restaurant</label>{" "}
-          <select
-            id="restaurant-mcp-restaurant"
-            value={membership?.restaurantId ?? ""}
-            onChange={(event) => setSelected(event.target.value)}
+        {membership && (
+          <div className="portal-subpanel" style={{ fontSize: 13.5 }}>
+            <strong>Access:</strong> {membership.role} · {membership.restaurantName}
+          </div>
+        )}
+        {memberships.length > 1 && (
+          <div className="field-group">
+            <label htmlFor="restaurant-mcp-restaurant">Restaurant</label>
+            <select
+              id="restaurant-mcp-restaurant"
+              className="field-input"
+              value={membership?.restaurantId ?? ""}
+              onChange={(event) => setSelected(event.target.value)}
+            >
+              {memberships.map((m) => (
+                <option key={m.restaurantId} value={m.restaurantId}>
+                  {m.restaurantName} · {m.role}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        <div className="restaurant-mcp-form-row">
+          <div className="field-group" style={{ flex: 1 }}>
+            <label htmlFor="restaurant-mcp-name">Connection name</label>
+            <input
+              id="restaurant-mcp-name"
+              className="field-input"
+              value={name}
+              maxLength={80}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </div>
+          <button
+            type="button"
+            className="btn-primary restaurant-mcp-create-btn"
+            disabled={busy || !name.trim() || !endpoint}
+            onClick={create}
           >
-            {memberships.map((m) => (
-              <option key={m.restaurantId} value={m.restaurantId}>
-                {m.restaurantName} · {m.role}
-              </option>
-            ))}
-          </select>
-        </p>
-      )}
-      <label htmlFor="restaurant-mcp-name">Connection name</label>{" "}
-      <input
-        id="restaurant-mcp-name"
-        value={name}
-        maxLength={80}
-        onChange={(event) => setName(event.target.value)}
-      />{" "}
-      <button
-        className="btn-primary"
-        disabled={busy || !name.trim() || !endpoint}
-        onClick={create}
-      >
-        Create connection
-      </button>
-      {error && <p role="alert">{error}</p>}
-      {link && (
-        <div style={{ marginTop: 20 }}>
-          <strong>Copy this link now; it will not be shown again.</strong>
-          <p>
+            Create connection
+          </button>
+        </div>
+        {error && (
+          <div className="error-banner" role="alert">
+            {error}
+          </div>
+        )}
+        {link && (
+          <div className="portal-subpanel restaurant-mcp-link-box">
+            <strong>Copy this link now; it will not be shown again.</strong>
             <input
               aria-label="Connection link"
+              className="field-input num"
               readOnly
               value={link}
-              style={{ width: "100%" }}
             />
-          </p>
-          <button
-            className="btn-secondary"
-            onClick={() =>
-              navigator.clipboard
-                .writeText(link)
-                .catch(() =>
-                  setError("Copy failed; select and copy the link above."),
-                )
-            }
-          >
-            Copy link
-          </button>
-          <p>Paste it into your agent&apos;s remote MCP server settings.</p>
-        </div>
-      )}
-      <h2>Connections</h2>
-      {connections.length === 0 && <p>No connections yet.</p>}
-      {connections.map((item) => (
-        <div
-          key={item.id}
-          style={{
-            display: "flex",
-            gap: 12,
-            alignItems: "center",
-            marginBottom: 10,
-          }}
-        >
-          <span>
-            {item.name} · {item.membership_role} ·{" "}
-            {item.is_active
-              ? `Expires ${new Date(item.expires_at).toLocaleDateString()}`
-              : "Inactive"}
-          </span>
-          {item.is_active && (
-            <button
-              className="btn-secondary"
-              disabled={busy}
-              onClick={() => revoke(item.id)}
-            >
-              Disconnect
-            </button>
+            <div className="restaurant-mcp-link-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() =>
+                  navigator.clipboard
+                    .writeText(link)
+                    .catch(() =>
+                      setError("Copy failed; select and copy the link above."),
+                    )
+                }
+              >
+                Copy link
+              </button>
+              <span className="muted-copy" style={{ fontSize: 12.5 }}>
+                Paste it into your agent&apos;s remote MCP server settings.
+              </span>
+            </div>
+          </div>
+        )}
+        <div className="restaurant-mcp-list">
+          <h2 style={{ margin: 0, fontSize: 17 }}>Connections</h2>
+          {connections.length === 0 && (
+            <p className="muted-copy" style={{ margin: 0 }}>
+              No connections yet.
+            </p>
           )}
+          {connections.map((item) => (
+            <div key={item.id} className="portal-subpanel restaurant-mcp-item">
+              <div className="restaurant-mcp-item-meta">
+                <strong>{item.name}</strong>
+                <span className="muted-copy" style={{ fontSize: 12.5 }}>
+                  {item.membership_role} ·{" "}
+                  {item.is_active
+                    ? `Expires ${new Date(item.expires_at).toLocaleDateString()}`
+                    : "Inactive"}
+                </span>
+              </div>
+              {item.is_active && (
+                <button
+                  type="button"
+                  className="btn-secondary restaurant-row-action-btn"
+                  disabled={busy}
+                  onClick={() => revoke(item.id)}
+                >
+                  Disconnect
+                </button>
+              )}
+            </div>
+          ))}
         </div>
-      ))}
-    </section>
+      </section>
+    </div>
   );
 }

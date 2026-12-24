@@ -17,6 +17,34 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-24 15:36 IST] Mobile-First Restaurant Owner & Kitchen Handler Portals
+
+- **Summary:** Aligned both the **Restaurant Owner** and **Kitchen Handler** portals with the mobile-first architecture already shipped for the Admin, Delivery Partner, and Customer portals. Replaced the old top scrolling tabs with fixed thumb-zone mobile bottom navigation bars (`Owner`: 5-slot `Home`, `Orders`, `Menu`, `Credits`, `More` with accessible `More Owner Tools` bottom-sheet drawer for `Handlers & Kitchen Staff` and `Connect AI`; `Handler`: 4-slot `Queue`, `QR & Pickup`, `Stock`, `Connect AI`), compact sticky topbars keeping `<WorkspaceSwitcher />` and kitchen toggle always visible, 2-column mobile KPI grids without orphan cards, stacked responsive table cards (`data-label`, keeping `<table>`/`<tr>`/`<td>` DOM intact for Playwright), horizontal scrollable SVG trend chart with swipe hint, horizontal status chip rail on Handler Queue, mobile-friendly `RestaurantMcpConnections` card, bottom-sheet modal ergonomics (`PackingQrLabelModal`, `MorningStockModal`, `OwnerDishComposerModal`), `44px` minimum touch targets, `16px` mobile inputs to prevent iOS Safari auto-zoom, and preserved `@media print` thermal QR label printing and strict Handler financial isolation.
+- **Files Modified:**
+  - `frontend/src/components/restaurant/owner-portal-shell.tsx` — compact sticky topbar, fixed 5-slot `.owner-bottom-nav`, and accessible `More Owner Tools` bottom-sheet drawer (`role="dialog"`, `aria-modal`, `Escape` + backdrop dismiss).
+  - `frontend/src/components/restaurant/handler-portal-shell.tsx` — compact sticky topbar and fixed 4-slot `.handler-bottom-nav` (zero financial text/links).
+  - `frontend/src/app/(authenticated)/restaurant/owner/page.tsx` — added `.restaurant-page-actions` responsive button group.
+  - `frontend/src/components/restaurant/owner-analytics-charts.tsx` — added `.restaurant-mobile-scroll-hint` under SVG chart and `.restaurant-responsive-table` + `data-label` cells on Top Dishes table.
+  - `frontend/src/app/(authenticated)/restaurant/owner/orders/page.tsx` — added `.restaurant-filter-controls`, `.restaurant-responsive-table` + `data-label`/`data-actions`, and `.restaurant-row-action-btn` touch sizing.
+  - `frontend/src/app/(authenticated)/restaurant/owner/handlers/page.tsx` — replaced inline 2-col grid with `.restaurant-form-row-2` and added `.restaurant-staff-footer` / `.restaurant-staff-actions`.
+  - `frontend/src/app/(authenticated)/restaurant/owner/settlements/page.tsx` — added `.restaurant-settlement-bar` / `.restaurant-settlement-actions` and `.restaurant-responsive-table` + `data-label` on both Cached Payments and Settlement Batch History tables.
+  - `frontend/src/app/(authenticated)/restaurant/owner/menu/page.tsx` — added `.restaurant-page-actions`, `.restaurant-responsive-table` + `data-label`/`data-primary`/`data-stack`/`data-actions` cells (preserving `tr[data-testid="owner-menu-row-..."]`).
+  - `frontend/src/app/(authenticated)/restaurant/handler/page.tsx` — added `.restaurant-page-actions` and horizontal `.restaurant-status-rail`.
+  - `frontend/src/app/(authenticated)/restaurant/handler/labels/page.tsx` — added `.restaurant-qr-lookup-form`, `.restaurant-qr-lookup-input`, and `.restaurant-qr-confirm-btn`.
+  - `frontend/src/app/(authenticated)/restaurant/handler/menu/page.tsx` — added `.restaurant-page-actions` and `.restaurant-responsive-table` + `data-label`/`data-primary`/`data-stack`/`data-actions` cells.
+  - `frontend/src/components/restaurant/mcp-connections.tsx` — styled with `.portal-page`, `.restaurant-mcp-card`, `.field-group`/`.field-input`, `.restaurant-mcp-form-row`, `.error-banner`, `.portal-subpanel`, `.restaurant-mcp-link-box`, and stacked `.restaurant-mcp-item` rows.
+  - `frontend/src/components/restaurant/packing-qr-label-modal.tsx` — added `.restaurant-modal-backdrop`, `.restaurant-modal-panel`, `.restaurant-modal-actions`, and `.restaurant-verify-row` while keeping `@media print` and `no-print` intact.
+  - `frontend/src/components/restaurant/morning-stock-modal.tsx` — added `.restaurant-modal-backdrop`, `.restaurant-morning-toolbar`, `.restaurant-responsive-table` + `data-label`, and `.restaurant-modal-footer`.
+  - `frontend/src/components/restaurant/owner-dish-composer-modal.tsx` — added `.restaurant-modal-backdrop` and `.restaurant-modal-footer`.
+  - `frontend/src/app/globals.css` — appended Mobile-First Restaurant Owner & Handler Portals stylesheet section (`<=900px`, `<=820px`, `<=720px`, `<=680px`, `<=520px`, `<=420px`, and `@media print` rules hiding mobile nav/drawer).
+  - `ARCHITECTURE.md` — updated restaurant component and route descriptions to reflect mobile-first shells, bottom navs, bottom-sheet modals, and `RestaurantMcpConnections`.
+- **Verification:**
+  - `frontend`: `npm test` → **6 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **0 errors**; `npm run build` → **37/37 pages generated (`EXIT test=0 typecheck=0 build=0`)**.
+  - `.agents\skills\impeccable\scripts\impeccable.cmd detect --json --changed` → **0 new issues** (3 pre-existing warnings at `globals.css` lines 1240, 6063, 6067).
+- **Notes / Open Items:**
+  - Live visual inspection on a running dev server/Playwright mobile emulator was not run in this turn; unit tests, TypeScript check, Next.js production build, and Impeccable static audit all passed cleanly.
+  - Existing unrelated `MCP_CONNECT_GUIDE.md` changes (if any) were left untouched.
+
 ## [2026-12-24 15:21 IST] Mobile-First Delivery Partner Portal & Full-Screen In-App Navigation (Option 2)
 
 - **Summary:** Made the entire Delivery Partner portal mobile-first and responsive (compact sticky topbar, fixed 5-slot thumb-zone mobile bottom navigation bar, 2-column mobile KPI grids, stacked responsive earnings ledger cards, `44px` touch targets, `16px` mobile inputs) and implemented **Option 2**: full-screen (`100dvh`) in-app turn-by-turn navigation inside Twiggy for both **Pickup Journeys** (Partner → Restaurant) and **Delivery Journeys** (Partner → Customer Drop), backed by a new `GET /api/delivery/orders/{order_id}/navigation` endpoint (Google Routes API v2 → legacy Directions API → urban compass/distance fallback). Added an SSR-safe voice/TTS event module (`delivery-navigation-voice.ts`) ready for future TTS/STT and agentic MCP tool additions, plus an optional Google Maps deep-link escape hatch.

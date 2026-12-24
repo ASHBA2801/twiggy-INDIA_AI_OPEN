@@ -61,7 +61,7 @@ export default function OwnerDashboardPage() {
             {data.restaurant.is_open ? "Accepting orders" : "Kitchen closed (auto-settled)"}
           </p>
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div className="restaurant-page-actions">
           <Link href="/restaurant/owner/orders" className="btn-secondary">
             Handle Orders
           </Link>
