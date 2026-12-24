@@ -2563,6 +2563,226 @@ textarea:focus-visible {
   border-color: var(--accent-border);
 }
 
+.toast-inline.warning {
+  background: #fff4ec;
+  color: var(--brand-strong);
+  border-color: var(--brand-border);
+}
+
+.delivery-queue-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.delivery-open-queue {
+  border-color: var(--accent-border);
+  background: #fffbf7;
+}
+
+.delivery-open-queue.urgent {
+  border-color: var(--brand-border);
+  background: #fff6f2;
+}
+
+.delivery-requeue-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--brand);
+  color: #ffffff;
+}
+
+.delivery-queue-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: #ffffff;
+}
+
+.delivery-queue-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.chip.requeued {
+  background: #fff0ea;
+  color: var(--brand-strong);
+  border-color: var(--brand-border);
+}
+
+.delivery-release-btn {
+  margin-left: auto;
+  color: var(--brand-strong);
+  font-size: 13px;
+  min-height: 38px;
+}
+
+.delivery-release-btn:hover:not(:disabled) {
+  background: #fff0ea;
+}
+
+/* QR Pickup Scanner Modal */
+.qr-scanner-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(25, 24, 21, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.qr-scanner-dialog {
+  width: min(440px, 100%);
+  background: var(--surface, #ffffff);
+  border-radius: var(--radius-lg, 18px);
+  border: 1px solid var(--border);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.25);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.qr-scanner-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.qr-scanner-viewport {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-sm, 12px);
+  overflow: hidden;
+  background: #191815;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.qr-scanner-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.qr-scanner-video.visible {
+  opacity: 1;
+}
+
+.qr-scanner-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px;
+  text-align: center;
+  color: rgba(255, 249, 245, 0.9);
+}
+
+.qr-scanner-reticle {
+  position: absolute;
+  width: 62%;
+  aspect-ratio: 1 / 1;
+  max-width: 220px;
+  pointer-events: none;
+}
+
+.qr-scanner-corner {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-color: var(--brand, #d13b1f);
+  border-style: solid;
+  border-width: 0;
+}
+
+.qr-scanner-corner.tl {
+  top: 0;
+  left: 0;
+  border-top-width: 4px;
+  border-left-width: 4px;
+  border-top-left-radius: 6px;
+}
+
+.qr-scanner-corner.tr {
+  top: 0;
+  right: 0;
+  border-top-width: 4px;
+  border-right-width: 4px;
+  border-top-right-radius: 6px;
+}
+
+.qr-scanner-corner.bl {
+  bottom: 0;
+  left: 0;
+  border-bottom-width: 4px;
+  border-left-width: 4px;
+  border-bottom-left-radius: 6px;
+}
+
+.qr-scanner-corner.br {
+  bottom: 0;
+  right: 0;
+  border-bottom-width: 4px;
+  border-right-width: 4px;
+  border-bottom-right-radius: 6px;
+}
+
+.qr-scanner-beam {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  height: 2px;
+  background: var(--brand, #d13b1f);
+  box-shadow: 0 0 10px rgba(209, 59, 31, 0.85);
+  animation: qrScanBeam 2.2s ease-in-out infinite;
+}
+
+@keyframes qrScanBeam {
+  0%, 100% {
+    top: 10%;
+  }
+  50% {
+    top: 88%;
+  }
+}
+
+.qr-scanner-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.qr-scanner-manual {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));

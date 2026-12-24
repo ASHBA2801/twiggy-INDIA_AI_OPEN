@@ -27,6 +27,7 @@ from app.modules.delivery_partners.assignment_service import (
     confirm_order_pickup,
     get_partner_today_order_counts,
     rebalance_ready_orders_waitlist,
+    release_partner_order,
     set_partner_manual_status,
 )
 from app.modules.delivery_partners.location_hub import location_hub
@@ -102,10 +103,15 @@ class BatchableOrderCard(DeliveryOrderCard):
 class WaitingOrderSummary(BaseModel):
     order_id: str
     restaurant_name: str
+    restaurant_locality: str = ""
     drop_area: str
     status: str
+    item_count: int = 0
     grand_total: int
+    payout_amount: int = 0
+    tip_amount: int = 0
     waitlist_reason: str
+    released_by_partner: bool = False
     placed_at: str
 
 
@@ -138,6 +144,7 @@ class DeliveryDashboardResponse(BaseModel):
     active_orders_count: int
     nearby_batchable_count: int
     waiting_queue_count: int
+    requeued_orders_count: int = 0
     active_orders: list[DeliveryOrderCard]
 
 
@@ -420,6 +427,16 @@ def delivery_dashboard(
                 """
             ).fetchone()["cnt"]
         )
+        requeued_cnt = int(
+            conn.execute(
+                """
+                SELECT COUNT(*) AS cnt FROM orders
+                WHERE assigned_partner_id IS NULL
+                  AND status IN ('CONFIRMED', 'PREPARING', 'PACKED', 'ORDER_READY')
+                  AND waitlist_reason IN ('PARTNER_CANCELLED', 'PARTNER_NOT_AVAILABLE')
+                """
+            ).fetchone()["cnt"]
+        )
         metrics = _compute_delivered_metrics(conn, pid)
 
     return DeliveryDashboardResponse(
@@ -437,6 +454,7 @@ def delivery_dashboard(
         active_orders_count=len(active_cards),
         nearby_batchable_count=len(batchable),
         waiting_queue_count=waiting_cnt,
+        requeued_orders_count=requeued_cnt,
         active_orders=active_cards,
     )
 
@@ -467,27 +485,44 @@ def list_assignments(
         batchable = _find_batchable_orders(conn, partner, active_rows)
         waiting_rows = conn.execute(
             """
-            SELECT o.id, o.status, o.grand_total, o.waitlist_reason, o.placed_at,
-                   o.address_snapshot_json, r.name AS restaurant_name
+            SELECT o.id, o.status, o.grand_total, o.delivery_fee, o.partner_payout_amount,
+                   o.tip_amount, o.waitlist_reason, o.placed_at,
+                   o.address_snapshot_json, o.items_snapshot_json,
+                   r.name AS restaurant_name, r.locality AS restaurant_locality
             FROM orders o
             JOIN restaurants r ON r.id = o.restaurant_id
             WHERE o.assigned_partner_id IS NULL
               AND o.status IN ('CONFIRMED', 'PREPARING', 'PACKED', 'ORDER_READY')
-            ORDER BY o.grand_total DESC, o.placed_at ASC
+            ORDER BY
+                CASE WHEN o.waitlist_reason IN ('PARTNER_CANCELLED', 'PARTNER_NOT_AVAILABLE') THEN 0 ELSE 1 END,
+                o.grand_total DESC,
+                o.placed_at ASC
             """
         ).fetchall()
-        waiting_summary = [
-            WaitingOrderSummary(
-                order_id=str(w["id"]),
-                restaurant_name=str(w["restaurant_name"]),
-                drop_area=str(json.loads(w["address_snapshot_json"]).get("area", "Nearby")),
-                status=str(w["status"]),
-                grand_total=int(w["grand_total"]),
-                waitlist_reason=str(w["waitlist_reason"] or "NO_PARTNER_AVAILABLE"),
-                placed_at=str(w["placed_at"]),
+        waiting_summary: list[WaitingOrderSummary] = []
+        for w in waiting_rows:
+            items = json.loads(w["items_snapshot_json"] or "[]")
+            item_count = sum(int(i.get("quantity", 1)) for i in items)
+            payout = int(w["partner_payout_amount"] or 0)
+            if payout <= 0:
+                payout = compute_partner_payout(int(w["delivery_fee"] or 0), 2.0)
+            reason = str(w["waitlist_reason"] or "NO_PARTNER_AVAILABLE")
+            waiting_summary.append(
+                WaitingOrderSummary(
+                    order_id=str(w["id"]),
+                    restaurant_name=str(w["restaurant_name"]),
+                    restaurant_locality=str(w["restaurant_locality"] or ""),
+                    drop_area=str(json.loads(w["address_snapshot_json"]).get("area", "Nearby")),
+                    status=str(w["status"]),
+                    item_count=item_count,
+                    grand_total=int(w["grand_total"]),
+                    payout_amount=payout,
+                    tip_amount=int(w["tip_amount"] or 0),
+                    waitlist_reason=reason,
+                    released_by_partner=reason in ("PARTNER_CANCELLED", "PARTNER_NOT_AVAILABLE"),
+                    placed_at=str(w["placed_at"]),
+                )
             )
-            for w in waiting_rows
-        ]
     return DeliveryAssignmentsResponse(
         profile=profile,
         active_orders=active_cards,
@@ -551,7 +586,7 @@ def claim_nearby_batch_order(
             if not ev.eligible:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ev.reason)
 
-        conn.execute(
+        cur = conn.execute(
             """
             UPDATE orders
             SET assigned_partner_id = ?,
@@ -560,9 +595,16 @@ def claim_nearby_batch_order(
                 assigned_at = ?,
                 updated_at = ?
             WHERE id = ?
+              AND assigned_partner_id IS NULL
+              AND status IN ('CONFIRMED', 'PREPARING', 'PACKED', 'ORDER_READY')
             """,
             (partner["id"], now, now, order_id),
         )
+        if cur.rowcount != 1:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Another delivery partner has already accepted this order.",
+            )
         conn.execute(
             "UPDATE delivery_partner_notifications SET assigned_partner_id = ? WHERE order_id = ?",
             (partner["id"], order_id),
@@ -583,6 +625,23 @@ def claim_nearby_batch_order(
             (order_id,),
         ).fetchone()
     return _serialize_order_card(partner, updated)
+
+
+@router.post("/orders/{order_id}/release")
+def partner_release_order(
+    order_id: str,
+    request: Request,
+    _user: AuthenticatedUser = Depends(require_delivery_assignment("order_id")),
+    _perm: AuthenticatedUser = Depends(require_permission(Permission.DELIVERY_UPDATE_STATUS)),
+) -> dict[str, Any]:
+    """Cancel/release an assigned unpicked order back into the open queue for all partners."""
+    now = datetime.now(timezone.utc).isoformat()
+    partner_id = str(request.state.delivery_partner_id)
+    with get_connection() as conn:
+        result = release_partner_order(
+            conn, order_id, partner_id, now, waitlist_reason="PARTNER_CANCELLED"
+        )
+    return result
 
 
 @router.post("/orders/{order_id}/pickup")

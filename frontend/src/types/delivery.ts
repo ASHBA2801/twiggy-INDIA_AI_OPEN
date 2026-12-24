@@ -58,10 +58,15 @@ export interface BatchableOrderCard extends DeliveryOrderCard {
 export interface WaitingOrderSummary {
   order_id: string;
   restaurant_name: string;
+  restaurant_locality?: string;
   drop_area: string;
   status: string;
+  item_count?: number;
   grand_total: number;
+  payout_amount?: number;
+  tip_amount?: number;
   waitlist_reason: string;
+  released_by_partner?: boolean;
   placed_at: string;
 }
 
@@ -80,6 +85,7 @@ export interface DeliveryDashboardResponse {
   active_orders_count: number;
   nearby_batchable_count: number;
   waiting_queue_count: number;
+  requeued_orders_count?: number;
   active_orders: DeliveryOrderCard[];
 }
 

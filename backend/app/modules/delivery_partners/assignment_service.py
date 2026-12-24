@@ -517,23 +517,26 @@ def set_partner_manual_status(
         ).fetchall()
         for r in unpicked:
             oid = str(r["id"])
-            released_order_ids.append(oid)
-            conn.execute(
+            cur = conn.execute(
                 """
                 UPDATE orders
                 SET assigned_partner_id = NULL,
                     dispatch_status = 'WAITING_FOR_PARTNER',
-                    waitlist_reason = 'NO_PARTNER_AVAILABLE',
+                    waitlist_reason = 'PARTNER_NOT_AVAILABLE',
                     updated_at = ?
                 WHERE id = ?
+                  AND assigned_partner_id = ?
+                  AND status IN ('CONFIRMED', 'PREPARING', 'PACKED', 'ORDER_READY')
                 """,
-                (now_iso, oid),
+                (now_iso, oid, partner_id),
             )
-            conn.execute(
-                "UPDATE delivery_partner_notifications SET assigned_partner_id = NULL WHERE order_id = ?",
-                (oid,),
-            )
-        rebalance_ready_orders_waitlist(conn, now_iso)
+            if cur.rowcount == 1:
+                released_order_ids.append(oid)
+                conn.execute(
+                    "UPDATE delivery_partner_notifications SET assigned_partner_id = NULL WHERE order_id = ?",
+                    (oid,),
+                )
+                location_hub.notify_order(oid)
     else:
         rebalance_ready_orders_waitlist(conn, now_iso)
 
@@ -545,6 +548,65 @@ def set_partner_manual_status(
         "partner_id": str(updated["id"]),
         "availability_status": str(updated["availability_status"]),
         "released_order_ids": released_order_ids,
+    }
+
+
+def release_partner_order(
+    conn: Any,
+    order_id: str,
+    partner_id: str,
+    now_iso: str,
+    *,
+    waitlist_reason: str = "PARTNER_CANCELLED",
+) -> dict[str, Any]:
+    """Safely release an unpicked order back into the shared queue for all partners."""
+    order = conn.execute(
+        "SELECT id, status, assigned_partner_id FROM orders WHERE id = ?",
+        (order_id,),
+    ).fetchone()
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    if str(order["assigned_partner_id"] or "") != partner_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only release orders assigned to you.",
+        )
+    if order["status"] not in ("CONFIRMED", "PREPARING", "PACKED", "ORDER_READY"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot cancel or release order after pickup (current: {order['status']}).",
+        )
+
+    cur = conn.execute(
+        """
+        UPDATE orders
+        SET assigned_partner_id = NULL,
+            dispatch_status = 'WAITING_FOR_PARTNER',
+            waitlist_reason = ?,
+            updated_at = ?
+        WHERE id = ?
+          AND assigned_partner_id = ?
+          AND status IN ('CONFIRMED', 'PREPARING', 'PACKED', 'ORDER_READY')
+        """,
+        (waitlist_reason, now_iso, order_id, partner_id),
+    )
+    if cur.rowcount != 1:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Order state changed and could not be released. Please refresh and try again.",
+        )
+
+    conn.execute(
+        "UPDATE delivery_partner_notifications SET assigned_partner_id = NULL WHERE order_id = ?",
+        (order_id,),
+    )
+    location_hub.notify_order(order_id)
+    return {
+        "order_id": order_id,
+        "status": str(order["status"]),
+        "dispatch_status": "WAITING_FOR_PARTNER",
+        "waitlist_reason": waitlist_reason,
+        "released_to_queue": True,
     }
 
 

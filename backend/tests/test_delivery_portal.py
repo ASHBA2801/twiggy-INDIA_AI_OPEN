@@ -407,3 +407,75 @@ def test_partner_status_lifecycle_websocket_tracking_gate_and_dashboard_tips(cli
     assert dash_after["total_tips_count"] == dash_before["total_tips_count"] + 1
     assert dash_after["total_tips_amount"] == dash_before["total_tips_amount"] + 25
     assert dash_after["total_amount_received"] > dash_before["total_amount_received"]
+
+
+def test_partner_cancel_or_not_available_requeues_for_all_partners_with_failsafes(client):
+    karthik = _login(client, "partner.karthik@twiggy.local")
+    rohan = _login(client, "partner.rohan@twiggy.local")
+    meera = _login(client, "partner.meera@twiggy.local")
+    k_hdr = _hdr(karthik["access_token"])
+    r_hdr = _hdr(rohan["access_token"])
+    m_hdr = _hdr(meera["access_token"])
+
+    _, ord1 = _place_order(client, "requeue-cancel@example.com")
+    _, ord2 = _place_order(client, "requeue-unavail@example.com")
+
+    # Assign both unpicked orders to Karthik (dp-001)
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE orders SET assigned_partner_id = 'dp-001', dispatch_status = 'ASSIGNED' WHERE id IN (?, ?)",
+            (ord1["id"], ord2["id"]),
+        )
+
+    # Another partner cannot release Karthik's order (403)
+    assert client.post(f"/api/delivery/orders/{ord1['id']}/release", headers=r_hdr).status_code == 403
+
+    # 1. Karthik cancels/releases ord1 -> enters shared queue with PARTNER_CANCELLED
+    rel = client.post(f"/api/delivery/orders/{ord1['id']}/release", headers=k_hdr)
+    assert rel.status_code == 200, rel.text
+    assert rel.json()["dispatch_status"] == "WAITING_FOR_PARTNER"
+    assert rel.json()["waitlist_reason"] == "PARTNER_CANCELLED"
+
+    # 2. Karthik marks NOT_AVAILABLE -> ord2 enters shared queue with PARTNER_NOT_AVAILABLE
+    na = client.patch("/api/delivery/status", headers=k_hdr, json={"availability_status": "NOT_AVAILABLE"})
+    assert na.status_code == 200, na.text
+    assert ord2["id"] in na.json()["released_order_ids"]
+
+    # Both Rohan and Meera see BOTH orders in the open queue and requeued count on dashboard
+    r_dash = client.get("/api/delivery/dashboard", headers=r_hdr).json()
+    m_dash = client.get("/api/delivery/dashboard", headers=m_hdr).json()
+    assert r_dash["requeued_orders_count"] >= 2
+    assert m_dash["requeued_orders_count"] >= 2
+
+    r_assign = client.get("/api/delivery/assignments", headers=r_hdr).json()
+    m_assign = client.get("/api/delivery/assignments", headers=m_hdr).json()
+    r_queue = {w["order_id"]: w for w in r_assign["waiting_orders_summary"]}
+    m_queue = {w["order_id"]: w for w in m_assign["waiting_orders_summary"]}
+
+    assert ord1["id"] in r_queue and ord1["id"] in m_queue
+    assert ord2["id"] in r_queue and ord2["id"] in m_queue
+    assert r_queue[ord1["id"]]["waitlist_reason"] == "PARTNER_CANCELLED"
+    assert r_queue[ord1["id"]]["released_by_partner"] is True
+    assert r_queue[ord2["id"]]["waitlist_reason"] == "PARTNER_NOT_AVAILABLE"
+    assert r_queue[ord2["id"]]["released_by_partner"] is True
+    # No previous partner PII leaked
+    assert "assigned_partner_id" not in r_queue[ord1["id"]]
+    assert "partner_name" not in r_queue[ord1["id"]]
+
+    # NOT_AVAILABLE partner cannot approve from queue (409)
+    assert client.post(f"/api/delivery/orders/{ord1['id']}/claim-batch", headers=k_hdr).status_code == 409
+
+    # Rohan approves ord1 -> succeeds; Meera racing for ord1 -> 409 Conflict failsafe
+    claim_r = client.post(f"/api/delivery/orders/{ord1['id']}/claim-batch", headers=r_hdr)
+    assert claim_r.status_code == 200, claim_r.text
+    claim_m_dup = client.post(f"/api/delivery/orders/{ord1['id']}/claim-batch", headers=m_hdr)
+    assert claim_m_dup.status_code == 409
+
+    # Meera approves ord2 -> succeeds
+    claim_m = client.post(f"/api/delivery/orders/{ord2['id']}/claim-batch", headers=m_hdr)
+    assert claim_m.status_code == 200, claim_m.text
+
+    # Failsafe: cannot cancel/release once picked up (409)
+    with get_connection() as conn:
+        conn.execute("UPDATE orders SET status = 'PICKED_UP' WHERE id = ?", (ord1["id"],))
+    assert client.post(f"/api/delivery/orders/{ord1['id']}/release", headers=r_hdr).status_code == 409

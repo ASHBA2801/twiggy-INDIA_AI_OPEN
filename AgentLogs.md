@@ -17,6 +17,29 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-24 15:08 IST] Delivery Partner Requeue Failsafes, Open Queue Approval & Pickup QR Scanner
+
+- **Summary:** Implemented failsafes when a delivery partner cancels/releases an assigned unpicked order (`POST /api/delivery/orders/{order_id}/release`) or switches to `NOT_AVAILABLE` after assignment: orders are atomically unassigned and placed into the open waiting queue (`PARTNER_CANCELLED` / `PARTNER_NOT_AVAILABLE`) with live WebSocket notifications so **all** delivery partners see them immediately (dashboard banner + Assignments open queue with 15s polling) and any available partner can click **Approve Order** (protected by atomic DB `UPDATE ... WHERE assigned_partner_id IS NULL` so double-claims fail closed with `409`). Also added a live camera **QR Code Scanner** modal (`PickupQrScanner`) to the Delivery Partner pickup workflow using native `BarcodeDetector` + `jsQR` canvas fallback, QR photo upload/capture decoding, and 6-char alphanumeric manual fallback.
+- **Files Created:**
+  - `frontend/src/components/delivery/pickup-qr-scanner.tsx` — `PickupQrScanner` modal (`BarcodeDetector` + `jsQR` live camera scan, file/photo capture decoding, manual 6-char fallback, proper camera track cleanup).
+- **Files Modified:**
+  - `backend/app/modules/delivery_partners/assignment_service.py` — added `release_partner_order` (fails closed `403`/`409` for unassigned or picked-up orders, clears notifications, notifies WS) and updated `set_partner_manual_status` (`NOT_AVAILABLE`) to atomically requeue unpicked orders with `PARTNER_NOT_AVAILABLE` instead of silently hiding them.
+  - `backend/app/modules/delivery_partners/router.py` — added `POST /api/delivery/orders/{order_id}/release`, enriched `WaitingOrderSummary` (payout, tip, item count, locality, `released_by_partner` — zero previous-partner PII), added `requeued_orders_count` to `DeliveryDashboardResponse`, and hardened `claim_nearby_batch_order` with atomic `rowcount == 1` conditional `UPDATE`.
+  - `backend/tests/test_delivery_portal.py` — added `test_partner_cancel_or_not_available_requeues_for_all_partners_with_failsafes`.
+  - `frontend/package.json` & `frontend/package-lock.json` — added `jsqr`.
+  - `frontend/src/types/delivery.ts` — extended `WaitingOrderSummary` and `DeliveryDashboardResponse`.
+  - `frontend/src/components/customer/icons.tsx` — added `QrCodeIcon` and `CameraIcon`.
+  - `frontend/src/app/(authenticated)/delivery/assignments/page.tsx` — promoted Open Queue with **Approve Order** buttons, requeued badges, 15s polling, **Cancel / Release to Queue** button on unpicked orders, and **Scan QR** button opening `PickupQrScanner`.
+  - `frontend/src/app/(authenticated)/delivery/dashboard/page.tsx` — added Open Queue alert banner, `requeued_orders_count` row, and 15s polling.
+  - `frontend/src/app/globals.css` — added Spiced Vermilion styles for the open queue banner/cards, release button, and QR scanner modal.
+  - `ARCHITECTURE.md` — documented release endpoint, atomic claim failsafe, new backend test coverage, and `PickupQrScanner`.
+- **Verification:**
+  - `backend`: `python -m pytest tests/test_delivery_portal.py -v` → **8 passed in 12.52s**.
+  - `frontend`: `npm test` → **6 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **0 errors**; `npm run build` → **37/37 pages generated (`exit 0`, `/delivery/assignments` 53.7 kB)**.
+- **Notes / Open Items:**
+  - Live camera QR scanning requires HTTPS (or `localhost`) in browsers; on devices without camera permission or webcam, partners can upload/capture a QR photo or type the 6-character code directly.
+  - Existing unrelated `MCP_CONNECT_GUIDE.md` changes were left untouched.
+
 ## [2026-12-24 14:14 IST] Keep Demo Picker Passwords in Sync
 
 - **Summary:** For the user's isolated hackathon demo, synchronize the five login-picker accounts to the configured demo password on every seed, without changing other users. Reset those five existing Neon demo accounts to the public default, with the user's authorization.

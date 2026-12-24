@@ -26,6 +26,12 @@ export default function DeliveryDashboardPage() {
 
   useEffect(() => {
     void loadDashboard();
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void loadDashboard();
+      }
+    }, 15000);
+    return () => window.clearInterval(intervalId);
   }, [loadDashboard]);
 
   const handleToggleStatus = async (target: "AVAILABLE" | "NOT_AVAILABLE") => {
@@ -120,6 +126,24 @@ export default function DeliveryDashboardPage() {
           Your status is automatically set to <strong>Busy</strong> while carrying picked-up order(s). It returns to <strong>Available</strong> after delivery completion.
         </div>
       )}
+      {data.waiting_queue_count > 0 && (
+        <div className="toast-inline warning delivery-queue-banner" data-testid="dashboard-queue-alert">
+          <span>
+            {(data.requeued_orders_count ?? 0) > 0 ? (
+              <>
+                <strong>{data.requeued_orders_count} cancelled / released order(s)</strong> need a delivery partner right now ({data.waiting_queue_count} total in open queue).
+              </>
+            ) : (
+              <>
+                <strong>{data.waiting_queue_count} order(s)</strong> waiting in the open queue for approval.
+              </>
+            )}
+          </span>
+          <Link href="/delivery/assignments" className="btn-primary" style={{ minHeight: 34, padding: "0 12px", fontSize: 13 }}>
+            View &amp; Approve
+          </Link>
+        </div>
+      )}
       {notice && <div className="toast-inline success">{notice}</div>}
       {error && <div className="error-banner" role="alert">{error}</div>}
 
@@ -205,6 +229,12 @@ export default function DeliveryDashboardPage() {
               <span>Orders Waiting for Partner</span>
               <strong className="num">{data.waiting_queue_count}</strong>
             </div>
+            {(data.requeued_orders_count ?? 0) > 0 && (
+              <div className="bill-row">
+                <span>Released / Cancelled in Queue</span>
+                <strong className="num" style={{ color: "var(--brand)" }}>{data.requeued_orders_count}</strong>
+              </div>
+            )}
             <div className="bill-row">
               <span>Google Maps SDK Backend</span>
               <strong style={{ color: "var(--brand)" }}>

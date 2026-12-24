@@ -264,3 +264,19 @@ export const MenuIcon = (p: IconProps) => (
     <path d="M4 17h16" />
   </IconBase>
 );
+
+export const QrCodeIcon = (p: IconProps) => (
+  <IconBase {...p}>
+    <rect x="3" y="3" width="7" height="7" rx="1" />
+    <rect x="14" y="3" width="7" height="7" rx="1" />
+    <rect x="3" y="14" width="7" height="7" rx="1" />
+    <path d="M14 14h3v3h-3zM20 14v3M14 20h3M20 20h.01" />
+  </IconBase>
+);
+
+export const CameraIcon = (p: IconProps) => (
+  <IconBase {...p}>
+    <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+    <circle cx="12" cy="13" r="3" />
+  </IconBase>
+);
