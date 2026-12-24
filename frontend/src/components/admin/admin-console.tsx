@@ -3,23 +3,30 @@
 import { useState } from "react";
 import Link from "next/link";
 import {
-  ArrowLeftIcon, BikeIcon, BoltIcon, HomeIcon, MessageSquareIcon, RotateCcwIcon, ShieldCheckIcon, StarIcon, UserIcon,
+  ArrowLeftIcon, BarChartIcon, BikeIcon, BoltIcon, FileTextIcon, HomeIcon,
+  MessageSquareIcon, PrinterIcon, RotateCcwIcon, ShieldCheckIcon, StarIcon, UserIcon,
 } from "@/components/customer/icons";
 import { useAdminAccess } from "@/hooks/use-admin-access";
 import { useAuth } from "@/hooks/use-auth";
 import type { AdminHealth } from "@/types/admin";
+import { AdminAudit } from "./admin-audit";
 import { AdminDeliveryPartners } from "./admin-delivery-partners";
+import { AdminGstFiling } from "./admin-gst-filing";
 import { AdminComplaints, AdminReviews, AdminUsers } from "./admin-operations";
 import { AdminRestaurants } from "./admin-restaurants";
+import { AdminStatistics } from "./admin-statistics";
 import { AdminAi } from "./admin-ai";
 import { Badge, RequestError, formatCount, useAdminResource } from "./admin-ui";
 import styles from "./admin.module.css";
 
 const SECTIONS = [
   { id: "overview", label: "Overview", icon: BoltIcon },
+  { id: "statistics", label: "Statistics", icon: BarChartIcon },
   { id: "restaurants", label: "Restaurants", icon: HomeIcon },
   { id: "delivery-partners", label: "Delivery partners", icon: BikeIcon },
   { id: "users", label: "Users", icon: UserIcon },
+  { id: "audit", label: "Audit reports", icon: FileTextIcon },
+  { id: "gst-filing", label: "GST filing", icon: PrinterIcon },
   { id: "reviews", label: "Reviews", icon: StarIcon },
   { id: "complaints", label: "Complaints", icon: MessageSquareIcon },
   { id: "ai", label: "AI settings", icon: ShieldCheckIcon },
@@ -121,9 +128,12 @@ function Dashboard({ token }: { token: string }) {
           </nav>
           <div className={styles.content}>
             {section === "overview" && <Overview token={token} />}
+            {section === "statistics" && <AdminStatistics token={token} />}
             {section === "restaurants" && <AdminRestaurants token={token} currentUserId={user?.id} />}
             {section === "delivery-partners" && <AdminDeliveryPartners token={token} currentUserId={user?.id} />}
             {section === "users" && <AdminUsers token={token} currentUserId={user?.id} />}
+            {section === "audit" && <AdminAudit token={token} />}
+            {section === "gst-filing" && <AdminGstFiling token={token} />}
             {section === "reviews" && <AdminReviews token={token} />}
             {section === "complaints" && <AdminComplaints token={token} />}
             {section === "ai" && <AdminAi token={token} />}

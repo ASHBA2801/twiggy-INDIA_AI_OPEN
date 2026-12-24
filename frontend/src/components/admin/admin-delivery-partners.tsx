@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { PlusIcon, SearchIcon, StarIcon } from "@/components/customer/icons";
+import { ArrowLeftIcon, PlusIcon, SearchIcon, StarIcon } from "@/components/customer/icons";
 import { ApiError } from "@/lib/api";
 import type {
   AdminDeliveryPartner,
+  AdminDeliveryPartnerDetail,
+  AdminDeliveryPartnersPayoutSummary,
   AdminPageResult,
   CreateAdminDeliveryPartnerPayload,
   CreateAdminDeliveryPartnerResult,
@@ -17,6 +19,7 @@ import {
   Pager,
   RequestError,
   adminMutation,
+  formatDate,
   formatLabel,
   useAdminResource,
 } from "./admin-ui";
@@ -435,6 +438,212 @@ function EditDeliveryPartnerDialog({
   );
 }
 
+function currentIstMonth(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(new Date());
+  const y = parts.find((p) => p.type === "year")?.value ?? "2026";
+  const m = parts.find((p) => p.type === "month")?.value ?? "01";
+  return `${y}-${m}`;
+}
+
+function DeliveryPartnerDetailsView({
+  token,
+  partnerId,
+  initialPartner,
+  onBack,
+  onEdit,
+}: {
+  token: string;
+  partnerId: string;
+  initialPartner: AdminDeliveryPartner;
+  onBack: () => void;
+  onEdit: (partner: AdminDeliveryPartner) => void;
+}) {
+  const [selectedMonth, setSelectedMonth] = useState(() => currentIstMonth());
+  const [page, setPage] = useState(1);
+  const path = `/delivery-partners/${encodeURIComponent(partnerId)}/details?month=${encodeURIComponent(selectedMonth)}&page=${page}&page_size=20`;
+  const { data, failed, pending, reload } = useAdminResource<AdminDeliveryPartnerDetail>(token, path);
+
+  const partner = data?.partner ?? initialPartner;
+
+  return (
+    <section className={styles.section} aria-labelledby="partner-detail-heading">
+      <div className={styles.breadcrumbBar}>
+        <button type="button" className={styles.secondary} onClick={onBack}>
+          <ArrowLeftIcon size={15} /> Back to delivery partners
+        </button>
+        <div className={styles.actions}>
+          <label className={styles.filterField}>
+            <span>Month</span>
+            <input
+              type="month"
+              value={selectedMonth}
+              onChange={(event) => {
+                if (event.target.value) {
+                  setSelectedMonth(event.target.value);
+                  setPage(1);
+                }
+              }}
+            />
+          </label>
+          <button type="button" className={styles.primary} onClick={() => onEdit(partner)}>
+            Edit partner
+          </button>
+        </div>
+      </div>
+
+      <div className={styles.sectionHeading}>
+        <div>
+          <h2 id="partner-detail-heading">{partner.display_name || partner.full_name}</h2>
+          <p>
+            {partner.email}
+            {partner.phone ? ` · ${partner.phone}` : ""} · {partner.vehicle_label}
+          </p>
+          <div className={styles.badgeGroup}>
+            <Badge tone={availabilityTone(partner.availability_status)}>
+              {formatLabel(partner.availability_status)}
+            </Badge>
+            {!partner.is_active && <Badge tone="danger">Disabled</Badge>}
+            <span className={styles.muted}>Joined {formatDate(partner.created_at)}</span>
+          </div>
+        </div>
+      </div>
+
+      {failed && <RequestError message="Delivery partner details could not be loaded." retry={reload} />}
+      {pending && !data && <p className={styles.empty} role="status">Loading partner details…</p>}
+
+      {data && (
+        <>
+          <div className={styles.kpiGrid} aria-busy={pending}>
+            <article className={styles.kpiCard}>
+              <span>EOD transfer due ({data.business_date})</span>
+              <strong>{currencyFormat.format(data.eod_summary.total_transfer_due)}</strong>
+              <small>
+                {currencyFormat.format(data.eod_summary.delivery_payout)} payout +{" "}
+                {currencyFormat.format(data.eod_summary.tips)} tips · {data.eod_summary.deliveries_count} deliveries
+              </small>
+            </article>
+            <article className={styles.kpiCard}>
+              <span>Month-end transfer due ({data.selected_month})</span>
+              <strong>{currencyFormat.format(data.monthly_summary.total_transfer_due)}</strong>
+              <small>
+                {currencyFormat.format(data.monthly_summary.delivery_payout)} payout +{" "}
+                {currencyFormat.format(data.monthly_summary.tips)} tips · {data.monthly_summary.deliveries_count} deliveries
+              </small>
+            </article>
+            <article className={styles.kpiCard}>
+              <span>User rating</span>
+              <strong>
+                <StarIcon size={18} /> {partner.rating.toFixed(1)}
+              </strong>
+              <small>{partner.rating_count} ratings recorded</small>
+            </article>
+            <article className={styles.kpiCard}>
+              <span>All-time earnings</span>
+              <strong>{currencyFormat.format(data.all_time_summary.total_transfer_due)}</strong>
+              <small>
+                {currencyFormat.format(data.all_time_summary.delivery_payout)} payout +{" "}
+                {currencyFormat.format(data.all_time_summary.tips)} tips · {data.all_time_summary.deliveries_count} delivered
+              </small>
+            </article>
+          </div>
+
+          <div className={styles.subsection}>
+            <h3>Previous orders delivered</h3>
+            <div className={styles.surface}>
+              {data.delivered_orders.items.length === 0 ? (
+                <p className={styles.empty}>No delivered orders recorded for this partner yet.</p>
+              ) : (
+                <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Previous orders delivered">
+                  <table className={styles.table}>
+                    <thead>
+                      <tr>
+                        <th scope="col">Order</th>
+                        <th scope="col">Restaurant &amp; drop</th>
+                        <th scope="col">Order total</th>
+                        <th scope="col">Payout &amp; tip</th>
+                        <th scope="col">Total payable</th>
+                        <th scope="col">Payment</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.delivered_orders.items.map((order) => (
+                        <tr key={order.order_id}>
+                          <th scope="row">
+                            <strong className={styles.mono}>{order.order_id}</strong>
+                            <span className={styles.secondaryLine}>
+                              {formatDate(order.delivered_at || order.placed_at)}
+                            </span>
+                          </th>
+                          <td>
+                            <strong>{order.restaurant_name}</strong>
+                            <span className={styles.secondaryLine}>
+                              {order.customer_name} · {order.drop_area} ({order.item_count} items)
+                            </span>
+                          </td>
+                          <td className={styles.mono}>{currencyFormat.format(order.grand_total)}</td>
+                          <td>
+                            <span className={styles.mono}>
+                              {currencyFormat.format(order.partner_payout_amount)} payout
+                            </span>
+                            <span className={styles.secondaryLine}>
+                              {currencyFormat.format(order.tip_amount)} tip
+                            </span>
+                          </td>
+                          <td className={styles.mono}>
+                            <strong>{currencyFormat.format(order.total_payable)}</strong>
+                          </td>
+                          <td><Badge>{order.payment_method}</Badge></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <Pager result={data.delivered_orders} pending={pending} onPage={setPage} />
+            </div>
+          </div>
+
+          <div className={styles.subsection}>
+            <h3>Customer ratings &amp; feedback</h3>
+            <div className={styles.surface}>
+              {data.recent_ratings.length === 0 ? (
+                <p className={styles.empty}>
+                  No order-linked customer reviews are available for this partner yet.
+                </p>
+              ) : (
+                <ul className={styles.recordList}>
+                  {data.recent_ratings.map((review) => (
+                    <li className={styles.record} key={review.review_id}>
+                      <div className={styles.recordHeading}>
+                        <div>
+                          <h4>{review.customer_name}</h4>
+                          <span className={styles.secondaryLine}>
+                            {review.restaurant_name}
+                            {review.order_id ? ` · ${review.order_id}` : ""}
+                          </span>
+                        </div>
+                        <Badge tone="accent">
+                          <StarIcon size={12} /> {review.rating}/5
+                        </Badge>
+                      </div>
+                      {review.comment && <p className={styles.recordText}>{review.comment}</p>}
+                      <span className={styles.muted}>{formatDate(review.created_at)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function AdminDeliveryPartners({
   token,
   currentUserId,
@@ -458,12 +667,22 @@ export function AdminDeliveryPartners({
     token,
     path,
   );
+  const payoutSummary = useAdminResource<AdminDeliveryPartnersPayoutSummary>(
+    token,
+    "/delivery-partners/payout-summary",
+  );
   const [creating, setCreating] = useState(false);
+  const [selectedPartner, setSelectedPartner] = useState<AdminDeliveryPartner | null>(null);
   const [editing, setEditing] = useState<AdminDeliveryPartner | null>(null);
   const [statusTarget, setStatusTarget] = useState<AdminDeliveryPartner | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AdminDeliveryPartner | null>(null);
   const [notice, setNotice] = useState("");
   const [credential, setCredential] = useState<TemporaryCredentialBanner | null>(null);
+
+  function refreshAll() {
+    reload();
+    payoutSummary.reload();
+  }
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -480,7 +699,7 @@ export function AdminDeliveryPartners({
     );
     setStatusTarget(null);
     setNotice(`${partner.email} was ${updated.is_active ? "reactivated" : "disabled"}.`);
-    reload();
+    refreshAll();
   }
 
   async function deletePartner(partner: AdminDeliveryPartner) {
@@ -491,7 +710,51 @@ export function AdminDeliveryPartners({
     );
     setDeleteTarget(null);
     setNotice(`${partner.email} was deleted.`);
-    reload();
+    refreshAll();
+  }
+
+  if (selectedPartner) {
+    return (
+      <>
+        {credential && (
+          <TemporaryPasswordNotice
+            credential={credential}
+            onDismiss={() => setCredential(null)}
+          />
+        )}
+        <DeliveryPartnerDetailsView
+          token={token}
+          partnerId={selectedPartner.partner_id}
+          initialPartner={selectedPartner}
+          onBack={() => {
+            setSelectedPartner(null);
+            refreshAll();
+          }}
+          onEdit={(partner) => setEditing(partner)}
+        />
+        {editing && (
+          <EditDeliveryPartnerDialog
+            token={token}
+            partner={editing}
+            isSelf={editing.user_id === currentUserId}
+            onClose={() => setEditing(null)}
+            onUpdated={(updated, newPassword) => {
+              setEditing(null);
+              setSelectedPartner(updated);
+              setNotice(`${updated.email} was updated.`);
+              if (newPassword) {
+                setCredential({
+                  title: "Temporary password reset",
+                  email: updated.email,
+                  temporaryPassword: newPassword,
+                });
+              }
+              refreshAll();
+            }}
+          />
+        )}
+      </>
+    );
   }
 
   return (
@@ -499,12 +762,36 @@ export function AdminDeliveryPartners({
       <div className={styles.sectionHeading}>
         <div>
           <h2 id="delivery-partners-heading">Delivery partners</h2>
-          <p>Onboard partners, manage availability and vehicles, monitor deliveries, or reset access.</p>
+          <p>Onboard partners, track EOD and month-end transfers, view delivered orders and ratings, or manage access.</p>
         </div>
         <button type="button" className={styles.primary} onClick={() => setCreating(true)}>
           <PlusIcon size={15} /> New delivery partner
         </button>
       </div>
+
+      {payoutSummary.data && (
+        <div className={styles.kpiGrid} aria-label="Delivery partner payout summary">
+          <article className={`${styles.kpiCard} ${styles.kpiHighlight}`}>
+            <span>Transfer required by EOD ({payoutSummary.data.business_date})</span>
+            <strong>{currencyFormat.format(payoutSummary.data.eod_total_transfer_due)}</strong>
+            <small>
+              {currencyFormat.format(payoutSummary.data.eod_delivery_payouts)} payout +{" "}
+              {currencyFormat.format(payoutSummary.data.eod_tips)} tips ·{" "}
+              {payoutSummary.data.partners_with_eod_due} partners ·{" "}
+              {payoutSummary.data.eod_deliveries_count} deliveries
+            </small>
+          </article>
+          <article className={styles.kpiCard}>
+            <span>Month-end transfer total ({payoutSummary.data.month})</span>
+            <strong>{currencyFormat.format(payoutSummary.data.month_total_transfer_due)}</strong>
+            <small>
+              {currencyFormat.format(payoutSummary.data.month_delivery_payouts)} payout +{" "}
+              {currencyFormat.format(payoutSummary.data.month_tips)} tips ·{" "}
+              {payoutSummary.data.month_deliveries_count} deliveries
+            </small>
+          </article>
+        </div>
+      )}
 
       <form className={styles.filters} onSubmit={submitSearch}>
         <label className={styles.searchField}>
@@ -573,6 +860,7 @@ export function AdminDeliveryPartners({
                       <th scope="col">Vehicle &amp; rating</th>
                       <th scope="col">Availability</th>
                       <th scope="col">Deliveries</th>
+                      <th scope="col">EOD / Month due</th>
                       <th scope="col">Actions</th>
                     </tr>
                   </thead>
@@ -617,7 +905,24 @@ export function AdminDeliveryPartners({
                             </span>
                           </td>
                           <td>
+                            <strong className={styles.mono}>
+                              {currencyFormat.format(partner.today_transfer_due)} EOD
+                            </strong>
+                            <span className={styles.secondaryLine}>
+                              {currencyFormat.format(partner.month_transfer_due)} this month
+                            </span>
+                          </td>
+                          <td>
                             <div className={styles.rowActions}>
+                              <button
+                                type="button"
+                                className={styles.primary}
+                                disabled={pending}
+                                aria-label={`More details for ${partner.display_name || partner.email}`}
+                                onClick={() => setSelectedPartner(partner)}
+                              >
+                                More details
+                              </button>
                               <button
                                 type="button"
                                 className={styles.secondary}
@@ -679,7 +984,7 @@ export function AdminDeliveryPartners({
               email: result.partner.email,
               temporaryPassword: result.temporary_password,
             });
-            reload();
+            refreshAll();
           }}
         />
       )}
@@ -700,7 +1005,7 @@ export function AdminDeliveryPartners({
                 temporaryPassword: newPassword,
               });
             }
-            reload();
+            refreshAll();
           }}
         />
       )}

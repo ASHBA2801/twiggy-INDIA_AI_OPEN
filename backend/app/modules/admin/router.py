@@ -23,6 +23,11 @@ from app.modules.admin.authorization import (
     require_active_portal_session,
     require_admin,
 )
+from app.modules.admin.finance import (
+    build_admin_delivery_partner_dto,
+    compute_partner_payout_windows,
+    finance_router,
+)
 from app.modules.admin.schemas import (
     AdminAccess,
     AdminComplaint,
@@ -172,18 +177,11 @@ def _admin_restaurant_user(row: Any) -> AdminRestaurantUser:
     return AdminRestaurantUser(**data, is_admin=is_admin_user_id(data["id"]))
 
 
-def _admin_delivery_partner(row: Any) -> AdminDeliveryPartner:
-    data = dict(row)
-    user_active = bool(data.pop("user_is_active"))
-    partner_active = bool(data.pop("partner_is_active"))
-    data["is_active"] = user_active and partner_active
-    data["rating"] = float(data["rating"])
-    data["rating_count"] = int(data["rating_count"])
-    data["active_orders_count"] = int(data["active_orders_count"])
-    data["completed_deliveries_count"] = int(data["completed_deliveries_count"])
-    data["total_payout_earned"] = int(data["total_payout_earned"])
-    data["total_tips_earned"] = int(data["total_tips_earned"])
-    return AdminDeliveryPartner(**data, is_admin=is_admin_user_id(data["user_id"]))
+def _admin_delivery_partner(
+    row: Any,
+    window: dict[str, int] | None = None,
+) -> AdminDeliveryPartner:
+    return build_admin_delivery_partner_dto(row, window)
 
 
 def _has_picked_up_deliveries(conn: Any, partner_id: str) -> bool:
@@ -777,8 +775,11 @@ def list_admin_delivery_partners(
         page=page,
         page_size=page_size,
     )
+    partner_ids = [str(row["partner_id"]) for row in rows]
+    with get_connection() as conn:
+        windows = compute_partner_payout_windows(conn, partner_ids=partner_ids)
     return AdminPage(
-        items=[_admin_delivery_partner(row) for row in rows],
+        items=[_admin_delivery_partner(row, windows.get(str(row["partner_id"]))) for row in rows],
         total=total,
         page=page,
         page_size=page_size,
@@ -797,9 +798,10 @@ def get_admin_delivery_partner(partner_id: str) -> AdminDeliveryPartner:
             """,
             (partner_id,),
         ).fetchone()
-    if row is None:
-        raise HTTPException(status_code=404, detail="Delivery partner not found.")
-    return _admin_delivery_partner(row)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Delivery partner not found.")
+        windows = compute_partner_payout_windows(conn, partner_ids=[partner_id])
+    return _admin_delivery_partner(row, windows.get(partner_id))
 
 
 @protected.post(
@@ -1020,10 +1022,11 @@ def update_admin_delivery_partner(
             """,
             (partner_id,),
         ).fetchone()
+        windows = compute_partner_payout_windows(conn, partner_ids=[partner_id])
 
     invalidate_user_cache(uid)
     invalidate_catalog_cache()
-    return _admin_delivery_partner(row)
+    return _admin_delivery_partner(row, windows.get(partner_id))
 
 
 @protected.delete("/delivery-partners/{partner_id}", response_model=DeleteAdminDeliveryPartnerResponse)
@@ -1214,5 +1217,6 @@ def update_admin_complaint(
     )
 
 
+router.include_router(finance_router)
 router.include_router(protected)
 router.include_router(ai_router)

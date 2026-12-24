@@ -100,6 +100,14 @@ class AdminDeliveryPartner(BaseModel):
     completed_deliveries_count: int
     total_payout_earned: int
     total_tips_earned: int
+    today_deliveries_count: int = 0
+    today_payout_due: int = 0
+    today_tips_due: int = 0
+    today_transfer_due: int = 0
+    month_deliveries_count: int = 0
+    month_payout_due: int = 0
+    month_tips_due: int = 0
+    month_transfer_due: int = 0
     location_updated_at: str | None = None
     created_at: str
     updated_at: str
@@ -263,3 +271,291 @@ class AdminHealth(BaseModel):
     complaints_open: int | None = None
     complaints_in_review: int | None = None
     complaints_resolved: int | None = None
+
+
+AuditPeriod = Literal["daily", "weekly", "monthly"]
+
+
+class PartnerTransferWindow(BaseModel):
+    deliveries_count: int
+    delivery_payout: int
+    tips: int
+    total_transfer_due: int
+
+
+class DeliveryPartnerPayoutRow(BaseModel):
+    partner_id: str
+    user_id: str
+    display_name: str
+    email: str
+    vehicle_label: str
+    availability_status: DeliveryPartnerAvailability
+    is_active: bool
+    eod_deliveries_count: int
+    eod_payout: int
+    eod_tips: int
+    eod_transfer_due: int
+    month_deliveries_count: int
+    month_payout: int
+    month_tips: int
+    month_transfer_due: int
+
+
+class AdminDeliveryPartnersPayoutSummary(BaseModel):
+    business_date: str
+    month: str
+    partners_with_eod_due: int
+    eod_deliveries_count: int
+    eod_delivery_payouts: int
+    eod_tips: int
+    eod_total_transfer_due: int
+    month_deliveries_count: int
+    month_delivery_payouts: int
+    month_tips: int
+    month_total_transfer_due: int
+    partner_eod_breakdown: list[DeliveryPartnerPayoutRow]
+
+
+class PartnerOrderRating(BaseModel):
+    review_id: str
+    order_id: str | None
+    restaurant_name: str
+    customer_name: str
+    rating: int
+    comment: str
+    created_at: str
+
+
+class PartnerDeliveredOrder(BaseModel):
+    order_id: str
+    restaurant_id: str
+    restaurant_name: str
+    customer_name: str
+    drop_area: str
+    item_count: int
+    grand_total: int
+    delivery_fee: int
+    partner_payout_amount: int
+    tip_amount: int
+    total_payable: int
+    payment_method: str
+    placed_at: str
+    picked_up_at: str | None = None
+    delivered_at: str | None = None
+    business_date: str
+
+
+class AdminDeliveryPartnerDetail(BaseModel):
+    partner: AdminDeliveryPartner
+    business_date: str
+    selected_month: str
+    eod_summary: PartnerTransferWindow
+    monthly_summary: PartnerTransferWindow
+    all_time_summary: PartnerTransferWindow
+    recent_ratings: list[PartnerOrderRating]
+    delivered_orders: AdminPage[PartnerDeliveredOrder]
+
+
+class BusinessFinancialSummary(BaseModel):
+    total_orders: int
+    delivered_orders: int
+    active_orders: int
+    cancelled_orders: int
+    completion_rate_pct: float
+    average_order_value: int
+    gmv_total: int
+    gross_food_sales: int
+    total_discounts: int
+    taxable_food_value: int
+    gst_collected: int
+    delivery_fees_collected: int
+    platform_fees_collected: int
+    restaurant_commission_revenue: int
+    platform_gross_revenue: int
+    platform_net_revenue: int
+    hotel_owners_total_payable: int
+    hotel_owners_credited: int
+    hotel_owners_pending: int
+    delivery_partners_total_payable: int
+    delivery_partner_payouts: int
+    delivery_partner_tips: int
+    delivery_partners_eod_due: int
+
+
+class AuditBucketRow(BaseModel):
+    date: str
+    delivered_orders: int
+    cancelled_orders: int
+    gmv_total: int
+    platform_gross_revenue: int
+    gst_collected: int
+    hotel_owners_payable: int
+    delivery_partners_payable: int
+
+
+class RestaurantPayoutAuditRow(BaseModel):
+    restaurant_id: str
+    restaurant_name: str
+    locality: str
+    fssai_license: str
+    commission_rate_pct: int
+    delivered_orders: int
+    gross_food_sales: int
+    discounts: int
+    taxable_food_value: int
+    gst_collected: int
+    commission_amount: int
+    net_payable: int
+    credited_amount: int
+    pending_amount: int
+
+
+class DeliveryPartnerPayoutAuditRow(BaseModel):
+    partner_id: str
+    display_name: str
+    email: str
+    vehicle_label: str
+    rating: float
+    rating_count: int
+    delivered_orders: int
+    delivery_payouts: int
+    tips: int
+    total_payable: int
+
+
+class PaymentMethodBreakdown(BaseModel):
+    method: str
+    orders_count: int
+    amount_total: int
+
+
+class AdminBusinessStatistics(BaseModel):
+    period: AuditPeriod
+    period_label: str
+    start_date: str
+    end_date: str
+    generated_at: str
+    current_business_date: str
+    summary: BusinessFinancialSummary
+    timeline: list[AuditBucketRow]
+    restaurant_payouts: list[RestaurantPayoutAuditRow]
+    delivery_partner_payouts: list[DeliveryPartnerPayoutAuditRow]
+    payment_methods: list[PaymentMethodBreakdown]
+
+
+class AuditOrderEntry(BaseModel):
+    order_id: str
+    business_date: str
+    delivered_at: str | None = None
+    placed_at: str
+    status: str
+    restaurant_id: str
+    restaurant_name: str
+    customer_name: str
+    partner_name: str | None = None
+    payment_method: str
+    item_total: int
+    discount_amount: int
+    taxable_food_value: int
+    tax_amount: int
+    delivery_fee: int
+    platform_fee: int
+    tip_amount: int
+    grand_total: int
+    commission_amount: int
+    owner_net_payable: int
+    owner_settlement_status: str
+    partner_payout_amount: int
+
+
+class AdminAuditReport(BaseModel):
+    period: AuditPeriod
+    period_label: str
+    start_date: str
+    end_date: str
+    generated_at: str
+    prepared_by_email: str
+    prepared_by_name: str
+    summary: BusinessFinancialSummary
+    timeline: list[AuditBucketRow]
+    restaurant_payouts: list[RestaurantPayoutAuditRow]
+    delivery_partner_payouts: list[DeliveryPartnerPayoutAuditRow]
+    orders: AdminPage[AuditOrderEntry]
+
+
+class GstEntityInfo(BaseModel):
+    legal_name: str
+    trade_name: str
+    state_name: str
+    state_code: str
+    gst_regime_note: str
+
+
+class GstDocumentSummary(BaseModel):
+    invoice_prefix: str
+    delivered_invoices_count: int
+    cancelled_orders_count: int
+    first_invoice_id: str | None = None
+    last_invoice_id: str | None = None
+
+
+class GstTaxLine(BaseModel):
+    sac_code: str
+    description: str
+    rate_pct: float
+    orders_count: int
+    taxable_value: float
+    cgst_amount: float
+    sgst_amount: float
+    igst_amount: float
+    total_tax: float
+
+
+class GstRestaurantScheduleRow(BaseModel):
+    restaurant_id: str
+    restaurant_name: str
+    locality: str
+    fssai_license: str
+    orders_count: int
+    gross_value: int
+    discounts: int
+    taxable_value: int
+    cgst_amount: float
+    sgst_amount: float
+    total_food_gst: float
+    commission_amount: int
+    net_payable_to_owner: int
+
+
+class GstDailyRegisterRow(BaseModel):
+    date: str
+    orders_count: int
+    taxable_value: int
+    cgst_amount: float
+    sgst_amount: float
+    total_food_gst: float
+    grand_total: int
+
+
+class AdminGstFilingReport(BaseModel):
+    month: str
+    period_label: str
+    start_date: str
+    end_date: str
+    generated_at: str
+    prepared_by_email: str
+    prepared_by_name: str
+    entity: GstEntityInfo
+    document_summary: GstDocumentSummary
+    food_section_9_5: GstTaxLine
+    platform_commission_service: GstTaxLine
+    delivery_service: GstTaxLine
+    exempt_tips_total: int
+    combined_cgst: float
+    combined_sgst: float
+    combined_igst: float
+    combined_total_gst: float
+    hsn_sac_summary: list[GstTaxLine]
+    restaurant_schedule: list[GstRestaurantScheduleRow]
+    daily_register: list[GstDailyRegisterRow]
+    tcs_note: str

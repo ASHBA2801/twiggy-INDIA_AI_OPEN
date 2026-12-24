@@ -17,6 +17,32 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-24 11:13 IST] Admin Delivery Partner Details/EOD Transfers, Business Statistics, Audit Reports & Printable GST Filing
+
+- **Summary:** Added three admin-panel capabilities for operations and auditors: (1) EOD and month-end transfer summary banner on the Delivery Partners portal plus a **"More details"** drill-down view (`DeliveryPartnerDetailsView`) showing previous delivered orders (paginated), customer ratings & order-linked reviews, EOD/month-end/all-time transfer amounts, and month filter; (2) **Statistics** page (`AdminStatistics`) with `daily`/`weekly`/`monthly` audit toggles, revenue generated (GMV, platform gross & net), payables to hotel owners (credited/pending) and delivery partners (payouts + tips + today's EOD due), SVG trend chart, audit breakdown table, restaurant & partner payable tables, and payment method mix; and (3) auditor-friendly **Audit reports** (`AdminAudit`) and printable **GST filing** (`AdminGstFiling`, Section 9(5) ECO GSTR-1/GSTR-3B worksheet with 5% food GST CGST/SGST split, 18% platform/commission SAC `998599`, 18% delivery SAC `996812`, 0% exempt tips, restaurant schedule, daily register, document summary, TCS note, editable GSTIN/entity header, CSV download, and `@media print` A4 sign-off layout).
+- **Files Created:**
+  - `backend/app/modules/admin/finance.py` — `finance_router` (mounted under `require_admin` before `protected` so `/delivery-partners/payout-summary` resolves before `/{partner_id}`), IST date/period helpers (`_parse_iso_to_ist`, `_resolve_period_bounds`), `compute_partner_payout_windows`, `build_admin_delivery_partner_dto`, `GET /api/admin/delivery-partners/payout-summary`, `GET /api/admin/delivery-partners/{partner_id}/details`, `GET /api/admin/statistics`, `GET /api/admin/audit` (supports `include_all_orders=true`), and `GET /api/admin/gst-filing`.
+  - `frontend/src/components/admin/admin-statistics.tsx` — `AdminStatistics` and `RevenueTimelineChart`.
+  - `frontend/src/components/admin/admin-audit.tsx` — `AdminAudit` with print & UTF-8 BOM CSV export (formula-escaped cells).
+  - `frontend/src/components/admin/admin-gst-filing.tsx` — `AdminGstFiling` printable GSTR-1/GSTR-3B Section 9(5) worksheet with CSV download and CA/auditor sign-off block.
+- **Files Modified:**
+  - `backend/app/modules/admin/schemas.py` — extended `AdminDeliveryPartner` with `today_*`/`month_*` transfer fields; added `AuditPeriod`, payout summary/detail, statistics, audit, and GST filing Pydantic response models.
+  - `backend/app/modules/admin/router.py` — included `finance_router` before `protected` and enriched delivery partner responses using `compute_partner_payout_windows`.
+  - `backend/tests/test_admin.py` — added `test_admin_delivery_partner_details_and_eod_payout_summary` and `test_admin_statistics_audit_and_gst_filing` (verifying deltas against seeded baseline data, exact restaurant/partner rows, cancelled exclusion, route precedence, `401`/`403`/`404`/`422` guards).
+  - `frontend/src/types/admin.ts` — added `today_*`/`month_*` fields on `AdminDeliveryPartner` and TypeScript interfaces for payout summaries, partner details, statistics, audit reports, and GST filing.
+  - `frontend/src/components/customer/icons.tsx` — added `BarChartIcon`, `FileTextIcon`, and `PrinterIcon`.
+  - `frontend/src/components/admin/admin-delivery-partners.tsx` — added EOD & month-end transfer summary strip, `EOD / Month due` column, `"More details"` button, and `DeliveryPartnerDetailsView`.
+  - `frontend/src/components/admin/admin-console.tsx` — added `Statistics`, `Audit reports`, and `GST filing` navigation items and views.
+  - `frontend/src/components/admin/admin.module.css` — added KPI grid, segmented control, SVG chart, print-sheet, sign-off block, and `@media print` A4 rules.
+  - `ARCHITECTURE.md` — updated icons, Platform administration description, and file catalog.
+- **Verification:**
+  - `backend`: `python -m pytest tests` → 148 passed, 2 new tests failed initially (asserted absolute counts without subtracting seeded baseline orders); updated both tests to assert deltas vs seeded baseline and re-ran `python -m pytest tests/test_admin.py -v` → **10 passed in 17.20s** (150/150 passing across runs).
+  - `frontend`: `npm test` → **6 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **passed (`0` errors)**; `npm run build` → **37/37 pages generated (`exit 0`, `/admin` 25.9 kB)**.
+- **Notes / Open Items:**
+  - All backend date bucketing converts ISO timestamps to IST (`UTC+05:30`) in Python so SQL queries remain compatible with both SQLite and PostgreSQL.
+  - Cancelled orders are excluded from revenue, payouts, and GST taxable totals and reported separately for reconciliation.
+  - GST worksheet assumes intra-state supply (CGST + SGST) under Section 9(5) CGST Act, 2017; auditors can enter the registered Legal Name, GSTIN, and State before printing.
+
 ## [2026-12-24 10:07 IST] Admin Delivery Partners Management (CRUD, Availability Guards & Health Metrics)
 
 - **Summary:** Added a dedicated **Delivery partners** section in the Admin Panel with full CRUD (`list`, `get`, `create`, `update`, `delete`), search/availability/status filters, delivery/payout/tip metrics, onboarding with explicit or auto-generated temporary passwords, availability/active-delivery conflict guards, session revocation on deactivation or password reset, sync between `PATCH /api/admin/users/{user_id}` and `delivery_partner_directory`, and `AdminHealth` delivery partner totals.

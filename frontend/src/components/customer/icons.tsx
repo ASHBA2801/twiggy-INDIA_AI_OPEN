@@ -230,3 +230,29 @@ export const LinkIcon = (p: IconProps) => (
     <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
   </IconBase>
 );
+
+export const BarChartIcon = (p: IconProps) => (
+  <IconBase {...p}>
+    <path d="M4 20h16" />
+    <path d="M7 20V11" />
+    <path d="M12 20V5" />
+    <path d="M17 20v-7" />
+  </IconBase>
+);
+
+export const FileTextIcon = (p: IconProps) => (
+  <IconBase {...p}>
+    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+    <path d="M14 2v6h6" />
+    <path d="M8 13h8" />
+    <path d="M8 17h6" />
+  </IconBase>
+);
+
+export const PrinterIcon = (p: IconProps) => (
+  <IconBase {...p}>
+    <path d="M6 9V3h12v6" />
+    <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+    <rect x="6" y="14" width="12" height="7" rx="1" />
+  </IconBase>
+);

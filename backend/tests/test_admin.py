@@ -739,3 +739,367 @@ def test_admin_delivery_partners_crud_and_guards(admin_env):
         f"/api/admin/delivery-partners/{explicit_partner['partner_id']}",
         headers=admin_headers,
     ).status_code == 200
+
+
+def test_admin_delivery_partner_details_and_eod_payout_summary(admin_env):
+    from datetime import datetime, timezone
+
+    from app.modules.restaurants.portal_service import IST, get_ist_business_date
+
+    client, _admin, admin_headers, customer, customer_headers = admin_env
+
+    # Auth guards
+    assert client.get("/api/admin/delivery-partners/payout-summary").status_code == 401
+    assert client.get("/api/admin/delivery-partners/payout-summary", headers=customer_headers).status_code == 403
+
+    # Create a restaurant and delivery partner
+    rest_resp = client.post(
+        "/api/admin/restaurants",
+        headers=admin_headers,
+        json={
+            "name": "Spice Ledger Kitchen",
+            "locality": "Koramangala",
+            "commission_rate_pct": 10,
+            "owner_full_name": "Ledger Owner",
+            "owner_email": "ledger.owner@example.test",
+        },
+    )
+    assert rest_resp.status_code == 201, rest_resp.text
+    restaurant_id = rest_resp.json()["restaurant"]["id"]
+
+    dp_resp = client.post(
+        "/api/admin/delivery-partners",
+        headers=admin_headers,
+        json={
+            "full_name": "Ravi Payout",
+            "email": "ravi.payout@example.test",
+            "vehicle_label": "EV Bike · KA-02-9001",
+            "availability_status": "AVAILABLE",
+            "is_active": True,
+        },
+    )
+    assert dp_resp.status_code == 201, dp_resp.text
+    partner_id = dp_resp.json()["partner"]["partner_id"]
+
+    today_ist = get_ist_business_date()
+    today_dt = datetime.fromisoformat(f"{today_ist}T10:30:00+05:30").astimezone(timezone.utc)
+    month_str = today_ist[:7]
+    # Earlier day in the same IST month (fallback to same day if today is the 1st)
+    day_num = int(today_ist[8:10])
+    earlier_day = f"{month_str}-01" if day_num > 1 else today_ist
+    earlier_dt = datetime.fromisoformat(f"{earlier_day}T09:00:00+05:30").astimezone(timezone.utc)
+
+    baseline = client.get(
+        f"/api/admin/delivery-partners/payout-summary?month={month_str}",
+        headers=admin_headers,
+    ).json()
+
+    with get_connection() as conn:
+        # Order delivered today: payout 40 + tip 15 = 55 due EOD
+        conn.execute(
+            """
+            INSERT INTO orders (
+                id, user_id, restaurant_id, address_snapshot_json, items_snapshot_json,
+                item_total, delivery_fee, platform_fee, tax_amount, discount_amount,
+                tip_amount, grand_total, payment_method, status, assigned_partner_id,
+                partner_payout_amount, placed_at, updated_at, delivered_at
+            )
+            VALUES (
+                'TWG-EOD-1', ?, ?, '{"area":"Indiranagar"}', '[{"quantity":2}]',
+                400, 35, 6, 20, 0,
+                15, 476, 'UPI', 'DELIVERED', ?,
+                40, ?, ?, ?
+            )
+            """,
+            (customer["id"], restaurant_id, partner_id, today_dt.isoformat(), today_dt.isoformat(), today_dt.isoformat()),
+        )
+        # Earlier delivered order in the same month: payout 35 + tip 10 = 45
+        conn.execute(
+            """
+            INSERT INTO orders (
+                id, user_id, restaurant_id, address_snapshot_json, items_snapshot_json,
+                item_total, delivery_fee, platform_fee, tax_amount, discount_amount,
+                tip_amount, grand_total, payment_method, status, assigned_partner_id,
+                partner_payout_amount, placed_at, updated_at, delivered_at
+            )
+            VALUES (
+                'TWG-MONTH-1', ?, ?, '{"area":"HSR Layout"}', '[{"quantity":1}]',
+                200, 35, 6, 10, 0,
+                10, 261, 'CARD', 'DELIVERED', ?,
+                35, ?, ?, ?
+            )
+            """,
+            (customer["id"], restaurant_id, partner_id, earlier_dt.isoformat(), earlier_dt.isoformat(), earlier_dt.isoformat()),
+        )
+        # Cancelled order assigned to partner must not count toward payout
+        conn.execute(
+            """
+            INSERT INTO orders (
+                id, user_id, restaurant_id, address_snapshot_json, items_snapshot_json,
+                item_total, delivery_fee, platform_fee, tax_amount, discount_amount,
+                tip_amount, grand_total, payment_method, status, assigned_partner_id,
+                partner_payout_amount, placed_at, updated_at
+            )
+            VALUES (
+                'TWG-CANCEL-1', ?, ?, '{"area":"BTM"}', '[{"quantity":1}]',
+                300, 35, 6, 15, 0,
+                5, 361, 'UPI', 'CANCELLED', ?,
+                50, ?, ?
+            )
+            """,
+            (customer["id"], restaurant_id, partner_id, today_dt.isoformat(), today_dt.isoformat()),
+        )
+        # Linked review on TWG-EOD-1
+        conn.execute(
+            """
+            INSERT INTO restaurant_reviews (
+                id, restaurant_id, order_id, user_id, customer_name, rating, dish_highlight, comment, created_at
+            )
+            VALUES ('rev-dp-1', ?, 'TWG-EOD-1', ?, 'Test Customer', 5, 'Biryani', 'Fast and polite delivery!', ?)
+            """,
+            (restaurant_id, customer["id"], today_dt.isoformat()),
+        )
+
+    # Payout summary route must resolve before /{partner_id}
+    summary_resp = client.get(
+        f"/api/admin/delivery-partners/payout-summary?month={month_str}",
+        headers=admin_headers,
+    )
+    assert summary_resp.status_code == 200, summary_resp.text
+    summary = summary_resp.json()
+    assert summary["business_date"] == today_ist
+    assert summary["month"] == month_str
+    expected_eod = 55 if day_num > 1 else 100
+    assert summary["eod_total_transfer_due"] - baseline["eod_total_transfer_due"] == expected_eod
+    assert summary["month_total_transfer_due"] - baseline["month_total_transfer_due"] == 100
+    assert summary["month_delivery_payouts"] - baseline["month_delivery_payouts"] == 75
+    assert summary["month_tips"] - baseline["month_tips"] == 25
+    partner_row = next(r for r in summary["partner_eod_breakdown"] if r["partner_id"] == partner_id)
+    assert partner_row["eod_transfer_due"] == expected_eod
+    assert partner_row["month_transfer_due"] == 100
+
+    # List endpoint includes enriched today_* / month_* fields
+    list_resp = client.get(f"/api/admin/delivery-partners?q=ravi.payout", headers=admin_headers)
+    assert list_resp.status_code == 200
+    dp_item = list_resp.json()["items"][0]
+    assert dp_item["today_transfer_due"] == expected_eod
+    assert dp_item["month_transfer_due"] == 100
+
+    # Details endpoint
+    detail_resp = client.get(
+        f"/api/admin/delivery-partners/{partner_id}/details?month={month_str}",
+        headers=admin_headers,
+    )
+    assert detail_resp.status_code == 200, detail_resp.text
+    detail = detail_resp.json()
+    assert detail["partner"]["partner_id"] == partner_id
+    assert detail["eod_summary"]["total_transfer_due"] == expected_eod
+    assert detail["monthly_summary"]["total_transfer_due"] == 100
+    assert detail["all_time_summary"]["deliveries_count"] == 2
+    assert detail["delivered_orders"]["total"] == 2
+    order_ids = {o["order_id"] for o in detail["delivered_orders"]["items"]}
+    assert order_ids == {"TWG-EOD-1", "TWG-MONTH-1"}
+    assert len(detail["recent_ratings"]) == 1
+    assert detail["recent_ratings"][0]["rating"] == 5
+    assert detail["recent_ratings"][0]["order_id"] == "TWG-EOD-1"
+
+    # 404 & 422 guards
+    assert client.get(
+        "/api/admin/delivery-partners/does-not-exist/details",
+        headers=admin_headers,
+    ).status_code == 404
+    assert client.get(
+        f"/api/admin/delivery-partners/{partner_id}/details?month=2026-13",
+        headers=admin_headers,
+    ).status_code == 422
+
+
+def test_admin_statistics_audit_and_gst_filing(admin_env):
+    from datetime import datetime, timezone
+
+    from app.modules.restaurants.portal_service import get_ist_business_date
+
+    client, admin, admin_headers, customer, customer_headers = admin_env
+
+    # Auth guards
+    for ep in ("statistics", "audit", "gst-filing"):
+        assert client.get(f"/api/admin/{ep}").status_code == 401
+        assert client.get(f"/api/admin/{ep}", headers=customer_headers).status_code == 403
+
+    rest_resp = client.post(
+        "/api/admin/restaurants",
+        headers=admin_headers,
+        json={
+            "name": "GST Curry House",
+            "locality": "Indiranagar",
+            "commission_rate_pct": 10,
+            "owner_full_name": "Curry Owner",
+            "owner_email": "curry.owner@example.test",
+        },
+    )
+    assert rest_resp.status_code == 201
+    restaurant_id = rest_resp.json()["restaurant"]["id"]
+
+    dp_resp = client.post(
+        "/api/admin/delivery-partners",
+        headers=admin_headers,
+        json={
+            "full_name": "Audit Rider",
+            "email": "audit.rider@example.test",
+            "vehicle_label": "Scooter · KA-01-5555",
+            "availability_status": "AVAILABLE",
+            "is_active": True,
+        },
+    )
+    assert dp_resp.status_code == 201
+    partner_id = dp_resp.json()["partner"]["partner_id"]
+
+    today_ist = get_ist_business_date()
+    month_str = today_ist[:7]
+    ts = datetime.fromisoformat(f"{today_ist}T12:00:00+05:30").astimezone(timezone.utc).isoformat()
+
+    base_stats = {
+        period: client.get(f"/api/admin/statistics?period={period}&{param}", headers=admin_headers).json()["summary"]
+        for period, param in (("daily", f"date={today_ist}"), ("weekly", f"date={today_ist}"), ("monthly", f"month={month_str}"))
+    }
+    base_audit = client.get(
+        f"/api/admin/audit?period=monthly&month={month_str}&include_all_orders=true",
+        headers=admin_headers,
+    ).json()
+    base_gst = client.get(f"/api/admin/gst-filing?month={month_str}", headers=admin_headers).json()
+
+    with get_connection() as conn:
+        # Delivered order 1: item 500, disc 100 (non-FREEDEL -> taxable 400), tax 20, del 35, plat 6, tip 20, payout 40
+        conn.execute(
+            """
+            INSERT INTO orders (
+                id, user_id, restaurant_id, address_snapshot_json, items_snapshot_json,
+                item_total, delivery_fee, platform_fee, tax_amount, discount_amount,
+                tip_amount, grand_total, coupon_code, payment_method, status, assigned_partner_id,
+                partner_payout_amount, placed_at, updated_at, delivered_at
+            )
+            VALUES (
+                'TWG-GST-1', ?, ?, '{"area":"Indiranagar"}', '[{"quantity":2}]',
+                500, 35, 6, 20, 100,
+                20, 481, 'HERB20', 'UPI', 'DELIVERED', ?,
+                40, ?, ?, ?
+            )
+            """,
+            (customer["id"], restaurant_id, partner_id, ts, ts, ts),
+        )
+        conn.execute(
+            """
+            INSERT INTO restaurant_payment_cache (
+                id, restaurant_id, business_date, order_id, gross_amount, commission_amount,
+                food_cost_amount, net_amount, profit_amount, status, cached_at
+            )
+            VALUES ('pc-gst-1', ?, ?, 'TWG-GST-1', 400, 40, 140, 360, 220, 'CREDITED', ?)
+            """,
+            (restaurant_id, today_ist, ts),
+        )
+        # Delivered order 2: item 300, disc 0, tax 15, del 0, plat 6, tip 0, payout 30 (pending owner settlement)
+        conn.execute(
+            """
+            INSERT INTO orders (
+                id, user_id, restaurant_id, address_snapshot_json, items_snapshot_json,
+                item_total, delivery_fee, platform_fee, tax_amount, discount_amount,
+                tip_amount, grand_total, coupon_code, payment_method, status, assigned_partner_id,
+                partner_payout_amount, placed_at, updated_at, delivered_at
+            )
+            VALUES (
+                'TWG-GST-2', ?, ?, '{"area":"Koramangala"}', '[{"quantity":1}]',
+                300, 0, 6, 15, 0,
+                0, 321, NULL, 'CARD', 'DELIVERED', ?,
+                30, ?, ?, ?
+            )
+            """,
+            (customer["id"], restaurant_id, partner_id, ts, ts, ts),
+        )
+        # Cancelled order must be excluded from revenue, payables, and GST
+        conn.execute(
+            """
+            INSERT INTO orders (
+                id, user_id, restaurant_id, address_snapshot_json, items_snapshot_json,
+                item_total, delivery_fee, platform_fee, tax_amount, discount_amount,
+                tip_amount, grand_total, payment_method, status, assigned_partner_id,
+                partner_payout_amount, placed_at, updated_at
+            )
+            VALUES (
+                'TWG-GST-CANC', ?, ?, '{"area":"HSR"}', '[{"quantity":1}]',
+                1000, 35, 6, 50, 0,
+                10, 1101, 'UPI', 'CANCELLED', ?,
+                50, ?, ?
+            )
+            """,
+            (customer["id"], restaurant_id, partner_id, ts, ts),
+        )
+
+    # Statistics across daily, weekly, monthly (delta vs seeded baseline + exact restaurant/partner rows)
+    for period, param in (("daily", f"date={today_ist}"), ("weekly", f"date={today_ist}"), ("monthly", f"month={month_str}")):
+        st = client.get(f"/api/admin/statistics?period={period}&{param}", headers=admin_headers)
+        assert st.status_code == 200, st.text
+        body = st.json()
+        s = body["summary"]
+        b = base_stats[period]
+        assert s["delivered_orders"] - b["delivered_orders"] == 2
+        assert s["cancelled_orders"] - b["cancelled_orders"] == 1
+        assert s["gmv_total"] - b["gmv_total"] == 802
+        assert s["taxable_food_value"] - b["taxable_food_value"] == 700
+        assert s["gst_collected"] - b["gst_collected"] == 35
+        assert s["restaurant_commission_revenue"] - b["restaurant_commission_revenue"] == 70  # 40 + 30
+        assert s["platform_fees_collected"] - b["platform_fees_collected"] == 12
+        assert s["delivery_fees_collected"] - b["delivery_fees_collected"] == 35
+        assert s["platform_gross_revenue"] - b["platform_gross_revenue"] == 117  # 70 + 12 + 35
+        assert s["hotel_owners_total_payable"] - b["hotel_owners_total_payable"] == 630  # 360 + 270
+        assert s["hotel_owners_credited"] - b["hotel_owners_credited"] == 360
+        assert s["hotel_owners_pending"] - b["hotel_owners_pending"] == 270
+        assert s["delivery_partner_payouts"] - b["delivery_partner_payouts"] == 70  # 40 + 30
+        assert s["delivery_partner_tips"] - b["delivery_partner_tips"] == 20
+        assert s["delivery_partners_total_payable"] - b["delivery_partners_total_payable"] == 90
+        assert s["delivery_partners_eod_due"] - b["delivery_partners_eod_due"] == 90
+        r_row = next(r for r in body["restaurant_payouts"] if r["restaurant_id"] == restaurant_id)
+        assert r_row["net_payable"] == 630
+        assert r_row["credited_amount"] == 360
+        assert r_row["pending_amount"] == 270
+        p_row = next(p for p in body["delivery_partner_payouts"] if p["partner_id"] == partner_id)
+        assert p_row["total_payable"] == 90
+
+    # Audit endpoint + include_all_orders
+    audit_resp = client.get(
+        f"/api/admin/audit?period=monthly&month={month_str}&include_all_orders=true",
+        headers=admin_headers,
+    )
+    assert audit_resp.status_code == 200, audit_resp.text
+    audit = audit_resp.json()
+    assert audit["prepared_by_email"] == admin["email"]
+    assert audit["orders"]["total"] - base_audit["orders"]["total"] == 3
+    assert len(audit["orders"]["items"]) == audit["orders"]["total"]
+    assert audit["summary"]["hotel_owners_total_payable"] - base_audit["summary"]["hotel_owners_total_payable"] == 630
+    audit_order_ids = {o["order_id"] for o in audit["orders"]["items"]}
+    assert {"TWG-GST-1", "TWG-GST-2", "TWG-GST-CANC"}.issubset(audit_order_ids)
+
+    # GST filing endpoint
+    gst_resp = client.get(f"/api/admin/gst-filing?month={month_str}", headers=admin_headers)
+    assert gst_resp.status_code == 200, gst_resp.text
+    gst = gst_resp.json()
+    assert gst["food_section_9_5"]["sac_code"] == "996331"
+    assert gst["food_section_9_5"]["taxable_value"] - base_gst["food_section_9_5"]["taxable_value"] == 700.0
+    assert round(gst["food_section_9_5"]["cgst_amount"] - base_gst["food_section_9_5"]["cgst_amount"], 2) == 17.5
+    assert round(gst["food_section_9_5"]["sgst_amount"] - base_gst["food_section_9_5"]["sgst_amount"], 2) == 17.5
+    assert round(gst["food_section_9_5"]["total_tax"] - base_gst["food_section_9_5"]["total_tax"], 2) == 35.0
+    assert gst["platform_commission_service"]["sac_code"] == "998599"
+    assert round(gst["platform_commission_service"]["taxable_value"] - base_gst["platform_commission_service"]["taxable_value"], 2) == 82.0  # 70 + 12
+    assert gst["delivery_service"]["sac_code"] == "996812"
+    assert round(gst["delivery_service"]["taxable_value"] - base_gst["delivery_service"]["taxable_value"], 2) == 35.0
+    assert gst["exempt_tips_total"] - base_gst["exempt_tips_total"] == 20
+    assert gst["document_summary"]["delivered_invoices_count"] - base_gst["document_summary"]["delivered_invoices_count"] == 2
+    assert gst["document_summary"]["cancelled_orders_count"] - base_gst["document_summary"]["cancelled_orders_count"] == 1
+    gst_rest = next(r for r in gst["restaurant_schedule"] if r["restaurant_id"] == restaurant_id)
+    assert gst_rest["taxable_value"] == 700
+    assert gst_rest["total_food_gst"] == 35.0
+    assert gst_rest["net_payable_to_owner"] == 630
+    assert len(gst["daily_register"]) >= 1
+
+    # Invalid date/month guards
+    assert client.get("/api/admin/statistics?period=daily&date=not-a-date", headers=admin_headers).status_code == 422
+    assert client.get("/api/admin/gst-filing?month=2026-99", headers=admin_headers).status_code == 422

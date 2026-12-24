@@ -446,9 +446,258 @@
   color: var(--fg);
 }
 
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+.kpiCard {
+  display: grid;
+  gap: 6px;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card);
+}
+
+.kpiHighlight {
+  border-top: 3px solid var(--brand);
+  box-shadow: var(--shadow-sm);
+}
+
+.kpiCard span {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.kpiCard strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 800 22px var(--font-mono);
+  color: var(--fg);
+  letter-spacing: -0.02em;
+}
+
+.kpiCard small {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--bg-subtle);
+}
+
+.segmentBtn,
+.segmentActive {
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.segmentActive {
+  background: var(--brand-strong);
+  color: #fff;
+}
+
+.chartWrap {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.chartLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.chartLegend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chartLegend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.legendDotBrand, .chartBarBrand { background: var(--brand-strong); fill: var(--brand-strong); }
+.legendDotAccent, .chartBarAccent { background: var(--accent-strong); fill: var(--accent-strong); }
+.legendDotNeutral, .chartBarNeutral { background: #6b5e59; fill: #6b5e59; }
+
+.chartScroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.chartSvg {
+  width: 100%;
+  min-width: 520px;
+  height: auto;
+  display: block;
+}
+
+.chartGridLine {
+  stroke: var(--border);
+  stroke-dasharray: 3 3;
+}
+
+.chartAxisLabel {
+  fill: var(--muted);
+  font-size: 10px;
+  font-family: var(--font-mono);
+}
+
+.printSheet {
+  display: grid;
+  gap: 18px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: #fff;
+  color: #1a1615;
+}
+
+.printHeader {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  padding-bottom: 14px;
+  border-bottom: 2px solid #1a1615;
+}
+
+.printEyebrow {
+  margin: 0 0 4px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--brand-strong);
+}
+
+.printHeader h3 {
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: -0.03em;
+}
+
+.printMeta {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #4a403d;
+}
+
+.printMetaRight {
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+  color: #4a403d;
+  text-align: right;
+}
+
+.printNote {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid #d9d0cc;
+  border-radius: 6px;
+  background: #faf7f5;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #3a312e;
+}
+
+.printBlock {
+  display: grid;
+  gap: 8px;
+}
+
+.printBlock h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: #1a1615;
+}
+
+.printTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.printTable th,
+.printTable td {
+  padding: 7px 9px;
+  border: 1px solid #d9d0cc;
+  text-align: left;
+  vertical-align: top;
+}
+
+.printTable thead th,
+.printTable tfoot th {
+  background: #f5efec;
+  color: #1a1615;
+  font-weight: 800;
+}
+
+.signOffBox {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  padding-top: 18px;
+  border-top: 1px dashed #9e918c;
+  font-size: 12px;
+}
+
+.signOffBox > div {
+  display: grid;
+  gap: 6px;
+}
+
+.signLine {
+  display: block;
+  height: 36px;
+  border-bottom: 1px solid #1a1615;
+}
+
+.signOffBox small {
+  color: #5b504c;
+  font-size: 11px;
+}
+
+.noPrint {
+  /* Marker class hidden in @media print */
+}
+
 @media (max-width: 850px) {
   .layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .nav { display: flex; flex-wrap: wrap; }
+  .printMetaRight { text-align: left; }
+  .signOffBox { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 550px) {
@@ -462,7 +711,80 @@
   .healthItem .badge { white-space: normal; font-size: 10px; padding-inline: 5px; }
   .filters input, .filters select, .form input, .form select, .form textarea { font-size: 16px; }
   .filterField { flex: 1 1 auto; }
-  .card, .record { padding: 13px; }
+  .card, .record, .printSheet { padding: 13px; }
   .pager .actions { gap: 6px; }
   .sectionHeading { flex-direction: column; align-items: flex-start; }
+}
+
+@media print {
+  .topbar,
+  .pageHeading,
+  .nav,
+  .noPrint {
+    display: none !important;
+  }
+
+  .frame {
+    background: #fff !important;
+  }
+
+  .workspace {
+    width: 100% !important;
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .layout {
+    display: block !important;
+  }
+
+  .printSheet {
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    color: #000 !important;
+    background: #fff !important;
+  }
+
+  .printHeader {
+    border-bottom-color: #000 !important;
+  }
+
+  .printEyebrow {
+    color: #000 !important;
+  }
+
+  .printTable {
+    font-size: 10px !important;
+  }
+
+  .printTable th,
+  .printTable td {
+    border-color: #555 !important;
+    padding: 5px 6px !important;
+  }
+
+  .printTable thead {
+    display: table-header-group;
+  }
+
+  .printBlock {
+    break-inside: auto;
+  }
+
+  .printHeader,
+  .signOffBox,
+  .printTable tr {
+    break-inside: avoid;
+  }
+
+  .tableWrap {
+    overflow: visible !important;
+  }
+
+  .signOffBox {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
 }
