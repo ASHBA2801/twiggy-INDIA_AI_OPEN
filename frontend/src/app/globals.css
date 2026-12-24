@@ -7005,14 +7005,14 @@ textarea:focus-visible {
 }
 
 /* Mobile-First Responsive Breakpoints for Restaurant Owner & Handler Portals */
-@media (max-width: 900px) {
+@media (max-width: 1023px) {
   .restaurant-portal-shell .portal-main {
     padding: 14px 12px calc(env(safe-area-inset-bottom, 0px) + 88px);
   }
 
   .restaurant-topbar {
     gap: 8px;
-    padding: 10px 12px;
+    padding: 10px 14px;
   }
 
   .restaurant-topbar-actions {
@@ -7171,28 +7171,77 @@ textarea:focus-visible {
 }
 
 @media (max-width: 680px) {
+  .restaurant-topbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 8px 12px;
+  }
+
+  .restaurant-topbar .topbar-left {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .restaurant-topbar-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    flex-wrap: nowrap;
+  }
+
+  .restaurant-topbar-actions .workspace-switcher {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-right: auto;
+  }
+
+  .restaurant-topbar-actions .workspace-switcher button {
+    font-size: 11.5px;
+    padding: 4px 8px;
+    min-height: 32px;
+    white-space: nowrap;
+  }
+
   .restaurant-topbar .portal-role-badge,
   .restaurant-topbar .portal-station-chip {
     display: none;
   }
 
+  .portal-notice-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
   .restaurant-brand-label {
     font-size: 15px;
+    white-space: nowrap;
   }
 
   .kitchen-status-toggle {
-    min-height: 36px;
-    padding: 4px 9px;
+    min-height: 34px;
+    padding: 4px 10px;
     font-size: 11.5px;
     gap: 5px;
     white-space: nowrap;
+    margin-left: auto;
   }
 
   .restaurant-signout-btn,
   .restaurant-owner-jump-btn {
-    padding: 0 10px;
+    padding: 0 8px;
     font-size: 12px;
-    min-height: 36px;
+    min-height: 34px;
+    white-space: nowrap;
   }
 
   .restaurant-portal-shell .portal-kpi-strip {
@@ -7549,6 +7598,45 @@ textarea:focus-visible {
   .restaurant-genie-composer input {
     font-size: 16px;
   }
+
+  .restaurant-genie-panel {
+    inset: auto 0 0 0;
+    width: 100%;
+    height: min(88dvh, 700px);
+    max-height: 88dvh;
+    border-radius: 20px 20px 0 0;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+  }
+
+  .restaurant-genie-grab {
+    display: block;
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border-strong);
+    margin: 8px auto 2px;
+    flex-shrink: 0;
+  }
+}
+
+.restaurant-genie-backdrop {
+  z-index: 105;
+}
+
+.restaurant-genie-panel {
+  z-index: 110;
+}
+
+.restaurant-genie-grab {
+  display: none;
+}
+
+.genie-msg-bubble.is-error {
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 @media (max-width: 520px) {
@@ -7558,6 +7646,7 @@ textarea:focus-visible {
 
   .restaurant-genie-toggle {
     min-width: 36px;
+    height: 36px;
     padding: 0 9px;
   }
 }

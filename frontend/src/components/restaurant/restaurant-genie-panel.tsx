@@ -34,7 +34,7 @@ const HANDLER_INTENTS = [
   {
     id: "active-queue",
     title: "Active queue",
-    subtitle: "Incoming, cooking & ready orders",
+    subtitle: "Incoming, cooking & ready",
     prompt: "Show active kitchen orders",
     icon: BagIcon,
   },
@@ -241,7 +241,19 @@ export function RestaurantGeniePanel({
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+
+    // Prevent background scroll when open as a mobile/tablet sheet.
+    const isNarrow = window.innerWidth < 1024;
+    const prevOverflow = document.body.style.overflow;
+    if (isNarrow) {
+      document.body.style.overflow = "hidden";
+    }
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      if (isNarrow) {
+        document.body.style.overflow = prevOverflow;
+      }
+    };
   }, [isOpen, onClose]);
 
   useEffect(() => {
@@ -331,37 +343,37 @@ export function RestaurantGeniePanel({
   return (
     <>
       <div
-        className="genie-backdrop"
+        className="genie-backdrop restaurant-genie-backdrop no-print"
         aria-hidden="true"
         onClick={onClose}
       />
       <aside
-        className="genie-panel restaurant-genie-panel"
+        className="genie-shell genie-panel restaurant-genie-panel no-print"
         role="dialog"
         aria-modal="false"
         aria-label={`Twiggy Genie ${role === "OWNER" ? "Owner" : "Kitchen"} Assistant`}
         data-testid="restaurant-genie-panel"
       >
-        <div className="genie-header">
-          <div className="genie-header-brand">
-            <span className="genie-avatar">
+        <div className="restaurant-genie-grab" aria-hidden="true" />
+
+        <div className="genie-head">
+          <div className="genie-head-identity">
+            <span className="genie-avatar-badge" aria-hidden="true">
               <SparkleIcon size={16} />
             </span>
-            <div style={{ minWidth: 0 }}>
-              <div className="genie-title">
-                {role === "OWNER" ? "Twiggy Genie · Owner" : "Twiggy Genie · Kitchen"}
-              </div>
-              <div className="genie-subtitle">
+            <div className="genie-head-copy">
+              <div className="genie-head-title-row">
+                <h2>{role === "OWNER" ? "Genie · Owner" : "Genie · Kitchen"}</h2>
                 <span className="genie-model-pill">{badgeLabel}</span>
-                <span>{restaurantName}</span>
               </div>
+              <p>{restaurantName}</p>
             </div>
           </div>
-          <div className="genie-header-actions">
+          <div className="genie-head-actions">
             {messages.length > 0 && (
               <button
                 type="button"
-                className="icon-btn"
+                className="genie-head-icon-btn"
                 aria-label="Reset Genie chat"
                 title="New chat"
                 onClick={() => setMessages([])}
@@ -371,18 +383,18 @@ export function RestaurantGeniePanel({
             )}
             <button
               type="button"
-              className="icon-btn"
+              className="genie-head-icon-btn"
               aria-label="Close Genie assistant"
               data-testid="restaurant-genie-close"
               onClick={onClose}
             >
-              <CloseIcon size={16} />
+              <CloseIcon size={17} />
             </button>
           </div>
         </div>
 
         <div className="restaurant-genie-mcp-bar">
-          <span>Want external Claude, ChatGPT or Gemini?</span>
+          <span>Use Claude, ChatGPT or Gemini?</span>
           <Link href={connectHref} onClick={onClose}>
             Connect AI (MCP) →
           </Link>
@@ -397,7 +409,7 @@ export function RestaurantGeniePanel({
               <strong>{snap.incoming_orders}</strong> incoming
             </span>
             <span>
-              <strong>{snap.low_stock_dishes + snap.out_of_stock_dishes}</strong> stock alerts
+              <strong>{snap.low_stock_dishes + snap.out_of_stock_dishes}</strong> alerts
             </span>
             {role === "OWNER" && typeof snap.cached_credits === "number" && (
               <span>
@@ -415,12 +427,14 @@ export function RestaurantGeniePanel({
           )}
 
           {messages.length === 0 ? (
-            <div className="genie-welcome">
-              <p className="muted-copy" style={{ margin: 0, fontSize: 13 }}>
-                {role === "OWNER"
-                  ? "Ask Genie about live kitchen orders, stock alerts, staff workload, cached credits, or monthly insights."
-                  : "Ask Genie about the active order queue, incoming tickets, dish stock alerts, or order prep updates."}
-              </p>
+            <div className="genie-welcome-stage">
+              <div className="genie-welcome-card">
+                <p className="genie-welcome-lead">
+                  {role === "OWNER"
+                    ? "Ask Genie about live kitchen orders, stock alerts, staff workload, cached credits, or monthly insights."
+                    : "Ask Genie about the active order queue, incoming tickets, dish stock alerts, or order prep updates."}
+                </p>
+              </div>
               <div className="genie-intent-grid">
                 {intents.map((item) => {
                   const Icon = item.icon;
@@ -432,53 +446,70 @@ export function RestaurantGeniePanel({
                       disabled={sending || agentDisabled}
                       onClick={() => void sendMessage(item.prompt)}
                     >
-                      <Icon size={16} />
-                      <strong>{item.title}</strong>
-                      <span>{item.subtitle}</span>
+                      <span className="genie-intent-icon" aria-hidden="true">
+                        <Icon size={15} />
+                      </span>
+                      <span className="genie-intent-text">
+                        <strong>{item.title}</strong>
+                        <span>{item.subtitle}</span>
+                      </span>
                     </button>
                   );
                 })}
               </div>
             </div>
           ) : (
-            messages.map((msg) => (
-              <div
-                key={msg.id}
-                className={`genie-msg ${msg.role}${msg.isError ? " error" : ""}`}
-              >
-                <div className="genie-bubble">{msg.content}</div>
-                {msg.cards && msg.cards.length > 0 && (
-                  <div className="restaurant-genie-card-grid">
-                    {msg.cards.map((card, i) => (
-                      <GenieCardView key={`${msg.id}-${i}`} card={card} />
-                    ))}
+            <div className="genie-thread">
+              {messages.map((msg) => (
+                <div key={msg.id} className={`genie-turn ${msg.role}`}>
+                  {msg.role === "assistant" && (
+                    <span className="genie-turn-avatar" aria-hidden="true">
+                      <SparkleIcon size={13} />
+                    </span>
+                  )}
+                  <div
+                    className={`genie-msg-bubble ${msg.role}${msg.isError ? " is-error" : ""}`}
+                  >
+                    <div className="genie-msg-text">{msg.content}</div>
+                    {msg.cards && msg.cards.length > 0 && (
+                      <div className="restaurant-genie-card-grid">
+                        {msg.cards.map((card, i) => (
+                          <GenieCardView key={`${msg.id}-${i}`} card={card} />
+                        ))}
+                      </div>
+                    )}
+                    {msg.followUps && msg.followUps.length > 0 && (
+                      <div className="restaurant-genie-followups">
+                        {msg.followUps.slice(0, 3).map((prompt) => (
+                          <button
+                            key={prompt}
+                            type="button"
+                            className="chip"
+                            disabled={sending || agentDisabled}
+                            onClick={() => void sendMessage(prompt)}
+                          >
+                            {prompt}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                )}
-                {msg.followUps && msg.followUps.length > 0 && (
-                  <div className="restaurant-genie-followups">
-                    {msg.followUps.slice(0, 3).map((prompt) => (
-                      <button
-                        key={prompt}
-                        type="button"
-                        className="chip"
-                        disabled={sending || agentDisabled}
-                        onClick={() => void sendMessage(prompt)}
-                      >
-                        {prompt}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))
+                </div>
+              ))}
+            </div>
           )}
 
           {sending && (
-            <div className="genie-msg assistant">
-              <div className="genie-bubble genie-dot-pulse" aria-label="Genie is thinking">
-                <span />
-                <span />
-                <span />
+            <div className="genie-turn assistant">
+              <span className="genie-turn-avatar" aria-hidden="true">
+                <SparkleIcon size={13} />
+              </span>
+              <div className="genie-msg-bubble assistant">
+                <div className="genie-dot-pulse" aria-label="Genie is thinking">
+                  <span />
+                  <span />
+                  <span />
+                </div>
               </div>
             </div>
           )}
@@ -489,12 +520,13 @@ export function RestaurantGeniePanel({
           <input
             ref={inputRef}
             type="text"
+            className="genie-composer-input"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder={
               role === "OWNER"
-                ? "Ask about orders, stock, credits, or insights…"
-                : "Ask about active orders, queue, or dish stock…"
+                ? "Ask about orders, stock, credits, insights…"
+                : "Ask about active orders, queue, or stock…"
             }
             aria-label="Message Twiggy Genie"
             data-testid="restaurant-genie-input"

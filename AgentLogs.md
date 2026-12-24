@@ -17,6 +17,21 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-24 16:02 IST] Fix Mobile Owner/Handler Topbar, Nav Dead Zone & Restaurant Genie Widget Styling
+
+- **Summary:** Diagnosed and fixed three real mobile UI & Genie widget defects in the Restaurant Owner and Kitchen Handler portals:
+  1. **Genie widget unstyled classes & z-index overlap:** `RestaurantGeniePanel` previously used non-existent CSS classes (`.genie-header-brand`, `.genie-avatar`, `.genie-msg`, `.genie-welcome`, etc.) causing unstyled header, chat bubbles, and welcome intent cards; it also inherited `.genie-panel { z-index: 70 }` which sat *behind* `.restaurant-bottom-nav { z-index: 80 }`, covering the composer input on mobile. Rebuilt the panel markup to reuse Customer Genie's exact design-system classes (`.genie-shell`, `.genie-head`, `.genie-avatar-badge`, `.genie-model-pill`, `.genie-welcome-stage`, `.genie-intent-grid`, `.genie-turn`, `.genie-msg-bubble`, `.genie-composer-input`, `.genie-send-btn`), raised panel/backdrop `z-index` to `110`/`105`, added mobile body scroll lock, and styled it as a rounded bottom sheet (`88dvh`, grab handle) on `<=680px`.
+  2. **Navigation dead zone (`901px–1023px`):** `.topbar-nav` hid at `<=1023px` while `.restaurant-bottom-nav` only appeared at `<=900px`, leaving tablet/landscape viewports with zero navigation. Moved `.restaurant-bottom-nav` and `.portal-main` bottom safe-area padding to `<=1023px`.
+  3. **Mobile topbar wrapping:** Added a structured 2-row mobile header layout at `<=680px` (`topbar-left` full row with brand + kitchen status toggle; `restaurant-topbar-actions` separated cleanly below with `WorkspaceSwitcher` pinned left via `margin-right: auto` and `Genie` + `Sign out` grouped right), plus wrapping `.portal-notice-bar`.
+- **Files Modified:**
+  - `frontend/src/components/restaurant/restaurant-genie-panel.tsx` — switched to real Customer Genie CSS classes, added mobile body scroll lock, rounded bottom-sheet grab handle, and error bubble styling.
+  - `frontend/src/app/globals.css` — moved `.restaurant-bottom-nav` breakpoint to `max-width: 1023px`, added structured 2-row mobile `.restaurant-topbar` layout with `margin-right: auto` on `.workspace-switcher`, raised `.restaurant-genie-panel`/`.restaurant-genie-backdrop` `z-index` (`110`/`105`), added `<=680px` rounded bottom-sheet rules and `.genie-msg-bubble.is-error`.
+- **Verification:**
+  - `frontend`: `npm test` → **6 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **0 errors**; `npm run build` → **37/37 pages generated (`EXIT test=0 typecheck=0 build=0`)**.
+  - `.agents\skills\impeccable\scripts\impeccable.cmd detect --json --changed` → **0 new issues** (3 pre-existing warnings at `globals.css` lines 1240, 6063, 6067).
+- **Notes / Open Items:**
+  - Existing unrelated `MCP_CONNECT_GUIDE.md` changes were left untouched.
+
 ## [2026-12-24 15:52 IST] Built-In Restaurant Genie AI Assistant (Owner & Handler Portals)
 
 - **Summary:** Added the built-in **Twiggy Genie AI Assistant** directly inside both the **Restaurant Owner** and **Kitchen Handler** portals — complementing external MCP Connections (`Connect AI`). Created a new role-scoped backend router (`GET /api/restaurant/{restaurant_id}/genie/overview`, `POST /api/restaurant/{restaurant_id}/genie/chat`) reusing existing restaurant MCP tools (`execute_restaurant_tool` with `qr_key` stripped and `ORDER_READY` label safety gate), owner-only insights (`RESTAURANT_INSIGHTS_EXECUTORS`), stock/settlement/handler summaries, Gemini/OpenRouter LLM routing with deterministic fallback, strict pre-LLM `HANDLER` financial refusal, and the admin `genie` kill-switch (`503`). Built `RestaurantGeniePanel` (desktop docked side panel + mobile bottom sheet) and mounted it in both `OwnerPortalShell` (topbar `Genie` button + `More Owner Tools` entry) and `HandlerPortalShell` (topbar `Genie` button + 5-slot mobile bottom nav `Queue`, `QR & Pickup`, `Genie`, `Stock`, `Connect AI`), with a quick link to external MCP setup inside the panel header.
