@@ -12,7 +12,7 @@ import json
 import os
 from datetime import datetime, timedelta, timezone
 
-from app.core.security import hash_password
+from app.core.security import hash_password, verify_password
 from app.database.db import get_connection
 from app.modules.restaurants.nutrition_agent import derive_dietary_tags_for_existing_dish
 from app.modules.restaurants.portal_service import (
@@ -1635,10 +1635,33 @@ def seed_db() -> None:
         _seed_delivery_partner_data(conn, now)
         # Always run idempotent platform admin demo account seeding
         _seed_admin_demo_account(conn, now)
+        _sync_picker_demo_passwords(conn, now)
         # Always run idempotent support tickets / complaints seeding for admin & owner portals
         _seed_support_tickets_data(conn, now)
         # Always run idempotent invoice/transaction ID backfill for orders
         _backfill_order_invoice_and_txn_ids(conn)
+
+
+def _sync_picker_demo_passwords(conn, now_iso: str) -> None:
+    """Reset only the five fixed demo-picker identities to the configured demo password."""
+    accounts = (
+        (DEMO_CUSTOMER_ID, DEMO_CUSTOMER_EMAIL, "CUSTOMER"),
+        (DEMO_OWNER_ID, DEMO_OWNER_EMAIL, "RESTAURANT"),
+        (DEMO_HANDLER_1_ID, DEMO_HANDLER_1_EMAIL, "RESTAURANT"),
+        ("77777777-7777-4777-8777-777777777701", "partner.karthik@twiggy.local", "DELIVERY_PARTNER"),
+        (DEMO_ADMIN_ID, DEMO_ADMIN_EMAIL, "CUSTOMER"),
+    )
+    password = get_demo_password()
+    for user_id, email, account_type in accounts:
+        user = conn.execute(
+            "SELECT password_hash FROM users WHERE id = ? AND email = ? AND account_type = ?",
+            (user_id, email, account_type),
+        ).fetchone()
+        if user is not None and not verify_password(password, user["password_hash"]):
+            conn.execute(
+                "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ? AND email = ? AND account_type = ?",
+                (hash_password(password), now_iso, user_id, email, account_type),
+            )
 
 
 def _seed_restaurant_portal_data(conn, now_iso: str) -> None:

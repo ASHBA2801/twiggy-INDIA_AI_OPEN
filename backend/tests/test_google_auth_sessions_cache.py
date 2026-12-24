@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.core.cache import app_cache
+from app.core.security import hash_password, verify_password
 from app.database.db import get_connection, init_db
 from app.database.seed import seed_db
 from app.main import create_app
@@ -38,6 +39,34 @@ def isolated_client(tmp_path, monkeypatch):
 
 def _auth_header(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
+
+
+def test_reseed_syncs_only_demo_picker_passwords(isolated_client: TestClient, monkeypatch):
+    emails = (
+        "arjun@twiggy.local", "owner.dakshin@twiggy.local", "handler.kiran@twiggy.local",
+        "partner.karthik@twiggy.local", "admin@twiggy.local",
+    )
+    old_hash = hash_password("PreviouslyChangedPassword!")
+    with get_connection() as conn:
+        for email in (*emails, "handler.divya@twiggy.local"):
+            conn.execute("UPDATE users SET password_hash = ? WHERE email = ?", (old_hash, email))
+    monkeypatch.setenv("TWIGGY_DEMO_PASSWORD", "CustomDemoPassword!99")
+    seed_db()
+    with get_connection() as conn:
+        for email in emails:
+            row = conn.execute("SELECT password_hash FROM users WHERE email = ?", (email,)).fetchone()
+            assert verify_password("CustomDemoPassword!99", row["password_hash"])
+        other = conn.execute("SELECT password_hash FROM users WHERE email = ?", ("handler.divya@twiggy.local",)).fetchone()
+        assert other["password_hash"] == old_hash
+    seed_db()
+    with get_connection() as conn:
+        row = conn.execute("SELECT password_hash FROM users WHERE email = ?", (emails[0],)).fetchone()
+        assert verify_password("CustomDemoPassword!99", row["password_hash"])
+    monkeypatch.delenv("TWIGGY_DEMO_PASSWORD", raising=False)
+    seed_db()
+    for email in emails:
+        result = isolated_client.post("/api/auth/login", json={"email": email, "password": "TwiggyPass123!"})
+        assert result.status_code == 200
 
 
 def test_auth_providers_and_google_fail_closed_when_unconfigured(

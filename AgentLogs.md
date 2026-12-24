@@ -17,6 +17,17 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-24 14:14 IST] Keep Demo Picker Passwords in Sync
+
+- **Summary:** For the user's isolated hackathon demo, synchronize the five login-picker accounts to the configured demo password on every seed, without changing other users. Reset those five existing Neon demo accounts to the public default, with the user's authorization.
+- **Files Modified:**
+  - `backend/app/database/seed.py` — `_sync_picker_demo_passwords` matches each fixed account by ID, email and account type, verifies its password and updates only mismatches during `seed_db()`.
+  - `backend/tests/test_google_auth_sessions_cache.py` — verifies repeated seeding, custom/default passwords, login for all five picker accounts and preservation of an unrelated account.
+  - `ARCHITECTURE.md` — documents the synchronization and the public-privilege implications for the disposable demo.
+  - `AgentLogs.md` — records this change and verification.
+- **Verification:** `python -m pytest tests` — 152 passed, 1 failed: the MCP stdio subprocess used Windows cp1252 and could not encode a rupee symbol. `PYTHONUTF8=1 python -m pytest tests/test_mcp_server_and_claude.py::test_mcp_stdio_bridge_roundtrip -q` — 1 passed. `python -m pytest tests/test_google_auth_sessions_cache.py -k reseed -q` — 1 passed, 6 deselected. Scoped `git diff --check` passed. Live Vercel delivery picker signed in and reached `/delivery/dashboard` after the Neon reset.
+- **Notes / Open Items:** The public default also grants access to the listed privileged demo identities; keep the deployment and data isolated. The code change must be deployed before automatic synchronization on future seeds is active. Render's current startup command overrides the seed hasher with `TWIGGY_DEMO_PASSWORD`; the live providers endpoint reported the default enabled. Existing unrelated `MCP_CONNECT_GUIDE.md` changes were left untouched.
+
 ## [2026-12-24 13:16 IST] Upgrade Backend Routing to Google Routes API v2 & Honest Route-Source Pill
 
 - **Summary:** Diagnosed why `DeliveryRouteMap` drew a straight estimated line across Coimbatore toward Bengaluru despite Google Maps tiles loading: `maps_service.py` called Google's legacy Directions API (`maps.googleapis.com/maps/api/directions/json`), which Google rejected with `REQUEST_DENIED: LegacyApiNotActivatedMapError`, while the newer Routes API (`routes.googleapis.com/directions/v2:computeRoutes`) returned `403 PERMISSION_DENIED` because the service is not yet enabled/permitted for the configured API key. Upgraded `maps_service.py` to call **Google Routes API v2** (`computeRoutes` and `computeRouteMatrix`) first with fallback to legacy Directions/Distance Matrix and then Haversine, and updated `DeliveryRouteMap` so the status pill distinguishes `"Google Maps · Live Road Route"` from `"Google Maps · Estimated Line (Enable Routes API)"`.
