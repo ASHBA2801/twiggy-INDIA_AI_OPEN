@@ -8,6 +8,7 @@ import { apiFetch } from "@/lib/api";
 import { AdminNavLink } from "@/components/admin/admin-nav-link";
 import { WorkspaceSwitcher } from "@/components/workspace/workspace-switcher";
 import { MorningStockModal } from "@/components/restaurant/morning-stock-modal";
+import { RestaurantGeniePanel } from "@/components/restaurant/restaurant-genie-panel";
 import {
   BagIcon,
   BarChartIcon,
@@ -58,6 +59,7 @@ export function OwnerPortalShell({ children }: { children: ReactNode }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [openingModalOpen, setOpeningModalOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [genieOpen, setGenieOpen] = useState(false);
 
   useEffect(() => {
     setMoreOpen(false);
@@ -198,6 +200,17 @@ export function OwnerPortalShell({ children }: { children: ReactNode }) {
           <AdminNavLink />
           <button
             type="button"
+            className={`genie-toggle-btn restaurant-genie-toggle${genieOpen ? " active" : ""}`}
+            data-testid="restaurant-genie-toggle"
+            aria-pressed={genieOpen}
+            aria-label="Toggle Twiggy Genie assistant"
+            onClick={() => setGenieOpen((prev) => !prev)}
+          >
+            <SparkleIcon size={15} />
+            <span>Genie</span>
+          </button>
+          <button
+            type="button"
             className="btn-ghost restaurant-signout-btn"
             onClick={() => {
               void logout().finally(() => router.push("/login?reason=signed_out"));
@@ -222,7 +235,16 @@ export function OwnerPortalShell({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      <main className="portal-main">{children}</main>
+      <div className={`restaurant-workspace-body${genieOpen ? " has-genie-widget" : ""}`}>
+        <main className="portal-main">{children}</main>
+        <RestaurantGeniePanel
+          restaurantId={ownerMembership.restaurantId}
+          restaurantName={ownerMembership.restaurantName}
+          role="OWNER"
+          isOpen={genieOpen}
+          onClose={() => setGenieOpen(false)}
+        />
+      </div>
 
       <nav
         className="restaurant-bottom-nav owner-bottom-nav no-print"
@@ -280,6 +302,20 @@ export function OwnerPortalShell({ children }: { children: ReactNode }) {
               </button>
             </div>
             <div className="restaurant-more-list">
+              <button
+                type="button"
+                className={`restaurant-more-link${genieOpen ? " active" : ""}`}
+                onClick={() => {
+                  setMoreOpen(false);
+                  setGenieOpen(true);
+                }}
+              >
+                <SparkleIcon size={20} />
+                <span>
+                  <strong>Twiggy Genie AI</strong>
+                  <small>Ask about orders, stock, credits, or insights</small>
+                </span>
+              </button>
               {MORE_MOBILE_ITEMS.map((item) => {
                 const active = pathname === item.href;
                 const Icon = item.icon;

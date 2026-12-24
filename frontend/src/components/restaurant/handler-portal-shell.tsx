@@ -1,11 +1,12 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
 import { AdminNavLink } from "@/components/admin/admin-nav-link";
 import { WorkspaceSwitcher } from "@/components/workspace/workspace-switcher";
+import { RestaurantGeniePanel } from "@/components/restaurant/restaurant-genie-panel";
 import {
   BagIcon,
   ListIcon,
@@ -24,6 +25,7 @@ export function HandlerPortalShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, isLoading, logout } = useAuth();
+  const [genieOpen, setGenieOpen] = useState(false);
 
   if (isLoading) {
     return (
@@ -98,6 +100,17 @@ export function HandlerPortalShell({ children }: { children: ReactNode }) {
         <div className="restaurant-topbar-actions">
           <WorkspaceSwitcher />
           <AdminNavLink />
+          <button
+            type="button"
+            className={`genie-toggle-btn restaurant-genie-toggle${genieOpen ? " active" : ""}`}
+            data-testid="restaurant-genie-toggle"
+            aria-pressed={genieOpen}
+            aria-label="Toggle Twiggy Genie assistant"
+            onClick={() => setGenieOpen((prev) => !prev)}
+          >
+            <SparkleIcon size={15} />
+            <span>Genie</span>
+          </button>
           {activeMembership.role === "OWNER" && (
             <Link
               href="/restaurant/owner"
@@ -118,27 +131,63 @@ export function HandlerPortalShell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main className="portal-main">{children}</main>
+      <div className={`restaurant-workspace-body${genieOpen ? " has-genie-widget" : ""}`}>
+        <main className="portal-main">{children}</main>
+        <RestaurantGeniePanel
+          restaurantId={activeMembership.restaurantId}
+          restaurantName={activeMembership.restaurantName}
+          role="HANDLER"
+          isOpen={genieOpen}
+          onClose={() => setGenieOpen(false)}
+        />
+      </div>
 
       <nav
         className="restaurant-bottom-nav handler-bottom-nav no-print"
         aria-label="Kitchen mobile navigation"
       >
-        {NAV_ITEMS.map((item) => {
-          const active = pathname === item.href;
-          const Icon = item.icon;
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={`restaurant-bottom-nav-item${active ? " active" : ""}`}
-              aria-current={active ? "page" : undefined}
-            >
-              <Icon size={20} />
-              <span>{item.shortLabel}</span>
-            </Link>
-          );
-        })}
+        <Link
+          href="/restaurant/handler"
+          className={`restaurant-bottom-nav-item${pathname === "/restaurant/handler" ? " active" : ""}`}
+          aria-current={pathname === "/restaurant/handler" ? "page" : undefined}
+        >
+          <BagIcon size={20} />
+          <span>Queue</span>
+        </Link>
+        <Link
+          href="/restaurant/handler/labels"
+          className={`restaurant-bottom-nav-item${pathname === "/restaurant/handler/labels" ? " active" : ""}`}
+          aria-current={pathname === "/restaurant/handler/labels" ? "page" : undefined}
+        >
+          <QrCodeIcon size={20} />
+          <span>QR &amp; Pickup</span>
+        </Link>
+        <button
+          type="button"
+          className={`restaurant-bottom-nav-item${genieOpen ? " active" : ""}`}
+          aria-pressed={genieOpen}
+          aria-label="Open Twiggy Genie assistant"
+          onClick={() => setGenieOpen((prev) => !prev)}
+        >
+          <SparkleIcon size={20} />
+          <span>Genie</span>
+        </button>
+        <Link
+          href="/restaurant/handler/menu"
+          className={`restaurant-bottom-nav-item${pathname === "/restaurant/handler/menu" ? " active" : ""}`}
+          aria-current={pathname === "/restaurant/handler/menu" ? "page" : undefined}
+        >
+          <ListIcon size={20} />
+          <span>Stock</span>
+        </Link>
+        <Link
+          href="/restaurant/handler/connect"
+          className={`restaurant-bottom-nav-item${pathname === "/restaurant/handler/connect" ? " active" : ""}`}
+          aria-current={pathname === "/restaurant/handler/connect" ? "page" : undefined}
+        >
+          <SparkleIcon size={20} />
+          <span>Connect AI</span>
+        </Link>
       </nav>
     </div>
   );

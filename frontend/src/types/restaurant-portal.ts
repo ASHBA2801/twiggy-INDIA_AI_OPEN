@@ -372,3 +372,94 @@ export interface OwnerMenuItem {
   manual_out_of_stock?: boolean;
   last_stocked_at?: string | null;
 }
+
+export interface RestaurantGenieOrderCard {
+  type: "order";
+  order_id: string;
+  status: string;
+  customer_name: string;
+  drop_area: string;
+  item_count: number;
+  items_preview: string;
+  handled_by_name?: string | null;
+  has_any_allergen_alert?: boolean;
+  gross_amount?: number;
+  profit_amount?: number;
+  settlement_status?: string;
+}
+
+export interface RestaurantGenieStockCard {
+  type: "stock";
+  dish_id: string;
+  name: string;
+  category: string;
+  stock_quantity: number;
+  reserved_quantity: number;
+  is_available: boolean;
+  manual_out_of_stock: boolean;
+  is_veg: boolean;
+}
+
+export interface RestaurantGenieMetricCard {
+  type: "metric";
+  label: string;
+  value: string;
+  sub?: string;
+}
+
+export interface RestaurantGenieStaffCard {
+  type: "staff";
+  user_id: string;
+  full_name: string;
+  role: "OWNER" | "HANDLER";
+  station_label: string;
+  is_active: boolean;
+  orders_handled: number;
+  active_orders: number;
+}
+
+export type RestaurantGenieCard =
+  | RestaurantGenieOrderCard
+  | RestaurantGenieStockCard
+  | RestaurantGenieMetricCard
+  | RestaurantGenieStaffCard;
+
+export interface RestaurantGenieOverview {
+  role: "OWNER" | "HANDLER";
+  restaurant_id: string;
+  restaurant_name: string;
+  station_label: string;
+  is_open: boolean;
+  llm_status: {
+    gemini_configured?: boolean;
+    primary_model?: string;
+    openrouter_configured?: boolean;
+    failsafe_model?: string;
+    active_mode?: string;
+    agent_enabled?: boolean;
+  };
+  live_snapshot: {
+    active_orders: number;
+    incoming_orders: number;
+    cooking_orders: number;
+    ready_orders: number;
+    low_stock_dishes: number;
+    out_of_stock_dishes: number;
+    cached_credits?: number;
+    credited_balance?: number;
+    early_claims_remaining?: number;
+  };
+  quick_prompts: string[];
+}
+
+export interface RestaurantGenieChatResponse {
+  reply: string;
+  tool_used: string | null;
+  role: "OWNER" | "HANDLER";
+  provider_used: string;
+  model_used: string | null;
+  fallback_triggered: boolean;
+  cards: RestaurantGenieCard[];
+  follow_ups: string[];
+  action_performed: boolean;
+}

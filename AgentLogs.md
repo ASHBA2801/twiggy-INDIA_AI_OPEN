@@ -17,6 +17,28 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-24 15:52 IST] Built-In Restaurant Genie AI Assistant (Owner & Handler Portals)
+
+- **Summary:** Added the built-in **Twiggy Genie AI Assistant** directly inside both the **Restaurant Owner** and **Kitchen Handler** portals — complementing external MCP Connections (`Connect AI`). Created a new role-scoped backend router (`GET /api/restaurant/{restaurant_id}/genie/overview`, `POST /api/restaurant/{restaurant_id}/genie/chat`) reusing existing restaurant MCP tools (`execute_restaurant_tool` with `qr_key` stripped and `ORDER_READY` label safety gate), owner-only insights (`RESTAURANT_INSIGHTS_EXECUTORS`), stock/settlement/handler summaries, Gemini/OpenRouter LLM routing with deterministic fallback, strict pre-LLM `HANDLER` financial refusal, and the admin `genie` kill-switch (`503`). Built `RestaurantGeniePanel` (desktop docked side panel + mobile bottom sheet) and mounted it in both `OwnerPortalShell` (topbar `Genie` button + `More Owner Tools` entry) and `HandlerPortalShell` (topbar `Genie` button + 5-slot mobile bottom nav `Queue`, `QR & Pickup`, `Genie`, `Stock`, `Connect AI`), with a quick link to external MCP setup inside the panel header.
+- **Files Created:**
+  - `backend/app/agent/restaurant_router.py` — `router`, `RestaurantGenieOverviewResponse`, `RestaurantGenieChatRequest`, `RestaurantGenieChatResponse`, `restaurant_genie_overview`, `restaurant_genie_chat`, strict `HANDLER` financial isolation, Gemini/OpenRouter + deterministic routing, and `is_agent_enabled("genie")` `503` guard.
+  - `backend/tests/test_restaurant_genie.py` — tests covering `401`/`403` RBAC & cross-restaurant isolation, Owner overview/insights/settlements/staff/stock/order transitions, Handler financial refusal & `ORDER_READY` label gate, and admin kill-switch (`503`).
+  - `frontend/src/components/restaurant/restaurant-genie-panel.tsx` — `RestaurantGeniePanel` with role-scoped live snapshot strip, welcome intent cards, typed order/stock/metric/staff cards, follow-up chips, single-input capsule composer, provider badge, and `Connect AI (MCP)` link.
+- **Files Modified:**
+  - `backend/app/main.py` — mounted `restaurant_genie_router` under `settings.api_prefix`.
+  - `frontend/src/types/restaurant-portal.ts` — added `RestaurantGenieCard` union, `RestaurantGenieOverview`, and `RestaurantGenieChatResponse`.
+  - `frontend/src/components/restaurant/owner-portal-shell.tsx` — added `Genie` toggle in topbar, `Twiggy Genie AI` entry in `More Owner Tools` sheet, and mounted `RestaurantGeniePanel` (`role="OWNER"`).
+  - `frontend/src/components/restaurant/handler-portal-shell.tsx` — added `Genie` toggle in topbar, promoted mobile bottom nav to 5 slots (`Queue`, `QR & Pickup`, `Genie`, `Stock`, `Connect AI`), and mounted `RestaurantGeniePanel` (`role="HANDLER"`, zero financial copy).
+  - `frontend/src/app/globals.css` — updated `.handler-bottom-nav` to 5 columns, added `.restaurant-workspace-body` desktop drawer gutter shift, `.restaurant-genie-*` styles, compact mobile `Genie` toggle, and `@media print` hide rules.
+  - `ARCHITECTURE.md` — documented the new Genie endpoints, `app/agent/restaurant_router.py`, `test_restaurant_genie.py`, `RestaurantGeniePanel`, and updated shell descriptions.
+- **Verification:**
+  - `backend`: `python -m pytest tests/test_restaurant_genie.py -v` → **4 passed in 13.42s**; `tests/test_restaurant_portals.py` → **7 passed** (in preceding run).
+  - `frontend`: `npm test` → **6 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **0 errors**; `npm run build` → **37/37 pages generated (`EXIT test=0 typecheck=0 build=0`)**.
+- **Notes / Open Items:**
+  - Initial pytest run caught `Depends(require_restaurant_membership)` missing factory parentheses (`()`); fixed to `Depends(require_restaurant_membership())` and all 4 tests passed immediately.
+  - Initial `edit_file` on `restaurant-portal.ts` matched `last_stocked_at` in both `HandlerMenuItem` and `OwnerMenuItem`; removed the duplicate block immediately before building.
+  - Existing unrelated `MCP_CONNECT_GUIDE.md` changes were left untouched.
+
 ## [2026-12-24 15:36 IST] Mobile-First Restaurant Owner & Kitchen Handler Portals
 
 - **Summary:** Aligned both the **Restaurant Owner** and **Kitchen Handler** portals with the mobile-first architecture already shipped for the Admin, Delivery Partner, and Customer portals. Replaced the old top scrolling tabs with fixed thumb-zone mobile bottom navigation bars (`Owner`: 5-slot `Home`, `Orders`, `Menu`, `Credits`, `More` with accessible `More Owner Tools` bottom-sheet drawer for `Handlers & Kitchen Staff` and `Connect AI`; `Handler`: 4-slot `Queue`, `QR & Pickup`, `Stock`, `Connect AI`), compact sticky topbars keeping `<WorkspaceSwitcher />` and kitchen toggle always visible, 2-column mobile KPI grids without orphan cards, stacked responsive table cards (`data-label`, keeping `<table>`/`<tr>`/`<td>` DOM intact for Playwright), horizontal scrollable SVG trend chart with swipe hint, horizontal status chip rail on Handler Queue, mobile-friendly `RestaurantMcpConnections` card, bottom-sheet modal ergonomics (`PackingQrLabelModal`, `MorningStockModal`, `OwnerDishComposerModal`), `44px` minimum touch targets, `16px` mobile inputs to prevent iOS Safari auto-zoom, and preserved `@media print` thermal QR label printing and strict Handler financial isolation.
