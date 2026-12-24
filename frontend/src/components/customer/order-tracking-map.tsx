@@ -1,27 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import {
+  loadGoogleMapsSdk,
+  type GoogleMapsLoadState,
+} from "@/lib/google-maps";
 import type { TrackingPacket } from "@/types/customer";
-
-interface GoogleMapsGlobal {
-  maps: {
-    Map: new (el: HTMLElement, opts: Record<string, unknown>) => {
-      fitBounds: (bounds: unknown) => void;
-    };
-    Marker: new (opts: Record<string, unknown>) => {
-      setPosition: (pos: { lat: number; lng: number }) => void;
-    };
-    Polyline: new (opts: Record<string, unknown>) => unknown;
-    LatLngBounds: new () => { extend: (pos: { lat: number; lng: number }) => void };
-    SymbolPath: { CIRCLE: unknown };
-  };
-}
-
-declare global {
-  interface Window {
-    google?: GoogleMapsGlobal;
-  }
-}
 
 export function OrderTrackingMap({
   packet,
@@ -33,88 +17,93 @@ export function OrderTrackingMap({
   restaurantName: string;
 }) {
   const mapHostRef = useRef<HTMLDivElement | null>(null);
-  const riderMarkerRef = useRef<{ setPosition: (pos: { lat: number; lng: number }) => void } | null>(null);
-  const [mapsReady, setMapsReady] = useState(false);
+  const mapRef = useRef<{ fitBounds: (bounds: unknown) => void } | null>(null);
+  const riderMarkerRef = useRef<{
+    setPosition: (pos: { lat: number; lng: number }) => void;
+    setMap: (map: unknown) => void;
+  } | null>(null);
+  const mountedRef = useRef(false);
+
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
+  const [sdkState, setSdkState] = useState<GoogleMapsLoadState>(
+    apiKey ? "loading" : "unconfigured",
+  );
 
   useEffect(() => {
-    if (!apiKey || !packet || !mapHostRef.current) return;
+    return loadGoogleMapsSdk(apiKey, setSdkState);
+  }, [apiKey]);
 
-    const mountMap = () => {
-      if (!window.google || !mapHostRef.current) return;
-      const g = window.google.maps;
-      const map = new g.Map(mapHostRef.current, {
-        center: { lat: packet.rider_lat, lng: packet.rider_lng },
-        zoom: 14,
-        disableDefaultUI: true,
-        zoomControl: true,
-      });
-      const bounds = new g.LatLngBounds();
-      packet.route_polyline.forEach((p) => bounds.extend(p));
-      map.fitBounds(bounds);
-
-      new g.Polyline({
-        path: packet.route_polyline,
-        geodesic: true,
-        strokeColor: "#D13B1F",
-        strokeOpacity: 0.92,
-        strokeWeight: 4,
-        map,
-      });
-      new g.Marker({
-        position: { lat: packet.restaurant_lat, lng: packet.restaurant_lng },
-        title: restaurantName,
-        label: "K",
-        map,
-      });
-      new g.Marker({
-        position: { lat: packet.customer_lat, lng: packet.customer_lng },
-        title: "Delivery Address",
-        label: "H",
-        map,
-      });
-      riderMarkerRef.current = new g.Marker({
-        position: { lat: packet.rider_lat, lng: packet.rider_lng },
-        title: packet.delivery_partner_name ?? "Delivery Partner",
-        icon: {
-          path: g.SymbolPath.CIRCLE,
-          scale: 9,
-          fillColor: "#C46A0E",
-          fillOpacity: 1,
-          strokeColor: "#FFFFFF",
-          strokeWeight: 3,
-        },
-        map,
-      });
-      setMapsReady(true);
-    };
-
-    if (window.google?.maps) {
-      if (!mapsReady) mountMap();
+  useEffect(() => {
+    if (
+      sdkState !== "ready" ||
+      !window.google?.maps ||
+      !packet ||
+      !mapHostRef.current ||
+      mountedRef.current
+    ) {
       return;
     }
 
-    const existing = document.getElementById("google-maps-sdk");
-    if (existing) {
-      existing.addEventListener("load", mountMap);
-      return;
-    }
+    const g = window.google.maps;
+    const map = new g.Map(mapHostRef.current, {
+      center: { lat: packet.rider_lat, lng: packet.rider_lng },
+      zoom: 14,
+      disableDefaultUI: true,
+      zoomControl: true,
+    });
+    mapRef.current = map;
 
-    const script = document.createElement("script");
-    script.id = "google-maps-sdk";
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}`;
-    script.async = true;
-    script.onload = mountMap;
-    document.head.appendChild(script);
-  }, [apiKey, packet, mapsReady, restaurantName]);
+    const bounds = new g.LatLngBounds();
+    packet.route_polyline.forEach((p) => bounds.extend(p));
+    bounds.extend({ lat: packet.restaurant_lat, lng: packet.restaurant_lng });
+    bounds.extend({ lat: packet.customer_lat, lng: packet.customer_lng });
+    map.fitBounds(bounds);
+
+    new g.Polyline({
+      path: packet.route_polyline,
+      geodesic: true,
+      strokeColor: "#D13B1F",
+      strokeOpacity: 0.92,
+      strokeWeight: 4,
+      map,
+    });
+    new g.Marker({
+      position: { lat: packet.restaurant_lat, lng: packet.restaurant_lng },
+      title: restaurantName,
+      label: "K",
+      map,
+    });
+    new g.Marker({
+      position: { lat: packet.customer_lat, lng: packet.customer_lng },
+      title: "Delivery Address",
+      label: "H",
+      map,
+    });
+    riderMarkerRef.current = new g.Marker({
+      position: { lat: packet.rider_lat, lng: packet.rider_lng },
+      title: packet.delivery_partner_name ?? "Delivery Partner",
+      icon: {
+        path: g.SymbolPath.CIRCLE,
+        scale: 9,
+        fillColor: "#C46A0E",
+        fillOpacity: 1,
+        strokeColor: "#FFFFFF",
+        strokeWeight: 3,
+      },
+      map,
+    });
+    mountedRef.current = true;
+  }, [sdkState, packet, restaurantName]);
 
   useEffect(() => {
-    if (riderMarkerRef.current && packet) {
+    if (sdkState === "ready" && riderMarkerRef.current && packet) {
       riderMarkerRef.current.setPosition({ lat: packet.rider_lat, lng: packet.rider_lng });
     }
-  }, [packet]);
+  }, [sdkState, packet]);
 
-  // Project lat/lng onto clean vector canvas when Google Maps key is unset
+  const useGoogleMap = Boolean(apiKey) && sdkState === "ready" && Boolean(packet);
+
+  // Project lat/lng onto clean vector canvas when Google Maps key is unset or fails auth
   const projectPoints = () => {
     if (!packet || packet.route_polyline.length === 0) return null;
     const pts = [
@@ -153,16 +142,24 @@ export function OrderTrackingMap({
         <span className="live-dot" style={{ background: wsConnected ? (isLivePackage ? "#ff5a26" : "#f59e0b") : "#f59e0b" }} />
         <span>
           {isLivePackage
-            ? apiKey && mapsReady
+            ? useGoogleMap
               ? "Google Maps SDK · Live Package WebSocket"
-              : "Live Package Tracking · WebSocket Connected"
+              : sdkState === "error"
+                ? "Live Tracking Fallback · Check Google Maps API Key"
+                : "Live Package Tracking · WebSocket Connected"
             : "Live package tracking unlocks once your order is picked up"}
         </span>
       </div>
 
-      {apiKey ? (
-        <div ref={mapHostRef} className="map-canvas" />
-      ) : (
+      {Boolean(apiKey) && sdkState !== "error" && (
+        <div
+          ref={mapHostRef}
+          className="map-canvas"
+          style={{ display: useGoogleMap ? "block" : "none" }}
+        />
+      )}
+
+      {!useGoogleMap && (
         <svg
           viewBox="0 0 700 360"
           role="img"

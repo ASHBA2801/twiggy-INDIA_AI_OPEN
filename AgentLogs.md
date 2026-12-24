@@ -17,6 +17,21 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-24 12:04 IST] Google Maps JS SDK Support for DeliveryRouteMap & Shared Auth/Error Fallback
+
+- **Summary:** Fixed the Delivery Partner Active Delivery map (`DeliveryRouteMap`) always rendering the SVG fallback even when `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` is configured: it previously had no Google Maps JS SDK integration at all. Extracted a shared Google Maps SDK loader (`loadGoogleMapsSdk`) with `script.onerror` and `window.gm_authFailure` handling so both `DeliveryRouteMap` (multi-stop polylines, `K#` pickup / `H#` drop markers, and live GPS partner marker) and `OrderTrackingMap` render Google Maps when `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` is valid and fall back cleanly to the vector map instead of a blank canvas if the key is unset or rejected.
+- **Files Created:**
+  - `frontend/src/lib/google-maps.ts` — `loadGoogleMapsSdk`, `GoogleMapsLoadState`, `GoogleMapsGlobal`, `GoogleMapsLatLng`.
+- **Files Modified:**
+  - `frontend/src/components/delivery/delivery-route-map.tsx` — added Google Maps JS SDK map rendering, multi-stop markers/polylines, live `partnerMarkerRef.setPosition(...)` updates, and auth/load-failure fallback to the SVG vector map.
+  - `frontend/src/components/customer/order-tracking-map.tsx` — switched to `loadGoogleMapsSdk` and added automatic fallback to the SVG vector map if the Google Maps script fails to load or triggers `gm_authFailure`.
+  - `ARCHITECTURE.md` — documented `src/lib/google-maps.ts`, `delivery/delivery-route-map.tsx`, and updated `customer/order-tracking-map.tsx`.
+- **Verification:**
+  - `frontend`: `npm test` → **6 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **passed (`0` errors)**; `npm run build` → **37/37 pages generated (`EXIT test=0 typecheck=0 build=0`)**.
+- **Notes / Open Items:**
+  - Because `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` is inlined by Next.js at dev-server startup/build time, restarting `npm run dev` (or rebuilding) is required after editing `frontend/.env.local`.
+  - In Google Cloud Console, the key must have **Maps JavaScript API** enabled (in addition to **Directions API** / **Distance Matrix API** for backend routing) and allow the app's HTTP referrer (e.g. `http://localhost:3000/*`).
+
 ## [2026-12-24 11:53 IST] Admin Orders Oversight Page, Invoice Numbers & Transaction IDs
 
 - **Summary:** Added a full **Orders** management and oversight page to the Admin Panel backed by persisted `transaction_id`, `invoice_number`, and `invoice_generated_at` columns on `orders`. Admins can search/filter all orders (by order ID, invoice #, transaction ID, customer, restaurant, package handler, delivery partner, status/active-only, payment method, and IST date range), export filtered orders to CSV (UTF-8 BOM, formula-escaped), inspect full stakeholder/timing/invoice/bill/settlement details (`customer`, `restaurant`, `handler`, `delivery_partner`, stage durations & SLA status, itemized bill with CGST/SGST split, payment method + simulated transaction ID, owner & partner reconciliation, linked review & support tickets), print an A4 tax invoice, and cancel active orders with stock/QR/partner cleanup.
