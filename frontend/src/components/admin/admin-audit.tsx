@@ -218,57 +218,59 @@ export function AdminAudit({ token }: { token: string }) {
 
           <div className={styles.printBlock}>
             <h4>Financial reconciliation summary</h4>
-            <table className={styles.printTable}>
-              <thead>
-                <tr>
-                  <th scope="col">Line item</th>
-                  <th scope="col">Amount (INR)</th>
-                  <th scope="col">Notes</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>Gross Merchandise Value (GMV)</td>
-                  <td className={styles.mono}>{inrFormat.format(data.summary.gmv_total)}</td>
-                  <td>{data.summary.delivered_orders} delivered orders ({data.summary.cancelled_orders} cancelled excluded)</td>
-                </tr>
-                <tr>
-                  <td>Gross food sales</td>
-                  <td className={styles.mono}>{inrFormat.format(data.summary.gross_food_sales)}</td>
-                  <td>Discounts applied: {inrFormat.format(data.summary.total_discounts)}</td>
-                </tr>
-                <tr>
-                  <td>Taxable food value</td>
-                  <td className={styles.mono}>{inrFormat.format(data.summary.taxable_food_value)}</td>
-                  <td>Subject to Section 9(5) GST (5%)</td>
-                </tr>
-                <tr>
-                  <td>GST collected on food orders</td>
-                  <td className={styles.mono}>{inrFormat.format(data.summary.gst_collected)}</td>
-                  <td>CGST 2.5% + SGST 2.5%</td>
-                </tr>
-                <tr>
-                  <td>Payable to hotel / restaurant owners</td>
-                  <td className={styles.mono}><strong>{inrFormat.format(data.summary.hotel_owners_total_payable)}</strong></td>
-                  <td>Credited: {inrFormat.format(data.summary.hotel_owners_credited)} · Pending: {inrFormat.format(data.summary.hotel_owners_pending)}</td>
-                </tr>
-                <tr>
-                  <td>Payable to delivery partners</td>
-                  <td className={styles.mono}><strong>{inrFormat.format(data.summary.delivery_partners_total_payable)}</strong></td>
-                  <td>Payouts: {inrFormat.format(data.summary.delivery_partner_payouts)} · Tips (0% GST): {inrFormat.format(data.summary.delivery_partner_tips)}</td>
-                </tr>
-                <tr>
-                  <td>Platform gross revenue</td>
-                  <td className={styles.mono}>{inrFormat.format(data.summary.platform_gross_revenue)}</td>
-                  <td>Commission {inrFormat.format(data.summary.restaurant_commission_revenue)} + Platform fee {inrFormat.format(data.summary.platform_fees_collected)} + Delivery fee {inrFormat.format(data.summary.delivery_fees_collected)}</td>
-                </tr>
-                <tr>
-                  <td><strong>Platform net revenue (after partner payouts)</strong></td>
-                  <td className={styles.mono}><strong>{inrFormat.format(data.summary.platform_net_revenue)}</strong></td>
-                  <td>Excludes pass-through tips and GST</td>
-                </tr>
-              </tbody>
-            </table>
+            <div className={styles.tableWrap}>
+              <table className={styles.printTable}>
+                <thead>
+                  <tr>
+                    <th scope="col">Line item</th>
+                    <th scope="col">Amount (INR)</th>
+                    <th scope="col">Notes</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Gross Merchandise Value (GMV)</td>
+                    <td className={styles.mono}>{inrFormat.format(data.summary.gmv_total)}</td>
+                    <td>{data.summary.delivered_orders} delivered orders ({data.summary.cancelled_orders} cancelled excluded)</td>
+                  </tr>
+                  <tr>
+                    <td>Gross food sales</td>
+                    <td className={styles.mono}>{inrFormat.format(data.summary.gross_food_sales)}</td>
+                    <td>Discounts applied: {inrFormat.format(data.summary.total_discounts)}</td>
+                  </tr>
+                  <tr>
+                    <td>Taxable food value</td>
+                    <td className={styles.mono}>{inrFormat.format(data.summary.taxable_food_value)}</td>
+                    <td>Subject to Section 9(5) GST (5%)</td>
+                  </tr>
+                  <tr>
+                    <td>GST collected on food orders</td>
+                    <td className={styles.mono}>{inrFormat.format(data.summary.gst_collected)}</td>
+                    <td>CGST 2.5% + SGST 2.5%</td>
+                  </tr>
+                  <tr>
+                    <td>Payable to hotel / restaurant owners</td>
+                    <td className={styles.mono}><strong>{inrFormat.format(data.summary.hotel_owners_total_payable)}</strong></td>
+                    <td>Credited: {inrFormat.format(data.summary.hotel_owners_credited)} · Pending: {inrFormat.format(data.summary.hotel_owners_pending)}</td>
+                  </tr>
+                  <tr>
+                    <td>Payable to delivery partners</td>
+                    <td className={styles.mono}><strong>{inrFormat.format(data.summary.delivery_partners_total_payable)}</strong></td>
+                    <td>Payouts: {inrFormat.format(data.summary.delivery_partner_payouts)} · Tips (0% GST): {inrFormat.format(data.summary.delivery_partner_tips)}</td>
+                  </tr>
+                  <tr>
+                    <td>Platform gross revenue</td>
+                    <td className={styles.mono}>{inrFormat.format(data.summary.platform_gross_revenue)}</td>
+                    <td>Commission {inrFormat.format(data.summary.restaurant_commission_revenue)} + Platform fee {inrFormat.format(data.summary.platform_fees_collected)} + Delivery fee {inrFormat.format(data.summary.delivery_fees_collected)}</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Platform net revenue (after partner payouts)</strong></td>
+                    <td className={styles.mono}><strong>{inrFormat.format(data.summary.platform_net_revenue)}</strong></td>
+                    <td>Excludes pass-through tips and GST</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
 
           <div className={styles.printBlock}>

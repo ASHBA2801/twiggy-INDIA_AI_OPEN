@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  ArrowLeftIcon, BarChartIcon, BikeIcon, BoltIcon, FileTextIcon, HomeIcon,
-  MessageSquareIcon, PrinterIcon, RotateCcwIcon, ShieldCheckIcon, StarIcon, UserIcon,
+  ArrowLeftIcon, BarChartIcon, BikeIcon, BoltIcon, CloseIcon, FileTextIcon, HomeIcon,
+  MenuIcon, MessageSquareIcon, PrinterIcon, RotateCcwIcon, ShieldCheckIcon, StarIcon, UserIcon,
 } from "@/components/customer/icons";
 import { useAdminAccess } from "@/hooks/use-admin-access";
 import { useAuth } from "@/hooks/use-auth";
@@ -97,9 +97,38 @@ function Overview({ token }: { token: string }) {
   );
 }
 
+const PRIMARY_MOBILE_SECTIONS = [
+  { id: "overview", label: "Overview", icon: BoltIcon },
+  { id: "statistics", label: "Stats", icon: BarChartIcon },
+  { id: "restaurants", label: "Kitchens", icon: HomeIcon },
+  { id: "delivery-partners", label: "Partners", icon: BikeIcon },
+] as const;
+
+const PRIMARY_MOBILE_IDS = new Set<string>(PRIMARY_MOBILE_SECTIONS.map((s) => s.id));
+
 function Dashboard({ token }: { token: string }) {
   const [section, setSection] = useState<(typeof SECTIONS)[number]["id"]>("overview");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { user } = useAuth();
+  const activeSection = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
+  const moreIsActive = mobileMenuOpen || !PRIMARY_MOBILE_IDS.has(section);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setMobileMenuOpen(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileMenuOpen]);
+
+  function selectSection(nextId: (typeof SECTIONS)[number]["id"]) {
+    setSection(nextId);
+    setMobileMenuOpen(false);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
 
   return (
     <div className={styles.frame}>
@@ -108,8 +137,25 @@ function Dashboard({ token }: { token: string }) {
           <Link href="/restaurants" className={styles.brandLink}>
             <span className={styles.brandIcon}><ShieldCheckIcon size={22} /></span>
             <span>Twiggy</span>
+            <span className={styles.brandTag}>Admin</span>
           </Link>
-          <Link href="/restaurants" className={styles.secondary}><ArrowLeftIcon size={16} /> Back to Twiggy</Link>
+          <div className={styles.topbarActions}>
+            <button
+              type="button"
+              className={styles.mobileSectionBtn}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="admin-mobile-sheet"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+            >
+              <span>{activeSection.label}</span>
+              <MenuIcon size={17} />
+            </button>
+            <Link href="/restaurants" className={styles.secondary} aria-label="Back to Twiggy">
+              <ArrowLeftIcon size={16} />
+              <span className={styles.desktopLabel}>Back to Twiggy</span>
+              <span className={styles.mobileLabel}>Back</span>
+            </Link>
+          </div>
         </div>
       </header>
 
@@ -121,7 +167,7 @@ function Dashboard({ token }: { token: string }) {
           <nav className={styles.nav} aria-label="Admin sections">
             {SECTIONS.map(({ id, label, icon: Icon }) => (
               <button key={id} type="button" aria-current={section === id ? "true" : undefined}
-                onClick={() => setSection(id)}>
+                onClick={() => selectSection(id)}>
                 <Icon size={18} /> {label}
               </button>
             ))}
@@ -140,6 +186,74 @@ function Dashboard({ token }: { token: string }) {
           </div>
         </div>
       </main>
+
+      <nav className={`${styles.mobileBottomNav} ${styles.noPrint}`} aria-label="Admin quick navigation">
+        {PRIMARY_MOBILE_SECTIONS.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            aria-current={section === id ? "true" : undefined}
+            onClick={() => selectSection(id)}
+          >
+            <Icon size={19} />
+            <span>{label}</span>
+          </button>
+        ))}
+        <button
+          type="button"
+          data-active={moreIsActive ? "true" : undefined}
+          aria-expanded={mobileMenuOpen}
+          aria-controls="admin-mobile-sheet"
+          onClick={() => setMobileMenuOpen((prev) => !prev)}
+        >
+          <MenuIcon size={19} />
+          <span>More</span>
+        </button>
+      </nav>
+
+      {mobileMenuOpen && (
+        <div className={`${styles.mobileSheetRoot} ${styles.noPrint}`}>
+          <button
+            type="button"
+            className={styles.mobileSheetBackdrop}
+            aria-label="Close navigation menu"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <div
+            id="admin-mobile-sheet"
+            className={styles.mobileSheet}
+            role="dialog"
+            aria-modal="true"
+            aria-label="All admin sections"
+          >
+            <div className={styles.mobileSheetHandle} aria-hidden="true" />
+            <div className={styles.mobileSheetHeader}>
+              <h2>Admin sections</h2>
+              <button
+                type="button"
+                className={styles.iconButton}
+                aria-label="Close sections menu"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                <CloseIcon size={19} />
+              </button>
+            </div>
+            <div className={styles.mobileSheetGrid}>
+              {SECTIONS.map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-current={section === id ? "true" : undefined}
+                  onClick={() => selectSection(id)}
+                >
+                  <Icon size={18} />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

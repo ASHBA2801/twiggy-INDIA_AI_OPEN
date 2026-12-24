@@ -17,6 +17,26 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-24 11:39 IST] Mobile-Responsive Admin Panel Redesign
+
+- **Summary:** Made the entire Admin Panel responsive and ergonomic on mobile (`<= 767px`) and tablet (`768px–959px`) viewports while preserving the desktop (`>= 960px`) layout and `@media print` A4 audit/GST sheets. Added a sticky top bar with compact mobile controls, a tablet single-row horizontally scrollable section pill bar, a fixed 5-slot mobile thumb-zone bottom navigation bar (`Overview`, `Stats`, `Kitchens`, `Partners`, `More`) paired with a bottom-sheet drawer listing all 10 sections (`Escape` and backdrop dismiss), stacked card rows for operational CRUD/payables tables (`.responsiveTable` + `data-label`), bottom-sheet `<dialog>` modals with sticky headers and safe-area padding, `44px` minimum touch targets, `16px` mobile form inputs (preventing iOS Safari auto-zoom), overflow-safe `.tableWrap` wrappers around summary print tables, and a mobile swipe hint for the SVG statistics chart.
+- **Files Modified:**
+  - `frontend/src/components/customer/icons.tsx` — added `MenuIcon`.
+  - `frontend/src/components/admin/admin-console.tsx` — added sticky top bar `Admin` pill, responsive `Back` label, mobile section trigger button, `PRIMARY_MOBILE_SECTIONS`, fixed 5-slot mobile bottom navigation bar, and accessible mobile sections bottom-sheet drawer (`role="dialog"`, `aria-modal`, `Escape` handling, scroll-to-top on switch).
+  - `frontend/src/components/admin/admin-operations.tsx` — added `responsiveTable` and `data-label`/`data-actions` attributes on the `AdminUsers` table.
+  - `frontend/src/components/admin/admin-restaurants.tsx` — added `responsiveTable` and `data-label`/`data-actions` attributes on `AdminRestaurants` and `RestaurantUsersView` tables.
+  - `frontend/src/components/admin/admin-delivery-partners.tsx` — added `responsiveTable` and `data-label`/`data-actions` attributes on `AdminDeliveryPartners` and `DeliveryPartnerDetailsView` delivered orders tables.
+  - `frontend/src/components/admin/admin-statistics.tsx` — added `responsiveTable` and `data-label` attributes on hotel-owner and delivery-partner payable tables, plus `.mobileScrollHint` under `RevenueTimelineChart`.
+  - `frontend/src/components/admin/admin-audit.tsx` — wrapped the `Financial reconciliation summary` `.printTable` in `.tableWrap`.
+  - `frontend/src/components/admin/admin-gst-filing.tsx` — wrapped the `5. Document Summary & Section 52 TCS Note` `.printTable` in `.tableWrap`.
+  - `frontend/src/components/admin/admin.module.css` — added `overflow-x: clip` on `.frame`, sticky `.topbar`/`.nav`, tablet horizontal pill nav (`768px–959px`), mobile bottom nav & bottom-sheet drawer (`<= 767px`), stacked table card transforms (`<= 720px`), mobile bottom-sheet dialogs, stacked headings/filters/breadcrumbs/pagers/credential rows, `44px` touch targets, `16px` mobile inputs, and `@media print` overrides hiding mobile chrome and restoring table display.
+  - `ARCHITECTURE.md` — added `MenuIcon` to `customer/icons.tsx` and documented mobile-responsive admin console behavior.
+- **Verification:**
+  - `frontend`: `npm test` → **6 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **passed (`0` errors)**; `npm run build` → **37/37 pages generated (`EXIT test=0 typecheck=0 build=0`)**.
+  - `.agents\skills\impeccable\scripts\impeccable.cmd detect --json --changed` → **0 new issues** (1 pre-existing warning on `.healthGrid` `border-top: 3px solid` at `admin.module.css:168`).
+- **Notes / Open Items:**
+  - Live visual verification on a real phone/browser emulator was not executed in this turn (no active dev server); unit tests, TypeScript check, production build, and Impeccable static detector all passed cleanly.
+
 ## [2026-12-24 11:13 IST] Admin Delivery Partner Details/EOD Transfers, Business Statistics, Audit Reports & Printable GST Filing
 
 - **Summary:** Added three admin-panel capabilities for operations and auditors: (1) EOD and month-end transfer summary banner on the Delivery Partners portal plus a **"More details"** drill-down view (`DeliveryPartnerDetailsView`) showing previous delivered orders (paginated), customer ratings & order-linked reviews, EOD/month-end/all-time transfer amounts, and month filter; (2) **Statistics** page (`AdminStatistics`) with `daily`/`weekly`/`monthly` audit toggles, revenue generated (GMV, platform gross & net), payables to hotel owners (credited/pending) and delivery partners (payouts + tips + today's EOD due), SVG trend chart, audit breakdown table, restaurant & partner payable tables, and payment method mix; and (3) auditor-friendly **Audit reports** (`AdminAudit`) and printable **GST filing** (`AdminGstFiling`, Section 9(5) ECO GSTR-1/GSTR-3B worksheet with 5% food GST CGST/SGST split, 18% platform/commission SAC `998599`, 18% delivery SAC `996812`, 0% exempt tips, restaurant schedule, daily register, document summary, TCS note, editable GSTIN/entity header, CSV download, and `@media print` A4 sign-off layout).

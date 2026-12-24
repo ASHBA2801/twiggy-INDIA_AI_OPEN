@@ -384,28 +384,30 @@ export function AdminGstFiling({ token }: { token: string }) {
 
           <div className={styles.printBlock}>
             <h4>5. Document Summary &amp; Section 52 TCS Note</h4>
-            <table className={styles.printTable}>
-              <tbody>
-                <tr>
-                  <td><strong>Invoice Prefix</strong></td>
-                  <td className={styles.mono}>{data.document_summary.invoice_prefix}</td>
-                  <td><strong>First Invoice ID</strong></td>
-                  <td className={styles.mono}>{data.document_summary.first_invoice_id ?? "—"}</td>
-                </tr>
-                <tr>
-                  <td><strong>Delivered Tax Invoices</strong></td>
-                  <td className={styles.mono}>{data.document_summary.delivered_invoices_count}</td>
-                  <td><strong>Last Invoice ID</strong></td>
-                  <td className={styles.mono}>{data.document_summary.last_invoice_id ?? "—"}</td>
-                </tr>
-                <tr>
-                  <td><strong>Cancelled Orders (Excluded)</strong></td>
-                  <td className={styles.mono}>{data.document_summary.cancelled_orders_count}</td>
-                  <td><strong>Filing Period</strong></td>
-                  <td className={styles.mono}>{data.month}</td>
-                </tr>
-              </tbody>
-            </table>
+            <div className={styles.tableWrap}>
+              <table className={styles.printTable}>
+                <tbody>
+                  <tr>
+                    <td><strong>Invoice Prefix</strong></td>
+                    <td className={styles.mono}>{data.document_summary.invoice_prefix}</td>
+                    <td><strong>First Invoice ID</strong></td>
+                    <td className={styles.mono}>{data.document_summary.first_invoice_id ?? "—"}</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Delivered Tax Invoices</strong></td>
+                    <td className={styles.mono}>{data.document_summary.delivered_invoices_count}</td>
+                    <td><strong>Last Invoice ID</strong></td>
+                    <td className={styles.mono}>{data.document_summary.last_invoice_id ?? "—"}</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Cancelled Orders (Excluded)</strong></td>
+                    <td className={styles.mono}>{data.document_summary.cancelled_orders_count}</td>
+                    <td><strong>Filing Period</strong></td>
+                    <td className={styles.mono}>{data.month}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
             <p className={styles.printNote}>{data.tcs_note}</p>
           </div>
 

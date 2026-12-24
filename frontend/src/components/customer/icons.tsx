@@ -256,3 +256,11 @@ export const PrinterIcon = (p: IconProps) => (
     <rect x="6" y="14" width="12" height="7" rx="1" />
   </IconBase>
 );
+
+export const MenuIcon = (p: IconProps) => (
+  <IconBase {...p}>
+    <path d="M4 7h16" />
+    <path d="M4 12h16" />
+    <path d="M4 17h16" />
+  </IconBase>
+);

@@ -91,6 +91,7 @@ function RevenueTimelineChart({ rows }: { rows: AuditBucketRow[] }) {
           })}
         </svg>
       </div>
+      <p className={styles.mobileScrollHint}>Swipe chart horizontally to inspect all dates.</p>
     </div>
   );
 }
@@ -255,7 +256,7 @@ export function AdminStatistics({ token }: { token: string }) {
                 <p className={styles.empty}>No delivered orders for restaurants in this period.</p>
               ) : (
                 <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Hotel owner payables">
-                  <table className={styles.table}>
+                  <table className={`${styles.table} ${styles.responsiveTable}`}>
                     <thead>
                       <tr>
                         <th scope="col">Restaurant</th>
@@ -274,12 +275,12 @@ export function AdminStatistics({ token }: { token: string }) {
                             <strong>{row.restaurant_name}</strong>
                             <span className={styles.secondaryLine}>{row.locality} · {row.commission_rate_pct}% rate</span>
                           </th>
-                          <td className={styles.mono}>{row.delivered_orders}</td>
-                          <td className={styles.mono}>{inrFormat.format(row.gross_food_sales)}</td>
-                          <td className={styles.mono}>{inrFormat.format(row.commission_amount)}</td>
-                          <td className={styles.mono}><strong>{inrFormat.format(row.net_payable)}</strong></td>
-                          <td className={styles.mono}>{inrFormat.format(row.credited_amount)}</td>
-                          <td className={styles.mono}>{inrFormat.format(row.pending_amount)}</td>
+                          <td data-label="Orders" className={styles.mono}>{row.delivered_orders}</td>
+                          <td data-label="Gross food" className={styles.mono}>{inrFormat.format(row.gross_food_sales)}</td>
+                          <td data-label="Commission" className={styles.mono}>{inrFormat.format(row.commission_amount)}</td>
+                          <td data-label="Net payable" className={styles.mono}><strong>{inrFormat.format(row.net_payable)}</strong></td>
+                          <td data-label="Credited" className={styles.mono}>{inrFormat.format(row.credited_amount)}</td>
+                          <td data-label="Pending" className={styles.mono}>{inrFormat.format(row.pending_amount)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -296,7 +297,7 @@ export function AdminStatistics({ token }: { token: string }) {
                 <p className={styles.empty}>No delivered orders for delivery partners in this period.</p>
               ) : (
                 <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Delivery partner payables">
-                  <table className={styles.table}>
+                  <table className={`${styles.table} ${styles.responsiveTable}`}>
                     <thead>
                       <tr>
                         <th scope="col">Partner</th>
@@ -314,13 +315,13 @@ export function AdminStatistics({ token }: { token: string }) {
                             <strong>{row.display_name}</strong>
                             <span className={styles.secondaryLine}>{row.email} · {row.vehicle_label}</span>
                           </th>
-                          <td>
+                          <td data-label="Rating">
                             <StarIcon size={12} /> {row.rating.toFixed(1)} ({row.rating_count})
                           </td>
-                          <td className={styles.mono}>{row.delivered_orders}</td>
-                          <td className={styles.mono}>{inrFormat.format(row.delivery_payouts)}</td>
-                          <td className={styles.mono}>{inrFormat.format(row.tips)}</td>
-                          <td className={styles.mono}><strong>{inrFormat.format(row.total_payable)}</strong></td>
+                          <td data-label="Delivered" className={styles.mono}>{row.delivered_orders}</td>
+                          <td data-label="Payouts" className={styles.mono}>{inrFormat.format(row.delivery_payouts)}</td>
+                          <td data-label="Tips" className={styles.mono}>{inrFormat.format(row.tips)}</td>
+                          <td data-label="Total payable" className={styles.mono}><strong>{inrFormat.format(row.total_payable)}</strong></td>
                         </tr>
                       ))}
                     </tbody>

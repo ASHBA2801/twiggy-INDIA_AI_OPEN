@@ -152,7 +152,7 @@ export function AdminUsers({ token, currentUserId }: { token: string; currentUse
           <>
             {data.items.length === 0 ? <p className={styles.empty}>No users match your filters.</p> : (
               <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="User accounts">
-                <table className={styles.table}>
+                <table className={`${styles.table} ${styles.responsiveTable}`}>
                   <thead><tr><th scope="col">Account</th><th scope="col">Account type</th>
                     <th scope="col">Status</th><th scope="col">Joined</th><th scope="col">Actions</th></tr></thead>
                   <tbody>
@@ -171,14 +171,14 @@ export function AdminUsers({ token, currentUserId }: { token: string; currentUse
                               </div>
                             )}
                           </th>
-                          <td>{formatLabel(user.account_type)}</td>
-                          <td>
+                          <td data-label="Account type">{formatLabel(user.account_type)}</td>
+                          <td data-label="Status">
                             <Badge tone={user.is_active ? "brand" : "neutral"}>
                               {user.is_active ? "Active" : "Disabled"}
                             </Badge>
                           </td>
-                          <td><time dateTime={user.created_at}>{formatDate(user.created_at)}</time></td>
-                          <td>
+                          <td data-label="Joined"><time dateTime={user.created_at}>{formatDate(user.created_at)}</time></td>
+                          <td data-label="Actions" data-actions="true">
                             <div className={styles.rowActions}>
                               <button
                                 type="button"

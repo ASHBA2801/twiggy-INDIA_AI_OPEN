@@ -558,7 +558,7 @@ function DeliveryPartnerDetailsView({
                 <p className={styles.empty}>No delivered orders recorded for this partner yet.</p>
               ) : (
                 <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Previous orders delivered">
-                  <table className={styles.table}>
+                  <table className={`${styles.table} ${styles.responsiveTable}`}>
                     <thead>
                       <tr>
                         <th scope="col">Order</th>
@@ -578,25 +578,29 @@ function DeliveryPartnerDetailsView({
                               {formatDate(order.delivered_at || order.placed_at)}
                             </span>
                           </th>
-                          <td>
-                            <strong>{order.restaurant_name}</strong>
-                            <span className={styles.secondaryLine}>
-                              {order.customer_name} · {order.drop_area} ({order.item_count} items)
-                            </span>
+                          <td data-label="Restaurant & drop">
+                            <div>
+                              <strong>{order.restaurant_name}</strong>
+                              <span className={styles.secondaryLine}>
+                                {order.customer_name} · {order.drop_area} ({order.item_count} items)
+                              </span>
+                            </div>
                           </td>
-                          <td className={styles.mono}>{currencyFormat.format(order.grand_total)}</td>
-                          <td>
-                            <span className={styles.mono}>
-                              {currencyFormat.format(order.partner_payout_amount)} payout
-                            </span>
-                            <span className={styles.secondaryLine}>
-                              {currencyFormat.format(order.tip_amount)} tip
-                            </span>
+                          <td data-label="Order total" className={styles.mono}>{currencyFormat.format(order.grand_total)}</td>
+                          <td data-label="Payout & tip">
+                            <div>
+                              <span className={styles.mono}>
+                                {currencyFormat.format(order.partner_payout_amount)} payout
+                              </span>
+                              <span className={styles.secondaryLine}>
+                                {currencyFormat.format(order.tip_amount)} tip
+                              </span>
+                            </div>
                           </td>
-                          <td className={styles.mono}>
+                          <td data-label="Total payable" className={styles.mono}>
                             <strong>{currencyFormat.format(order.total_payable)}</strong>
                           </td>
-                          <td><Badge>{order.payment_method}</Badge></td>
+                          <td data-label="Payment"><Badge>{order.payment_method}</Badge></td>
                         </tr>
                       ))}
                     </tbody>
@@ -853,7 +857,7 @@ export function AdminDeliveryPartners({
               <p className={styles.empty}>No delivery partners match your filters.</p>
             ) : (
               <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Delivery partners">
-                <table className={styles.table}>
+                <table className={`${styles.table} ${styles.responsiveTable}`}>
                   <thead>
                     <tr>
                       <th scope="col">Partner</th>
@@ -880,13 +884,15 @@ export function AdminDeliveryPartners({
                               </div>
                             )}
                           </th>
-                          <td>
-                            <strong>{partner.vehicle_label}</strong>
-                            <span className={styles.secondaryLine}>
-                              <StarIcon size={12} /> {partner.rating.toFixed(1)} ({partner.rating_count})
-                            </span>
+                          <td data-label="Vehicle & rating">
+                            <div>
+                              <strong>{partner.vehicle_label}</strong>
+                              <span className={styles.secondaryLine}>
+                                <StarIcon size={12} /> {partner.rating.toFixed(1)} ({partner.rating_count})
+                              </span>
+                            </div>
                           </td>
-                          <td>
+                          <td data-label="Availability">
                             <div className={styles.badgeGroup}>
                               <Badge tone={availabilityTone(partner.availability_status)}>
                                 {formatLabel(partner.availability_status)}
@@ -894,25 +900,29 @@ export function AdminDeliveryPartners({
                               {!partner.is_active && <Badge tone="danger">Disabled</Badge>}
                             </div>
                           </td>
-                          <td>
-                            <strong>{partner.completed_deliveries_count} completed</strong>
-                            <span className={styles.secondaryLine}>
-                              {partner.active_orders_count} active
-                            </span>
-                            <span className={styles.secondaryLine}>
-                              {currencyFormat.format(partner.total_payout_earned)} payout ·{" "}
-                              {currencyFormat.format(partner.total_tips_earned)} tips
-                            </span>
+                          <td data-label="Deliveries">
+                            <div>
+                              <strong>{partner.completed_deliveries_count} completed</strong>
+                              <span className={styles.secondaryLine}>
+                                {partner.active_orders_count} active
+                              </span>
+                              <span className={styles.secondaryLine}>
+                                {currencyFormat.format(partner.total_payout_earned)} payout ·{" "}
+                                {currencyFormat.format(partner.total_tips_earned)} tips
+                              </span>
+                            </div>
                           </td>
-                          <td>
-                            <strong className={styles.mono}>
-                              {currencyFormat.format(partner.today_transfer_due)} EOD
-                            </strong>
-                            <span className={styles.secondaryLine}>
-                              {currencyFormat.format(partner.month_transfer_due)} this month
-                            </span>
+                          <td data-label="EOD / Month due">
+                            <div>
+                              <strong className={styles.mono}>
+                                {currencyFormat.format(partner.today_transfer_due)} EOD
+                              </strong>
+                              <span className={styles.secondaryLine}>
+                                {currencyFormat.format(partner.month_transfer_due)} this month
+                              </span>
+                            </div>
                           </td>
-                          <td>
+                          <td data-label="Actions" data-actions="true">
                             <div className={styles.rowActions}>
                               <button
                                 type="button"

@@ -152,7 +152,7 @@ function RestaurantUsersView({
               <p className={styles.empty}>No users are assigned to this restaurant yet.</p>
             ) : (
               <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Restaurant users">
-                <table className={styles.table}>
+                <table className={`${styles.table} ${styles.responsiveTable}`}>
                   <thead>
                     <tr>
                       <th scope="col">Account</th>
@@ -178,23 +178,25 @@ function RestaurantUsersView({
                               </div>
                             )}
                           </th>
-                          <td>
-                            <Badge tone={user.membership_role === "OWNER" ? "brand" : "neutral"}>
-                              {formatLabel(user.membership_role)}
-                            </Badge>
-                            {user.station_label && (
-                              <span className={styles.secondaryLine}>{user.station_label}</span>
-                            )}
+                          <td data-label="Role">
+                            <div>
+                              <Badge tone={user.membership_role === "OWNER" ? "brand" : "neutral"}>
+                                {formatLabel(user.membership_role)}
+                              </Badge>
+                              {user.station_label && (
+                                <span className={styles.secondaryLine}>{user.station_label}</span>
+                              )}
+                            </div>
                           </td>
-                          <td>
+                          <td data-label="Status">
                             <Badge tone={user.is_active ? "brand" : "neutral"}>
                               {user.is_active ? "Active" : "Disabled"}
                             </Badge>
                           </td>
-                          <td>
+                          <td data-label="Joined">
                             <time dateTime={user.created_at}>{formatDate(user.created_at)}</time>
                           </td>
-                          <td>
+                          <td data-label="Actions" data-actions="true">
                             <div className={styles.rowActions}>
                               <button
                                 type="button"
@@ -388,7 +390,7 @@ export function AdminRestaurants({
               <p className={styles.empty}>No restaurants match your filters.</p>
             ) : (
               <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Restaurants">
-                <table className={styles.table}>
+                <table className={`${styles.table} ${styles.responsiveTable}`}>
                   <thead>
                     <tr>
                       <th scope="col">Restaurant</th>
@@ -412,20 +414,22 @@ export function AdminRestaurants({
                             </div>
                           )}
                         </th>
-                        <td>{rest.locality}</td>
-                        <td>
+                        <td data-label="Locality">{rest.locality}</td>
+                        <td data-label="Status">
                           <Badge tone={rest.is_open ? "brand" : "neutral"}>
                             {rest.is_open ? "Open" : "Closed"}
                           </Badge>
                         </td>
-                        <td>
-                          <strong>{rest.users_count}</strong>
-                          <span className={styles.secondaryLine}>
-                            {rest.owners_count} {rest.owners_count === 1 ? "owner" : "owners"} ·{" "}
-                            {rest.handlers_count} {rest.handlers_count === 1 ? "handler" : "handlers"}
-                          </span>
+                        <td data-label="Users">
+                          <div>
+                            <strong>{rest.users_count}</strong>
+                            <span className={styles.secondaryLine}>
+                              {rest.owners_count} {rest.owners_count === 1 ? "owner" : "owners"} ·{" "}
+                              {rest.handlers_count} {rest.handlers_count === 1 ? "handler" : "handlers"}
+                            </span>
+                          </div>
                         </td>
-                        <td>
+                        <td data-label="Actions" data-actions="true">
                           <button
                             type="button"
                             className={styles.secondary}
