@@ -327,6 +327,125 @@
 .timeline time { font-size: 11px; color: var(--muted); }
 .dialog .timeline + .notice, .dialog .form + .notice { margin-top: 10px; }
 
+.formGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.formSectionTitle {
+  margin: 8px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--brand-strong);
+}
+
+.formSectionTitle:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.fieldHint {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.form label.checkboxField {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.form label.checkboxField input[type="checkbox"] {
+  min-height: 0;
+  width: 17px;
+  height: 17px;
+  accent-color: var(--brand-strong);
+}
+
+.credentialBox {
+  display: grid;
+  gap: 8px;
+  padding: 13px 15px;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--radius-md);
+  background: var(--brand-soft);
+  color: var(--fg);
+  font-size: 13px;
+}
+
+.credentialHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.credentialRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.credentialRow code {
+  padding: 5px 9px;
+  border: 1px solid var(--brand-border);
+  border-radius: 7px;
+  background: var(--card);
+  font: 700 13px var(--font-mono);
+  color: var(--brand-strong);
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+
+.breadcrumbBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.badgeGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.restaurantSummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 13px 15px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.restaurantSummary strong {
+  color: var(--fg);
+}
+
 @media (max-width: 850px) {
   .layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .nav { display: flex; flex-wrap: wrap; }
@@ -338,11 +457,12 @@
   .nav { gap: 3px; padding: 5px; }
   .nav button { font-size: 12px; min-height: 37px; padding: 6px; gap: 4px; }
   .nav button svg { width: 15px; height: 15px; }
-  .statGrid, .providerGrid { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+  .statGrid, .providerGrid, .formGrid { grid-template-columns: minmax(0, 1fr); gap: 9px; }
   .healthItem { padding: 10px 7px; font-size: 11px; }
   .healthItem .badge { white-space: normal; font-size: 10px; padding-inline: 5px; }
   .filters input, .filters select, .form input, .form select, .form textarea { font-size: 16px; }
   .filterField { flex: 1 1 auto; }
   .card, .record { padding: 13px; }
   .pager .actions { gap: 6px; }
+  .sectionHeading { flex-direction: column; align-items: flex-start; }
 }

@@ -17,6 +17,28 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-24 09:53 IST] Admin Restaurants Directory, Separate Users CRUD & Create Restaurant+Owner Flow
+
+- **Summary:** Added a dedicated **Restaurants** admin section following `Restaurants -> select single restaurant -> users list`, kept the separate **Users** directory unfiltered by restaurant (with search, status, and account type filters), added full User CRUD (`Create`, `Read`, `Update`, `Delete` + temporary password reset) across both views, and enabled atomic creation of a restaurant and its `OWNER` account with an explicit or auto-generated temporary password.
+- **Files Created:**
+  - `frontend/src/components/admin/admin-user-dialogs.tsx` — `TemporaryPasswordNotice`, `CreateUserDialog`, `EditUserDialog`, and `CreateRestaurantOwnerDialog` (surfaces backend error details and displays newly generated temporary passwords once with copy button).
+  - `frontend/src/components/admin/admin-restaurants.tsx` — `AdminRestaurants` list view and `RestaurantUsersView` single-restaurant drill-down with role filter (`OWNER`/`HANDLER`), add restaurant user, edit, disable/reactivate, and delete actions.
+- **Files Modified:**
+  - `backend/app/modules/admin/schemas.py` — added `phone` to `AdminUser`; added optional editable fields & validator to `UpdateAdminUser` (keeping `extra="forbid"` and no `account_type`); added `CreateAdminUser`, `CreateAdminUserResponse`, `DeleteAdminUserResponse`, `AdminRestaurant`, `AdminRestaurantUser`, `CreateAdminRestaurantWithOwner`, and `CreateAdminRestaurantWithOwnerResponse`.
+  - `backend/app/modules/admin/router.py` — added `account_type` filter on `GET /api/admin/users`, `GET /api/admin/users/{user_id}`, `POST /api/admin/users`, extended `PATCH /api/admin/users/{user_id}` (revoking sessions on deactivation or password reset), `DELETE /api/admin/users/{user_id}` (protecting self & allowlisted admins `409`, cleaning non-cascading FK refs), `GET /api/admin/restaurants`, `GET /api/admin/restaurants/{restaurant_id}`, `GET /api/admin/restaurants/{restaurant_id}/users`, and `POST /api/admin/restaurants`. Fixed `admin.id` -> `str(admin.id)` binding for SQLite compatibility.
+  - `backend/tests/test_admin.py` — added `test_admin_restaurants_directory_and_create_restaurant_with_owner` and `test_admin_user_crud_and_protected_guards`.
+  - `frontend/src/types/admin.ts` — added `phone` on `AdminUser` and restaurant, restaurant-user, and user CRUD payload/result interfaces.
+  - `frontend/src/components/admin/admin-console.tsx` — added `Restaurants` navigation tab right after `Overview` rendering `AdminRestaurants`.
+  - `frontend/src/components/admin/admin-operations.tsx` — added `account_type` filter (no restaurant filter), `New user` / `New restaurant & owner` buttons, `TemporaryPasswordNotice`, and per-row `Edit` / `Disable`/`Reactivate` / `Delete` actions in `AdminUsers`.
+  - `frontend/src/components/admin/admin.module.css` — added responsive styles for dialog form grids, section headers, temporary password credential banner, breadcrumb bar, restaurant summary strip, and row actions.
+  - `ARCHITECTURE.md` — updated Platform administration section and file catalog.
+- **Verification:**
+  - `backend`: `python -m pytest tests` → 146 passed, 1 failed (`admin.id` `UUID` binding in SQLite inside `create_admin_restaurant_with_owner`); fixed `admin.id` → `str(admin.id)` in all 3 places and re-ran `python -m pytest tests/test_admin.py -v` → **7 passed in 13.46s** (147/147 passing across runs).
+  - `frontend`: `npm test` → **6 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **passed (`0` errors)**; `npm run build` → **37/37 pages generated (`EXIT test=0 typecheck=0 build=0`)**.
+- **Notes / Open Items:**
+  - Temporary passwords are shown once in the admin UI upon creation/reset and are never stored in plaintext or returned by subsequent `GET` calls.
+  - `PATCH /api/admin/users/{user_id}` intentionally continues rejecting `account_type` changes (`422`) to preserve the RBAC invariant forbidding silent role conversion.
+
 ## [2026-12-24 09:30 IST] 30-Day Sliding Session Persistence, Refresh Resilience, Demo Credentials Fix & New Role Seed Data
 
 - **Summary:** Fixed sessions logging out after browser refreshes or short inactivity by raising default `TWIGGY_SESSION_IDLE_TIMEOUT_SECONDS` to 30 days (`2592000`s) and `TWIGGY_TOKEN_TTL_SECONDS` to 365 days (`31536000`s) (`TWIGGY_SESSION_MAX_ACTIVE=10`), resetting the 30-day sliding idle window on login and activity (including throttled background `/api/auth/me` touches and `visibilitychange` re-sync), hardening `AuthProvider` so refreshes only clear sessions on explicit `401`/`403` (retrying transient errors and restoring cached snapshots otherwise), and guarding `apiFetch` `SESSION_EXPIRED_EVENT` against stale pre-rotation tokens. Fixed the demo credentials flow by exposing non-sensitive `demo_credentials_enabled` on `GET /api/auth/providers` (honoring custom `TWIGGY_DEMO_PASSWORD` deployments), adding a collapsible `More demo accounts` drawer on `/login` for all roles (Customer, Owner, Handler, Delivery Partner, Platform Admin), and routing allowlisted admins to `/admin`. Added idempotent seed data for the demo Platform Admin (`admin@twiggy.local`, UUID `88888888-8888-4888-8888-888888888888`, base type `CUSTOMER`), 2 additional Kitchen Handlers (`handler.deccan@twiggy.local`, `handler.hearth@twiggy.local`), and 3 sample support tickets (`TKT-SEED-001..003`) with event timelines across `OPEN`, `IN_REVIEW`, and `RESOLVED`.

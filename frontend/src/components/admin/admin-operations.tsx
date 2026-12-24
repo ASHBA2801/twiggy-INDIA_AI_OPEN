@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { StarIcon } from "@/components/customer/icons";
+import { PlusIcon, SearchIcon, StarIcon } from "@/components/customer/icons";
 import type {
   AdminComplaint, AdminComplaintDetail, AdminPageResult, AdminReview, AdminUser,
 } from "@/types/admin";
@@ -10,9 +10,22 @@ import {
   ActionDialog, AdminDialog, Badge, DirectoryFilters, Pager, RequestError,
   adminMutation, formatDate, formatLabel, useAdminDirectory, useAdminResource,
 } from "./admin-ui";
+import {
+  CreateRestaurantOwnerDialog,
+  CreateUserDialog,
+  EditUserDialog,
+  TemporaryPasswordNotice,
+  type TemporaryCredentialBanner,
+} from "./admin-user-dialogs";
 import styles from "./admin.module.css";
 
 const USER_FILTERS = [["", "All accounts"], ["true", "Active"], ["false", "Disabled"]] as const;
+const ACCOUNT_TYPE_FILTERS = [
+  ["", "All types"],
+  ["CUSTOMER", "Customer"],
+  ["RESTAURANT", "Restaurant"],
+  ["DELIVERY_PARTNER", "Delivery partner"],
+] as const;
 const REVIEW_FILTERS = [
   ["", "All ratings"], ["5", "5 stars"], ["4", "4 stars"], ["3", "3 stars"], ["2", "2 stars"], ["1", "1 star"],
 ] as const;
@@ -21,10 +34,32 @@ const COMPLAINT_FILTERS = [
 ] as const;
 
 export function AdminUsers({ token, currentUserId }: { token: string; currentUserId?: string }) {
-  const directory = useAdminDirectory("/users", "is_active");
-  const { data, failed, pending, reload } = useAdminResource<AdminPageResult<AdminUser>>(token, directory.path);
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [accountTypeFilter, setAccountTypeFilter] = useState("");
+  const [page, setPage] = useState(1);
+
+  const params = new URLSearchParams({ page: String(page), page_size: "20" });
+  if (query) params.set("q", query);
+  if (statusFilter) params.set("is_active", statusFilter);
+  if (accountTypeFilter) params.set("account_type", accountTypeFilter);
+  const path = `/users?${params}`;
+
+  const { data, failed, pending, reload } = useAdminResource<AdminPageResult<AdminUser>>(token, path);
+  const [creatingUser, setCreatingUser] = useState(false);
+  const [creatingRestaurant, setCreatingRestaurant] = useState(false);
+  const [editing, setEditing] = useState<AdminUser | null>(null);
   const [target, setTarget] = useState<AdminUser | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
   const [notice, setNotice] = useState("");
+  const [credential, setCredential] = useState<TemporaryCredentialBanner | null>(null);
+
+  function submitSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setQuery(search.trim());
+    setPage(1);
+  }
 
   async function changeStatus(user: AdminUser) {
     const updated = await adminMutation<AdminUser>(token, `/users/${encodeURIComponent(user.id)}`, "PATCH", {
@@ -35,14 +70,81 @@ export function AdminUsers({ token, currentUserId }: { token: string; currentUse
     reload();
   }
 
+  async function deleteUser(user: AdminUser) {
+    await adminMutation(token, `/users/${encodeURIComponent(user.id)}`, "DELETE");
+    setDeleteTarget(null);
+    setNotice(`${user.email} was deleted.`);
+    reload();
+  }
+
   return (
     <section className={styles.section} aria-labelledby="users-heading">
       <div className={styles.sectionHeading}>
-        <div><h2 id="users-heading">Users</h2><p>Find accounts and manage sign-in access.</p></div>
+        <div>
+          <h2 id="users-heading">Users</h2>
+          <p>Manage all accounts across Twiggy, or create a restaurant and owner account.</p>
+        </div>
+        <div className={styles.actions}>
+          <button type="button" className={styles.secondary} onClick={() => setCreatingUser(true)}>
+            <PlusIcon size={15} /> New user
+          </button>
+          <button type="button" className={styles.primary} onClick={() => setCreatingRestaurant(true)}>
+            <PlusIcon size={15} /> New restaurant &amp; owner
+          </button>
+        </div>
       </div>
-      <DirectoryFilters directory={directory} searchLabel="Search users" placeholder="Search by name or email"
-        filterLabel="Status" options={USER_FILTERS} />
+
+      <form className={styles.filters} onSubmit={submitSearch}>
+        <label className={styles.searchField}>
+          <span className="sr-only">Search users</span>
+          <SearchIcon size={17} />
+          <input
+            type="search"
+            value={search}
+            maxLength={120}
+            placeholder="Search by name or email"
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </label>
+        <button type="submit" className={styles.secondary}>Search</button>
+        <label className={styles.filterField}>
+          <span>Status</span>
+          <select
+            value={statusFilter}
+            onChange={(event) => {
+              setStatusFilter(event.target.value);
+              setPage(1);
+            }}
+          >
+            {USER_FILTERS.map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
+        </label>
+        <label className={styles.filterField}>
+          <span>Account type</span>
+          <select
+            value={accountTypeFilter}
+            onChange={(event) => {
+              setAccountTypeFilter(event.target.value);
+              setPage(1);
+            }}
+          >
+            {ACCOUNT_TYPE_FILTERS.map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
+        </label>
+      </form>
+
+      {credential && (
+        <TemporaryPasswordNotice
+          credential={credential}
+          onDismiss={() => setCredential(null)}
+        />
+      )}
       {notice && <p className={styles.notice} role="status">{notice}</p>}
+
       <div className={styles.surface} aria-busy={pending}>
         {failed && <RequestError message="Users could not be loaded." retry={reload} />}
         {pending && !data && <p className={styles.empty} role="status">Loading users…</p>}
@@ -54,31 +156,134 @@ export function AdminUsers({ token, currentUserId }: { token: string; currentUse
                   <thead><tr><th scope="col">Account</th><th scope="col">Account type</th>
                     <th scope="col">Status</th><th scope="col">Joined</th><th scope="col">Actions</th></tr></thead>
                   <tbody>
-                    {data.items.map((user) => (
-                      <tr key={user.id}>
-                        <th scope="row"><strong>{user.full_name || user.email}</strong>
-                          {user.full_name && <span className={styles.secondaryLine}>{user.email}</span>}
-                          {user.is_admin && <Badge tone="accent">Administrator</Badge>}
-                        </th>
-                        <td>{formatLabel(user.account_type)}</td>
-                        <td><Badge tone={user.is_active ? "brand" : "neutral"}>{user.is_active ? "Active" : "Disabled"}</Badge></td>
-                        <td><time dateTime={user.created_at}>{formatDate(user.created_at)}</time></td>
-                        <td>{user.id === currentUserId ? <span className={styles.muted}>Your account</span> :
-                          user.is_admin && user.is_active ? <span className={styles.muted}>Protected account</span> :
-                          <button type="button" className={styles.secondary} disabled={pending}
-                            aria-label={`${user.is_active ? "Disable" : "Reactivate"} ${user.email}`}
-                            onClick={() => setTarget(user)}>{user.is_active ? "Disable" : "Reactivate"}</button>}
-                        </td>
-                      </tr>
-                    ))}
+                    {data.items.map((user) => {
+                      const isSelf = user.id === currentUserId;
+                      const isProtectedAdmin = user.is_admin && user.is_active;
+                      return (
+                        <tr key={user.id}>
+                          <th scope="row">
+                            <strong>{user.full_name || user.email}</strong>
+                            {user.full_name && <span className={styles.secondaryLine}>{user.email}</span>}
+                            {user.phone && <span className={styles.secondaryLine}>{user.phone}</span>}
+                            {user.is_admin && (
+                              <div className={styles.badgeGroup}>
+                                <Badge tone="accent">Administrator</Badge>
+                              </div>
+                            )}
+                          </th>
+                          <td>{formatLabel(user.account_type)}</td>
+                          <td>
+                            <Badge tone={user.is_active ? "brand" : "neutral"}>
+                              {user.is_active ? "Active" : "Disabled"}
+                            </Badge>
+                          </td>
+                          <td><time dateTime={user.created_at}>{formatDate(user.created_at)}</time></td>
+                          <td>
+                            <div className={styles.rowActions}>
+                              <button
+                                type="button"
+                                className={styles.secondary}
+                                disabled={pending}
+                                aria-label={`Edit ${user.email}`}
+                                onClick={() => setEditing(user)}
+                              >
+                                Edit
+                              </button>
+                              {isSelf ? (
+                                <span className={styles.muted}>Your account</span>
+                              ) : isProtectedAdmin ? (
+                                <span className={styles.muted}>Protected account</span>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    className={styles.secondary}
+                                    disabled={pending}
+                                    aria-label={`${user.is_active ? "Disable" : "Reactivate"} ${user.email}`}
+                                    onClick={() => setTarget(user)}
+                                  >
+                                    {user.is_active ? "Disable" : "Reactivate"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className={styles.dangerLink}
+                                    disabled={pending}
+                                    aria-label={`Delete ${user.email}`}
+                                    onClick={() => setDeleteTarget(user)}
+                                  >
+                                    Delete
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             )}
-            <Pager result={data} pending={pending} onPage={directory.setPage} />
+            <Pager result={data} pending={pending} onPage={setPage} />
           </>
         )}
       </div>
+
+      {creatingUser && (
+        <CreateUserDialog
+          token={token}
+          onClose={() => setCreatingUser(false)}
+          onCreated={(result) => {
+            setCreatingUser(false);
+            setNotice(`${result.user.email} was created.`);
+            setCredential({
+              title: "User account created",
+              email: result.user.email,
+              temporaryPassword: result.temporary_password,
+            });
+            reload();
+          }}
+        />
+      )}
+
+      {creatingRestaurant && (
+        <CreateRestaurantOwnerDialog
+          token={token}
+          onClose={() => setCreatingRestaurant(false)}
+          onCreated={(result) => {
+            setCreatingRestaurant(false);
+            setNotice(`${result.restaurant.name} and owner ${result.owner.email} were created.`);
+            setCredential({
+              title: "Restaurant & owner account created",
+              email: result.owner.email,
+              temporaryPassword: result.temporary_password,
+            });
+            reload();
+          }}
+        />
+      )}
+
+      {editing && (
+        <EditUserDialog
+          token={token}
+          user={editing}
+          isSelf={editing.id === currentUserId}
+          onClose={() => setEditing(null)}
+          onUpdated={(updated, newPassword) => {
+            setEditing(null);
+            setNotice(`${updated.email} was updated.`);
+            if (newPassword) {
+              setCredential({
+                title: "Temporary password reset",
+                email: updated.email,
+                temporaryPassword: newPassword,
+              });
+            }
+            reload();
+          }}
+        />
+      )}
+
       {target && (
         <ActionDialog title={target.is_active ? "Disable account?" : "Reactivate account?"}
           description={target.is_active
@@ -87,6 +292,18 @@ export function AdminUsers({ token, currentUserId }: { token: string; currentUse
           action={target.is_active ? "Disable account" : "Reactivate account"} danger={target.is_active}
           onClose={() => setTarget(null)} onConfirm={() => changeStatus(target)}
           failure="The account could not be updated. Refresh the list or try again." />
+      )}
+
+      {deleteTarget && (
+        <ActionDialog
+          title="Delete account?"
+          description={`Permanently delete ${deleteTarget.email}? This ends all active sessions and removes their account from Twiggy.`}
+          action="Delete account"
+          danger
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={() => deleteUser(deleteTarget)}
+          failure="The account could not be deleted. Refresh the list or try again."
+        />
       )}
     </section>
   );

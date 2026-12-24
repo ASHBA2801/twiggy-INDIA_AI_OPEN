@@ -230,3 +230,243 @@ def test_admin_health_reports_unavailable_metrics_without_database_errors(admin_
     assert health["database"] == "unavailable"
     assert health["users_total"] is None
     assert "private connection detail" not in response.text
+
+
+def test_admin_restaurants_directory_and_create_restaurant_with_owner(admin_env):
+    client, _, admin_headers, _, customer_headers = admin_env
+
+    # Auth guards on new restaurant endpoints
+    assert client.get("/api/admin/restaurants").status_code == 401
+    assert client.get("/api/admin/restaurants", headers=customer_headers).status_code == 403
+    assert client.get("/api/admin/restaurants/rest-unknown/users", headers=customer_headers).status_code == 403
+    assert client.get("/api/admin/restaurants/rest-unknown/users", headers=admin_headers).status_code == 404
+    assert client.post("/api/admin/restaurants", headers=customer_headers, json={
+        "name": "Blocked Kitchen",
+        "locality": "Koramangala",
+        "owner_full_name": "Blocked",
+        "owner_email": "blocked@example.test",
+    }).status_code == 403
+
+    # Create restaurant + owner with auto-generated temporary password
+    create_auto = client.post(
+        "/api/admin/restaurants",
+        headers=admin_headers,
+        json={
+            "name": "Spice Route Kitchen",
+            "locality": "Indiranagar",
+            "cuisine_tags": ["South Indian", "Coastal"],
+            "cost_for_two": 600,
+            "delivery_time_mins": 25,
+            "prep_sla_mins": 18,
+            "commission_rate_pct": 14,
+            "is_pure_veg": False,
+            "is_open": True,
+            "offer_text": "15% off",
+            "owner_full_name": "Ravi Menon",
+            "owner_email": "ravi.owner@example.test",
+            "owner_phone": "9876543210",
+        },
+    )
+    assert create_auto.status_code == 201, create_auto.text
+    auto_body = create_auto.json()
+    rest = auto_body["restaurant"]
+    owner = auto_body["owner"]
+    temp_pw = auto_body["temporary_password"]
+    assert rest["name"] == "Spice Route Kitchen"
+    assert rest["users_count"] == 1
+    assert rest["owners_count"] == 1
+    assert rest["handlers_count"] == 0
+    assert owner["account_type"] == "RESTAURANT"
+    assert owner["membership_role"] == "OWNER"
+    assert owner["restaurant_id"] == rest["id"]
+    assert len(temp_pw) >= 8
+    assert "password_hash" not in owner
+
+    # Duplicate owner email returns 409
+    dup = client.post(
+        "/api/admin/restaurants",
+        headers=admin_headers,
+        json={
+            "name": "Duplicate Owner Kitchen",
+            "locality": "HSR",
+            "owner_full_name": "Ravi Duplicate",
+            "owner_email": "ravi.owner@example.test",
+        },
+    )
+    assert dup.status_code == 409
+
+    # Create restaurant + owner with explicit temporary password
+    create_explicit = client.post(
+        "/api/admin/restaurants",
+        headers=admin_headers,
+        json={
+            "name": "Saffron Leaf Cafe",
+            "locality": "Jayanagar",
+            "is_pure_veg": True,
+            "is_open": False,
+            "owner_full_name": "Meera Nair",
+            "owner_email": "meera.owner@example.test",
+            "temporary_password": "TempOwnerPassword99!",
+        },
+    )
+    assert create_explicit.status_code == 201, create_explicit.text
+    assert create_explicit.json()["temporary_password"] == "TempOwnerPassword99!"
+
+    # Search and open filter on restaurants list
+    found = client.get("/api/admin/restaurants?q=spice+route&is_open=true", headers=admin_headers).json()
+    assert found["total"] == 1
+    assert found["items"][0]["id"] == rest["id"]
+    closed = client.get("/api/admin/restaurants?q=saffron+leaf&is_open=false", headers=admin_headers).json()
+    assert closed["total"] == 1
+    assert closed["items"][0]["is_pure_veg"] is True
+
+    # Add a kitchen handler to Spice Route Kitchen
+    handler_res = client.post(
+        "/api/admin/users",
+        headers=admin_headers,
+        json={
+            "email": "handler.spice@example.test",
+            "full_name": "Kiran Handler",
+            "account_type": "RESTAURANT",
+            "restaurant_id": rest["id"],
+            "membership_role": "HANDLER",
+            "station_label": "Tandoor",
+            "temporary_password": "TempHandlerPassword1!",
+        },
+    )
+    assert handler_res.status_code == 201, handler_res.text
+
+    # Single restaurant user list includes only that restaurant's members
+    all_members = client.get(f"/api/admin/restaurants/{rest['id']}/users", headers=admin_headers).json()
+    assert all_members["total"] == 2
+    assert all_members["items"][0]["membership_role"] == "OWNER"
+    assert all_members["items"][1]["membership_role"] == "HANDLER"
+    assert all_members["items"][1]["station_label"] == "Tandoor"
+
+    handlers_only = client.get(
+        f"/api/admin/restaurants/{rest['id']}/users?role=HANDLER",
+        headers=admin_headers,
+    ).json()
+    assert handlers_only["total"] == 1
+    assert handlers_only["items"][0]["email"] == "handler.spice@example.test"
+
+    detail = client.get(f"/api/admin/restaurants/{rest['id']}", headers=admin_headers).json()
+    assert detail["users_count"] == 2
+    assert detail["owners_count"] == 1
+    assert detail["handlers_count"] == 1
+
+    # Newly created owner can immediately log in with the temporary password and access owner dashboard
+    login = client.post(
+        "/api/auth/login",
+        json={"email": "ravi.owner@example.test", "password": temp_pw},
+    )
+    assert login.status_code == 200, login.text
+    owner_headers = _bearer(login.json()["access_token"])
+    dash = client.get(f"/api/restaurant/{rest['id']}/owner/dashboard", headers=owner_headers)
+    assert dash.status_code == 200, dash.text
+
+
+def test_admin_user_crud_and_protected_guards(admin_env):
+    client, admin, admin_headers, _, customer_headers = admin_env
+
+    # Auth guards
+    assert client.post("/api/admin/users", json={
+        "email": "unauth@example.test",
+        "full_name": "Unauth",
+    }).status_code == 401
+    assert client.post("/api/admin/users", headers=customer_headers, json={
+        "email": "forbidden@example.test",
+        "full_name": "Forbidden",
+    }).status_code == 403
+    assert client.delete(f"/api/admin/users/{admin['id']}", headers=customer_headers).status_code == 403
+
+    # Create CUSTOMER with auto-generated password
+    created_cust = client.post(
+        "/api/admin/users",
+        headers=admin_headers,
+        json={
+            "email": "new.cust@example.test",
+            "full_name": "New Customer",
+            "phone": "9000011111",
+            "account_type": "CUSTOMER",
+        },
+    )
+    assert created_cust.status_code == 201, created_cust.text
+    cust_user = created_cust.json()["user"]
+    cust_pw = created_cust.json()["temporary_password"]
+    assert cust_user["phone"] == "9000011111"
+    assert cust_user["account_type"] == "CUSTOMER"
+
+    # Create DELIVERY_PARTNER
+    created_dp = client.post(
+        "/api/admin/users",
+        headers=admin_headers,
+        json={
+            "email": "new.partner@example.test",
+            "full_name": "New Partner",
+            "account_type": "DELIVERY_PARTNER",
+            "vehicle_label": "EV Scooter",
+            "temporary_password": "PartnerTempPass1!",
+        },
+    )
+    assert created_dp.status_code == 201, created_dp.text
+    dp_user = created_dp.json()["user"]
+    assert dp_user["account_type"] == "DELIVERY_PARTNER"
+
+    # Filter unfiltered users list by account_type
+    dp_list = client.get("/api/admin/users?account_type=DELIVERY_PARTNER&q=new.partner", headers=admin_headers).json()
+    assert dp_list["total"] == 1
+    assert dp_list["items"][0]["id"] == dp_user["id"]
+
+    # GET single user
+    fetched = client.get(f"/api/admin/users/{cust_user['id']}", headers=admin_headers)
+    assert fetched.status_code == 200
+    assert fetched.json()["email"] == "new.cust@example.test"
+
+    # Log in as customer, then reset password + update fields via PATCH (verifies session revocation)
+    cust_login = client.post(
+        "/api/auth/login",
+        json={"email": "new.cust@example.test", "password": cust_pw},
+    )
+    assert cust_login.status_code == 200
+    cust_session = _bearer(cust_login.json()["access_token"])
+
+    assert client.patch(f"/api/admin/users/{cust_user['id']}", headers=admin_headers, json={}).status_code == 422
+
+    patched = client.patch(
+        f"/api/admin/users/{cust_user['id']}",
+        headers=admin_headers,
+        json={
+            "full_name": "Updated Customer",
+            "phone": "9999988888",
+            "temporary_password": "UpdatedTempPassword2!",
+        },
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["full_name"] == "Updated Customer"
+    assert patched.json()["phone"] == "9999988888"
+
+    # Old session revoked after password reset
+    old_me = client.get("/api/auth/me", headers=cust_session)
+    assert old_me.status_code == 401
+    assert old_me.headers["X-Session-Status"] == "revoked"
+    # Old password fails, new temporary password works
+    assert client.post("/api/auth/login", json={"email": "new.cust@example.test", "password": cust_pw}).status_code == 401
+    assert client.post(
+        "/api/auth/login",
+        json={"email": "new.cust@example.test", "password": "UpdatedTempPassword2!"},
+    ).status_code == 200
+
+    # Protected admin cannot be deleted
+    assert client.delete(f"/api/admin/users/{admin['id']}", headers=admin_headers).status_code == 409
+
+    # Delete customer and delivery partner cleanly
+    del_cust = client.delete(f"/api/admin/users/{cust_user['id']}", headers=admin_headers)
+    assert del_cust.status_code == 200
+    assert del_cust.json() == {"deleted": True, "id": cust_user["id"]}
+    assert client.get(f"/api/admin/users/{cust_user['id']}", headers=admin_headers).status_code == 404
+    assert client.delete(f"/api/admin/users/{cust_user['id']}", headers=admin_headers).status_code == 404
+
+    del_dp = client.delete(f"/api/admin/users/{dp_user['id']}", headers=admin_headers)
+    assert del_dp.status_code == 200
+    assert del_dp.json() == {"deleted": True, "id": dp_user["id"]}

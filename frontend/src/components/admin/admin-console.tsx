@@ -3,18 +3,20 @@
 import { useState } from "react";
 import Link from "next/link";
 import {
-  ArrowLeftIcon, BoltIcon, MessageSquareIcon, RotateCcwIcon, ShieldCheckIcon, StarIcon, UserIcon,
+  ArrowLeftIcon, BoltIcon, HomeIcon, MessageSquareIcon, RotateCcwIcon, ShieldCheckIcon, StarIcon, UserIcon,
 } from "@/components/customer/icons";
 import { useAdminAccess } from "@/hooks/use-admin-access";
 import { useAuth } from "@/hooks/use-auth";
 import type { AdminHealth } from "@/types/admin";
 import { AdminComplaints, AdminReviews, AdminUsers } from "./admin-operations";
+import { AdminRestaurants } from "./admin-restaurants";
 import { AdminAi } from "./admin-ai";
 import { Badge, RequestError, formatCount, useAdminResource } from "./admin-ui";
 import styles from "./admin.module.css";
 
 const SECTIONS = [
   { id: "overview", label: "Overview", icon: BoltIcon },
+  { id: "restaurants", label: "Restaurants", icon: HomeIcon },
   { id: "users", label: "Users", icon: UserIcon },
   { id: "reviews", label: "Reviews", icon: StarIcon },
   { id: "complaints", label: "Complaints", icon: MessageSquareIcon },
@@ -117,6 +119,7 @@ function Dashboard({ token }: { token: string }) {
           </nav>
           <div className={styles.content}>
             {section === "overview" && <Overview token={token} />}
+            {section === "restaurants" && <AdminRestaurants token={token} currentUserId={user?.id} />}
             {section === "users" && <AdminUsers token={token} currentUserId={user?.id} />}
             {section === "reviews" && <AdminReviews token={token} />}
             {section === "complaints" && <AdminComplaints token={token} />}

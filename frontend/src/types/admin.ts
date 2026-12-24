@@ -27,11 +27,91 @@ export interface AdminUser {
   id: string;
   email: string;
   full_name: string;
+  phone: string;
   account_type: AccountType;
   is_active: boolean;
   is_admin: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface CreateAdminUserPayload {
+  email: string;
+  full_name: string;
+  phone?: string;
+  account_type: AccountType;
+  temporary_password?: string;
+  is_active: boolean;
+  restaurant_id?: string;
+  membership_role?: "OWNER" | "HANDLER";
+  station_label?: string;
+  vehicle_label?: string;
+}
+
+export interface CreateAdminUserResult {
+  user: AdminUser;
+  temporary_password: string;
+}
+
+export interface UpdateAdminUserPayload {
+  is_active?: boolean;
+  full_name?: string;
+  email?: string;
+  phone?: string;
+  temporary_password?: string;
+}
+
+export interface AdminRestaurant {
+  id: string;
+  name: string;
+  slug: string;
+  locality: string;
+  cuisine_tags: string[];
+  rating: number;
+  rating_count: number;
+  delivery_time_mins: number;
+  cost_for_two: number;
+  is_pure_veg: boolean;
+  fssai_license: string;
+  offer_text: string;
+  is_open: boolean;
+  commission_rate_pct: number;
+  prep_sla_mins: number;
+  users_count: number;
+  owners_count: number;
+  handlers_count: number;
+}
+
+export interface AdminRestaurantUser extends AdminUser {
+  membership_id: string;
+  restaurant_id: string;
+  membership_role: "OWNER" | "HANDLER";
+  station_label: string;
+  membership_is_active: boolean;
+}
+
+export interface CreateAdminRestaurantPayload {
+  name: string;
+  locality: string;
+  cuisine_tags: string[];
+  cost_for_two: number;
+  delivery_time_mins: number;
+  is_pure_veg: boolean;
+  fssai_license?: string;
+  offer_text?: string;
+  commission_rate_pct: number;
+  prep_sla_mins: number;
+  is_open: boolean;
+  owner_full_name: string;
+  owner_email: string;
+  owner_phone?: string;
+  temporary_password?: string;
+}
+
+export interface CreateAdminRestaurantResult {
+  restaurant: AdminRestaurant;
+  owner: AdminRestaurantUser;
+  temporary_password: string;
 }
 
 export interface AdminReview {
