@@ -65,4 +65,18 @@ test("AuthProvider and Login page preserve email/password alongside Google login
   assert.match(authProviderSrc, /\/api\/auth\/session\/refresh/);
   assert.match(authProviderSrc, /clearBrowserCaches/);
   assert.match(authProviderSrc, /BroadcastChannel/);
+
+  // AuthProvider only clears session on explicit 401/403 (survives transient refresh/network failures)
+  assert.match(authProviderSrc, /err\.status === 401 \|\| err\.status === 403/);
+  assert.match(authProviderSrc, /SERVER_ACTIVITY_TOUCH_INTERVAL_MS/);
+  assert.match(authProviderSrc, /visibilitychange/);
+
+  // apiFetch only emits session-expired when the failed token is still the active stored token
+  const apiSrc = readFileSync(path.join(FRONTEND_ROOT, "src", "lib", "api.ts"), "utf8");
+  assert.match(apiSrc, /resolvedToken === getStoredToken\(\)/);
+
+  // Login page includes demo roles drawer and platform admin demo account
+  assert.match(loginSrc, /demo-roles-drawer/);
+  assert.match(loginSrc, /admin@twiggy\.local/);
+  assert.match(loginSrc, /demo_credentials_enabled/);
 });

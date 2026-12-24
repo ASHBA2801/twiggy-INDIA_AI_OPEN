@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from datetime import datetime, timezone
 from urllib.parse import urlencode
 from uuid import UUID, uuid4
@@ -305,11 +306,14 @@ def _authenticate_google_identity(
 def get_auth_providers(request: Request, response: Response):
     """Public, non-sensitive login provider capabilities & session policy metadata."""
     client_id = get_google_client_id()
+    demo_pw = os.getenv("TWIGGY_DEMO_PASSWORD", "").strip()
+    demo_credentials_enabled = (not demo_pw) or (demo_pw == "TwiggyPass123!")
     payload = AuthProvidersResponse(
         password_enabled=True,
         google_enabled=is_google_login_configured(),
         google_client_id=client_id or None,
         google_oauth_redirect_enabled=is_google_redirect_oauth_configured(),
+        demo_credentials_enabled=demo_credentials_enabled,
         session_ttl_seconds=get_session_ttl_seconds(),
         idle_timeout_seconds=get_session_idle_timeout_seconds(),
     )

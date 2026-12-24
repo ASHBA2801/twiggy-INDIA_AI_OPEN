@@ -11,12 +11,15 @@ import {
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  ApiError,
   apiFetch,
   getStoredSessionMeta,
   getStoredToken,
+  getStoredUserSnapshot,
   SESSION_EXPIRED_EVENT,
   setStoredSessionMeta,
   setStoredToken,
+  setStoredUserSnapshot,
   TOKEN_STORAGE_KEY,
   type SessionExpiredEventDetail,
 } from "@/lib/api";
@@ -75,8 +78,24 @@ interface AuthResponseDto {
 }
 
 const SESSION_WARNING_THRESHOLD_SECONDS = 300; // Warn when <= 5 minutes left
+const SERVER_ACTIVITY_TOUCH_INTERVAL_MS = 5 * 60_000; // Slide server idle window every 5 min while active
+const VISIBILITY_REFRESH_INTERVAL_MS = 60_000;
+const REFRESH_RETRY_DELAYS_MS = [300, 800];
 const SESSION_CHANNEL_NAME = "twiggy:session";
 const PUBLIC_PATHS = new Set(["/", "/login", "/register", "/offline"]);
+
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function isTransientAuthError(err: unknown): boolean {
+  if (err instanceof ApiError) {
+    return err.status >= 500 || err.status === 429 || err.status === 408;
+  }
+  return true;
+}
 
 export const mapSessionDto = (dto: ServerSessionDto): SessionInfo => ({
   sessionId: dto.session_id,
@@ -179,6 +198,11 @@ export function AuthProvider({
   const sessionRef = useRef<SessionInfo | null>(null);
   const channelRef = useRef<BroadcastChannel | null>(null);
   const handlingExpiryRef = useRef(false);
+  const verifyingExpiryRef = useRef(false);
+  const lastServerTouchMsRef = useRef<number>(0);
+  const serverTouchInFlightRef = useRef<boolean>(false);
+  const pathnameRef = useRef(pathname);
+  const routerRef = useRef(router);
 
   useEffect(() => {
     tokenRef.current = token;
@@ -187,6 +211,14 @@ export function AuthProvider({
   useEffect(() => {
     sessionRef.current = session;
   }, [session]);
+
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
+
+  useEffect(() => {
+    routerRef.current = router;
+  }, [router]);
 
   const broadcastSessionEvent = useCallback((type: "LOGIN" | "REFRESH" | "LOGOUT") => {
     try {
@@ -200,19 +232,22 @@ export function AuthProvider({
     async (options?: { notice?: string; redirectToLoginReason?: string }) => {
       setStoredToken(null);
       setStoredSessionMeta(null);
+      setStoredUserSnapshot(null);
       setToken(null);
       setUser(null);
       setSession(null);
       setSessionWarningSeconds(null);
+      lastServerTouchMsRef.current = 0;
+      verifyingExpiryRef.current = false;
       if (options?.notice) {
         setSessionNotice(options.notice);
       }
       await clearBrowserCaches({ clearUserStorage: true });
-      if (options?.redirectToLoginReason && !PUBLIC_PATHS.has(pathname)) {
-        router.replace(`/login?reason=${encodeURIComponent(options.redirectToLoginReason)}`);
+      if (options?.redirectToLoginReason && !PUBLIC_PATHS.has(pathnameRef.current)) {
+        routerRef.current.replace(`/login?reason=${encodeURIComponent(options.redirectToLoginReason)}`);
       }
     },
-    [pathname, router],
+    [],
   );
 
   const applyAuthResponse = useCallback(
@@ -227,43 +262,84 @@ export function AuthProvider({
 
       setStoredToken(res.access_token);
       setStoredSessionMeta(mappedSession);
+      setStoredUserSnapshot(mappedUser);
       setToken(res.access_token);
       setUser(mappedUser);
       setSession(mappedSession);
       setSessionWarningSeconds(null);
       setSessionNotice(null);
+      lastServerTouchMsRef.current = Date.now();
       handlingExpiryRef.current = false;
+      verifyingExpiryRef.current = false;
       broadcastSessionEvent(broadcastType);
       return mappedUser;
     },
     [broadcastSessionEvent],
   );
 
-  const refreshUser = useCallback(async () => {
+  const refreshUser = useCallback(async (): Promise<void> => {
     const stored = getStoredToken();
     if (!stored) {
       setUser(null);
       setToken(null);
       setSession(null);
       setSessionWarningSeconds(null);
+      setStoredUserSnapshot(null);
       setIsLoading(false);
       return;
     }
-    try {
-      const dto = await apiFetch<ServerUserDto>("/api/auth/me", { token: stored });
-      const mappedSession = dto.session
-        ? mapSessionDto(dto.session)
-        : getStoredSessionMeta();
-      setToken(stored);
-      setUser(mapUser(dto));
-      setSession(mappedSession);
-      setStoredSessionMeta(mappedSession);
-      setSessionWarningSeconds(null);
-    } catch {
-      await clearLocalSessionState();
-    } finally {
-      setIsLoading(false);
+
+    let lastErr: unknown = null;
+    for (let attempt = 0; attempt <= REFRESH_RETRY_DELAYS_MS.length; attempt += 1) {
+      try {
+        const dto = await apiFetch<ServerUserDto>("/api/auth/me", { token: stored });
+        if (getStoredToken() !== stored) {
+          return;
+        }
+        const mappedUser = mapUser(dto);
+        const mappedSession = dto.session
+          ? mapSessionDto(dto.session)
+          : getStoredSessionMeta();
+        setToken(stored);
+        setUser(mappedUser);
+        setSession(mappedSession);
+        setStoredSessionMeta(mappedSession);
+        setStoredUserSnapshot(mappedUser);
+        setSessionWarningSeconds(null);
+        lastServerTouchMsRef.current = Date.now();
+        handlingExpiryRef.current = false;
+        setIsLoading(false);
+        return;
+      } catch (err) {
+        lastErr = err;
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          if (getStoredToken() === stored) {
+            await clearLocalSessionState();
+          }
+          setIsLoading(false);
+          return;
+        }
+        if (attempt < REFRESH_RETRY_DELAYS_MS.length && isTransientAuthError(err)) {
+          await waitMs(REFRESH_RETRY_DELAYS_MS[attempt]);
+          continue;
+        }
+        break;
+      }
     }
+
+    // Transient network/5xx error after retries: keep stored session & restore snapshot so refresh never logs user out
+    if (lastErr !== null && getStoredToken() === stored) {
+      const snapshot = getStoredUserSnapshot();
+      const cachedSession = getStoredSessionMeta();
+      setToken(stored);
+      if (snapshot) {
+        setUser(snapshot);
+      }
+      if (cachedSession) {
+        setSession(cachedSession);
+      }
+    }
+    setIsLoading(false);
   }, [clearLocalSessionState]);
 
   useEffect(() => {
@@ -437,7 +513,7 @@ export function AuthProvider({
     };
   }, [clearLocalSessionState, refreshUser]);
 
-  // Live session expiry watchdog + sliding idle-window tracking
+  // Live session expiry watchdog + sliding idle-window tracking (local + server sync)
   useEffect(() => {
     if (!token || !session) {
       setSessionWarningSeconds(null);
@@ -445,6 +521,33 @@ export function AuthProvider({
     }
 
     let lastActivityTouchMs = Date.now();
+    if (lastServerTouchMsRef.current === 0) {
+      lastServerTouchMsRef.current = Date.now();
+    }
+
+    const syncServerActivity = (activeToken: string) => {
+      if (serverTouchInFlightRef.current) return;
+      serverTouchInFlightRef.current = true;
+      void apiFetch<ServerUserDto>("/api/auth/me", { token: activeToken })
+        .then((dto) => {
+          if (getStoredToken() !== activeToken) return;
+          lastServerTouchMsRef.current = Date.now();
+          const mappedSession = dto.session ? mapSessionDto(dto.session) : null;
+          if (mappedSession) {
+            sessionRef.current = mappedSession;
+            setSession(mappedSession);
+            setStoredSessionMeta(mappedSession);
+          }
+          setStoredUserSnapshot(mapUser(dto));
+        })
+        .catch(() => {
+          // 401 is handled by apiFetch SESSION_EXPIRED_EVENT; transient errors ignored silently
+        })
+        .finally(() => {
+          serverTouchInFlightRef.current = false;
+        });
+    };
+
     const recordActivity = () => {
       const now = Date.now();
       if (now - lastActivityTouchMs < 15_000) return;
@@ -464,25 +567,37 @@ export function AuthProvider({
       sessionRef.current = nextSession;
       setSession(nextSession);
       setStoredSessionMeta(nextSession);
+
+      const activeToken = tokenRef.current ?? getStoredToken();
+      if (activeToken && now - lastServerTouchMsRef.current >= SERVER_ACTIVITY_TOUCH_INTERVAL_MS) {
+        syncServerActivity(activeToken);
+      }
     };
 
-    const activityEvents = ["pointerdown", "keydown", "touchstart"] as const;
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (now - lastServerTouchMsRef.current >= VISIBILITY_REFRESH_INTERVAL_MS) {
+        void refreshUser();
+      }
+    };
+
+    const activityEvents = ["pointerdown", "keydown", "touchstart", "scroll"] as const;
     for (const evt of activityEvents) {
       window.addEventListener(evt, recordActivity, { passive: true });
     }
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     const timer = window.setInterval(() => {
       const remaining = computeRemainingSeconds(sessionRef.current);
       if (remaining === null) return;
 
       if (remaining <= 0) {
-        if (!handlingExpiryRef.current) {
-          handlingExpiryRef.current = true;
-          void clearLocalSessionState({
-            notice: "Your session expired. Please sign in again.",
-            redirectToLoginReason: "session_expired",
+        if (!verifyingExpiryRef.current && !handlingExpiryRef.current) {
+          verifyingExpiryRef.current = true;
+          void refreshUser().finally(() => {
+            verifyingExpiryRef.current = false;
           });
-          broadcastSessionEvent("LOGOUT");
         }
         return;
       }
@@ -496,11 +611,12 @@ export function AuthProvider({
 
     return () => {
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       for (const evt of activityEvents) {
         window.removeEventListener(evt, recordActivity);
       }
     };
-  }, [token, session?.sessionId, broadcastSessionEvent, clearLocalSessionState]);
+  }, [token, session?.sessionId, refreshUser]);
 
   const clearSessionNotice = useCallback(() => setSessionNotice(null), []);
 

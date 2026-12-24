@@ -73,6 +73,7 @@ class AuthProvidersResponse(BaseModel):
     google_enabled: bool
     google_client_id: str | None = None
     google_oauth_redirect_enabled: bool = False
+    demo_credentials_enabled: bool = True
     session_ttl_seconds: int
     idle_timeout_seconds: int
 

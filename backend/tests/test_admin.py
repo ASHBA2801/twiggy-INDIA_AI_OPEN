@@ -136,6 +136,10 @@ def test_health_reviews_and_complaints_use_live_records(admin_env):
     assert review_page["items"][0]["id"] == "review-admin-test"
     assert "raw_comment" not in review_page["items"][0]
 
+    health_before = client.get("/api/admin/health", headers=admin_headers).json()
+    baseline_open = health_before["complaints_open"]
+    baseline_resolved = health_before["complaints_resolved"]
+
     create = client.post(
         "/api/customer/support/tickets",
         headers=customer_headers,
@@ -174,8 +178,41 @@ def test_health_reviews_and_complaints_use_live_records(admin_env):
     assert health["uptime_seconds"] >= 0
     assert health["sessions_active"] == 2
     assert health["reviews_total"] >= 1
-    assert health["complaints_open"] == 0
-    assert health["complaints_resolved"] == 1
+    assert health["complaints_open"] == baseline_open
+    assert health["complaints_resolved"] == baseline_resolved + 1
+
+
+def test_seeded_admin_demo_account_and_role_seed_data(tmp_path, monkeypatch):
+    from app.database.db import init_db
+    from app.database.seed import (
+        DEMO_ADMIN_EMAIL,
+        DEMO_ADMIN_ID,
+        DEMO_ADMIN_PASSWORD,
+        seed_db,
+    )
+
+    monkeypatch.setenv("TWIGGY_DB_PATH", str(tmp_path / "admin_seed.sqlite3"))
+    init_db()
+    seed_db()
+    monkeypatch.setattr(
+        "app.modules.admin.authorization.settings",
+        replace(settings, admin_user_ids=_parse_admin_user_ids(DEMO_ADMIN_ID)),
+    )
+    with TestClient(create_app()) as client:
+        login = client.post(
+            "/api/auth/login",
+            json={"email": DEMO_ADMIN_EMAIL, "password": DEMO_ADMIN_PASSWORD},
+        )
+        assert login.status_code == 200, login.text
+        admin_user = login.json()["user"]
+        assert admin_user["id"] == DEMO_ADMIN_ID
+        assert admin_user["account_type"] == "CUSTOMER"
+        hdrs = _bearer(login.json()["access_token"])
+        assert client.get("/api/admin/access", headers=hdrs).json() == {"is_admin": True}
+
+        complaints = client.get("/api/admin/complaints", headers=hdrs).json()
+        seeded_ids = {item["id"] for item in complaints["items"]}
+        assert {"TKT-SEED-001", "TKT-SEED-002", "TKT-SEED-003"}.issubset(seeded_ids)
 
 
 def test_admin_health_reports_unavailable_metrics_without_database_errors(admin_env, monkeypatch):

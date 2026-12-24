@@ -3,10 +3,11 @@ import {
   clientCache,
   getInvalidationTagsForMutation,
 } from "@/lib/cache";
-import type { SessionInfo } from "@/types/auth";
+import type { AuthUser, SessionInfo } from "@/types/auth";
 
 export const TOKEN_STORAGE_KEY = "twiggy:access_token";
 export const SESSION_META_STORAGE_KEY = "twiggy:session_meta";
+export const USER_SNAPSHOT_STORAGE_KEY = "twiggy:user_snapshot";
 export const SESSION_EXPIRED_EVENT = "twiggy:session-expired";
 
 export interface SessionExpiredEventDetail {
@@ -53,6 +54,26 @@ export function setStoredSessionMeta(session: SessionInfo | null): void {
     window.localStorage.setItem(SESSION_META_STORAGE_KEY, JSON.stringify(session));
   } else {
     window.localStorage.removeItem(SESSION_META_STORAGE_KEY);
+  }
+}
+
+export function getStoredUserSnapshot(): AuthUser | null {
+  if (typeof window === "undefined") return null;
+  const raw = window.localStorage.getItem(USER_SNAPSHOT_STORAGE_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as AuthUser;
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredUserSnapshot(user: AuthUser | null): void {
+  if (typeof window === "undefined") return;
+  if (user) {
+    window.localStorage.setItem(USER_SNAPSHOT_STORAGE_KEY, JSON.stringify(user));
+  } else {
+    window.localStorage.removeItem(USER_SNAPSHOT_STORAGE_KEY);
   }
 }
 
@@ -157,6 +178,7 @@ export async function apiFetch<T>(
       if (
         res.status === 401 &&
         resolvedToken &&
+        resolvedToken === getStoredToken() &&
         !PUBLIC_AUTH_PATHS.has(path) &&
         !path.startsWith("/api/auth/logout")
       ) {

@@ -40,13 +40,13 @@ class Settings:
     secret_key: str = os.getenv("TWIGGY_SECRET_KEY", "")
     admin_user_ids: frozenset[str] = _parse_admin_user_ids(os.getenv("TWIGGY_ADMIN_USER_IDS", ""))
     access_token_ttl_seconds: int = int(
-        os.getenv("TWIGGY_TOKEN_TTL_SECONDS", "86400")
+        os.getenv("TWIGGY_TOKEN_TTL_SECONDS", "31536000")
     )
     session_idle_timeout_seconds: int = int(
-        os.getenv("TWIGGY_SESSION_IDLE_TIMEOUT_SECONDS", "3600")
+        os.getenv("TWIGGY_SESSION_IDLE_TIMEOUT_SECONDS", "2592000")
     )
     session_max_active: int = int(
-        os.getenv("TWIGGY_SESSION_MAX_ACTIVE", "5")
+        os.getenv("TWIGGY_SESSION_MAX_ACTIVE", "10")
     )
     google_client_id: str = os.getenv("GOOGLE_CLIENT_ID", "")
     google_client_secret: str = os.getenv("GOOGLE_CLIENT_SECRET", "")

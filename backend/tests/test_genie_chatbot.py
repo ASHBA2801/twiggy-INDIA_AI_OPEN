@@ -810,7 +810,7 @@ def test_genie_permission_gated_coupon_reorder_cancel_ticket_and_profile_actions
     assert tkt_prop["pending_action"]["action_type"] == "report_order_issue"
     from app.database.db import get_connection
     with get_connection() as conn:
-        assert conn.execute("SELECT COUNT(*) AS c FROM order_support_tickets").fetchone()["c"] == 0
+        assert conn.execute("SELECT COUNT(*) AS c FROM order_support_tickets WHERE order_id = ?", (order["id"],)).fetchone()["c"] == 0
     tkt_ok = client.post(
         f"/api/customer/genie/actions/{tkt_prop['pending_action']['action_id']}/confirm",
         headers=hdr,

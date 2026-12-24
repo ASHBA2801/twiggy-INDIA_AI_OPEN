@@ -33,6 +33,7 @@ export interface AuthProvidersConfig {
   googleEnabled: boolean;
   googleClientId: string | null;
   googleOauthRedirectEnabled: boolean;
+  demoCredentialsEnabled?: boolean;
   sessionTtlSeconds: number;
   idleTimeoutSeconds: number;
 }

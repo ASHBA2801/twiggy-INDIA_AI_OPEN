@@ -57,8 +57,16 @@ def test_auth_providers_and_google_fail_closed_when_unconfigured(
     assert body["google_enabled"] is False
     assert body["google_client_id"] is None
     assert body["google_oauth_redirect_enabled"] is False
+    assert body["demo_credentials_enabled"] is True
     assert "etag" in r1.headers
     assert "max-age=60" in r1.headers.get("cache-control", "")
+
+    # Custom deployment demo password hides one-click hardcoded demo password fill
+    monkeypatch.setenv("TWIGGY_DEMO_PASSWORD", "CustomDeployOnlyPassword!99")
+    r_custom_demo = isolated_client.get("/api/auth/providers")
+    assert r_custom_demo.status_code == 200
+    assert r_custom_demo.json()["demo_credentials_enabled"] is False
+    monkeypatch.delenv("TWIGGY_DEMO_PASSWORD", raising=False)
 
     # Conditional 304 Not Modified on matching ETag
     r304 = isolated_client.get(
@@ -415,6 +423,45 @@ def test_session_absolute_expiry_and_sliding_idle_expiry(
     r_idle_exp = isolated_client.get("/api/auth/me", headers=_auth_header(tok_idle))
     assert r_idle_exp.status_code == 401
     assert r_idle_exp.headers.get("x-session-status") == "idle_expired"
+
+    # 3. Default Settings policy provides 30-day sliding idle timeout and resets on activity
+    monkeypatch.delenv("TWIGGY_TOKEN_TTL_SECONDS", raising=False)
+    monkeypatch.delenv("TWIGGY_SESSION_IDLE_TIMEOUT_SECONDS", raising=False)
+    from dataclasses import replace
+    from app.core.config import settings as current_settings
+
+    assert current_settings.session_idle_timeout_seconds >= 30 * 86400
+    assert current_settings.access_token_ttl_seconds >= current_settings.session_idle_timeout_seconds
+    monkeypatch.setattr(
+        "app.modules.auth.sessions.settings",
+        replace(
+            current_settings,
+            access_token_ttl_seconds=31536000,
+            session_idle_timeout_seconds=2592000,
+        ),
+    )
+    r_long = isolated_client.post(
+        "/api/auth/login",
+        json={"email": "arjun@twiggy.local", "password": "TwiggyPass123!"},
+    )
+    assert r_long.status_code == 200
+    long_tok = r_long.json()["access_token"]
+    long_sid = r_long.json()["session"]["session_id"]
+    assert r_long.json()["session"]["idle_timeout_seconds"] == 2592000
+
+    # Simulate user returning after 10 days idle (still inside 30-day window)
+    ten_days_ago = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
+    twenty_days_ahead = (datetime.now(timezone.utc) + timedelta(days=20)).isoformat()
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE user_sessions SET last_activity_at = ?, idle_expires_at = ? WHERE id = ?",
+            (ten_days_ago, twenty_days_ahead, long_sid),
+        )
+    r_touch = isolated_client.get("/api/auth/me", headers=_auth_header(long_tok))
+    assert r_touch.status_code == 200
+    touched_idle_str = r_touch.json()["session"]["idle_expires_at"]
+    touched_idle_dt = datetime.fromisoformat(touched_idle_str.replace("Z", "+00:00"))
+    assert (touched_idle_dt - datetime.now(timezone.utc)).total_seconds() > 29 * 86400
 
 
 def test_caching_etag_auto_invalidation_and_manual_cache_clear(

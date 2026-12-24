@@ -94,8 +94,8 @@ export function GoogleSignInButton({
       googleEnabled: Boolean(envClientId),
       googleClientId: envClientId,
       googleOauthRedirectEnabled: false,
-      sessionTtlSeconds: 86400,
-      idleTimeoutSeconds: 3600,
+      sessionTtlSeconds: 31536000,
+      idleTimeoutSeconds: 2592000,
     };
   });
   const [gisReady, setGisReady] = useState(false);

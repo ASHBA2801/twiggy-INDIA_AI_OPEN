@@ -4,8 +4,17 @@ import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } fr
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
+import { apiFetch, getStoredToken } from "@/lib/api";
 import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
 import type { AuthUser } from "@/types/auth";
+
+const DEMO_ACCOUNTS = [
+  { role: "Customer", email: "arjun@twiggy.local" },
+  { role: "Restaurant Owner", email: "owner.dakshin@twiggy.local" },
+  { role: "Kitchen Handler", email: "handler.kiran@twiggy.local" },
+  { role: "Delivery Partner", email: "partner.karthik@twiggy.local" },
+  { role: "Platform Admin", email: "admin@twiggy.local" },
+] as const;
 
 function reasonToBanner(reason: string | null): string | null {
   if (!reason) return null;
@@ -38,8 +47,32 @@ function LoginPageInner() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [demoHint, setDemoHint] = useState<string | null>(null);
+  const [demoCredentialsEnabled, setDemoCredentialsEnabled] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const exchangedCodeRef = useRef<string | null>(null);
+  const passwordInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<{ demo_credentials_enabled?: boolean }>("/api/auth/providers", {
+      token: null,
+      cacheTtlMs: 60_000,
+      cacheTags: ["auth-providers"],
+    })
+      .then((dto) => {
+        if (!active) return;
+        if (typeof dto.demo_credentials_enabled === "boolean") {
+          setDemoCredentialsEnabled(dto.demo_credentials_enabled);
+        }
+      })
+      .catch(() => {
+        // Keep default enabled hint when providers endpoint is temporarily unavailable
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const routeAuthenticatedUser = useCallback(
     async (user: AuthUser) => {
@@ -58,7 +91,20 @@ function LoginPageInner() {
         router.push("/delivery/dashboard");
       } else {
         window.localStorage.setItem(`twiggy:last_workspace:${user.id}`, "CUSTOMER");
-        router.push("/restaurants");
+        let isAdmin = false;
+        const freshToken = getStoredToken();
+        if (freshToken) {
+          try {
+            const access = await apiFetch<{ is_admin?: boolean }>("/api/admin/access", {
+              token: freshToken,
+              cache: "no-store",
+            });
+            isAdmin = access?.is_admin === true;
+          } catch {
+            // Non-fatal; default to standard customer landing
+          }
+        }
+        router.push(isAdmin ? "/admin" : "/restaurants");
       }
     },
     [logout, router],
@@ -116,13 +162,21 @@ function LoginPageInner() {
     }
   };
 
-  const fillDemo = () => {
-    setEmail("arjun@twiggy.local");
-    setPassword("TwiggyPass123!");
+  const fillDemoAccount = (demoEmail: string, roleLabel: string) => {
     setError(null);
+    clearSessionNotice();
+    setEmail(demoEmail);
+    if (demoCredentialsEnabled) {
+      setPassword("TwiggyPass123!");
+      setDemoHint(null);
+    } else {
+      setPassword("");
+      setDemoHint(`${roleLabel} email filled. Enter the deployment demo password to sign in.`);
+      passwordInputRef.current?.focus();
+    }
   };
 
-  const statusNotice = sessionNotice || reasonToBanner(searchParams.get("reason"));
+  const statusNotice = demoHint || sessionNotice || reasonToBanner(searchParams.get("reason"));
 
   return (
     <main className="auth-stage">
@@ -169,6 +223,7 @@ function LoginPageInner() {
           <div className="field-group">
             <label htmlFor="login-password">Password</label>
             <input
+              ref={passwordInputRef}
               id="login-password"
               type="password"
               className="field-input"
@@ -200,11 +255,56 @@ function LoginPageInner() {
           type="button"
           className="btn-secondary"
           data-testid="fill-demo-credentials"
-          onClick={fillDemo}
+          onClick={() => fillDemoAccount("arjun@twiggy.local", "Demo Customer")}
           style={{ width: "100%", fontSize: 13 }}
         >
           Fill Demo Customer Credentials
         </button>
+
+        <details
+          data-testid="demo-roles-drawer"
+          style={{
+            border: "1px solid var(--border)",
+            borderRadius: "var(--radius-md, 10px)",
+            padding: "8px 12px",
+            background: "var(--surface-muted, rgba(209, 59, 31, 0.03))",
+          }}
+        >
+          <summary
+            style={{
+              cursor: "pointer",
+              fontSize: 13,
+              fontWeight: 600,
+              color: "var(--text-muted, #5c4d47)",
+              userSelect: "none",
+            }}
+          >
+            More demo accounts
+          </summary>
+          <div style={{ display: "grid", gap: 6, marginTop: 10 }}>
+            {DEMO_ACCOUNTS.map((acct) => (
+              <button
+                key={acct.email}
+                type="button"
+                className="btn-secondary"
+                data-testid={`fill-demo-${acct.email.split("@")[0].replace(".", "-")}`}
+                onClick={() => fillDemoAccount(acct.email, acct.role)}
+                style={{
+                  width: "100%",
+                  fontSize: 12.5,
+                  justifyContent: "space-between",
+                  padding: "8px 10px",
+                  minHeight: 34,
+                }}
+              >
+                <span style={{ fontWeight: 600 }}>{acct.role}</span>
+                <span className="muted-copy" style={{ fontSize: 11.5 }}>
+                  {acct.email}
+                </span>
+              </button>
+            ))}
+          </div>
+        </details>
 
         <p className="muted-copy" style={{ fontSize: 13.5, textAlign: "center" }}>
           New to Twiggy?{" "}

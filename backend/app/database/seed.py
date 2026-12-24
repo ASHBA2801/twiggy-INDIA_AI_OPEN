@@ -9,6 +9,7 @@ demo CUSTOMER account (arjun@twiggy.local / TwiggyPass123!) for real login testi
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timedelta, timezone
 
 from app.core.security import hash_password
@@ -38,7 +39,22 @@ DEMO_HANDLER_2_PASSWORD = "TwiggyPass123!"
 DEMO_SEED_CUSTOMER_ID = "55555555-5555-4555-8555-555555555555"
 DEMO_SEED_CUSTOMER_EMAIL = "kavya.seed@twiggy.local"
 
+DEMO_ADMIN_ID = "88888888-8888-4888-8888-888888888888"
+DEMO_ADMIN_EMAIL = "admin@twiggy.local"
+DEMO_ADMIN_PASSWORD = "TwiggyPass123!"
+
 SEED_RESTAURANT_ID = "rest-vidyarthi-tiffin"
+
+
+def get_demo_password() -> str:
+    """Return deployment TWIGGY_DEMO_PASSWORD when set, else default local demo password."""
+    return os.getenv("TWIGGY_DEMO_PASSWORD", "").strip() or DEMO_CUSTOMER_PASSWORD
+
+
+EXTRA_RESTAURANT_HANDLERS = [
+    ("66666666-6666-4666-8666-666666666701", "handler.deccan@twiggy.local", "Suresh Babu", "+91 98450 13001", "rest-deccan-dum", "Biryani & Dum Dispatch", "66666666-6666-4666-8666-666666666601"),
+    ("66666666-6666-4666-8666-666666666702", "handler.hearth@twiggy.local", "Anjali Rao", "+91 98450 13002", "rest-hearth-crust", "Wood-Fired Oven & Packing", "66666666-6666-4666-8666-666666666602"),
+]
 
 EXTRA_RESTAURANT_OWNERS = [
     ("66666666-6666-4666-8666-666666666601", "owner.deccan@twiggy.local", "Imran Qureshi", "+91 98450 12001", "TwiggyPass123!", "rest-deccan-dum", "Owner · Dum Kitchen"),
@@ -1582,7 +1598,7 @@ def seed_db() -> None:
                     DEMO_CUSTOMER_EMAIL,
                     "Arjun Mehta",
                     "+91 98450 22109",
-                    hash_password(DEMO_CUSTOMER_PASSWORD),
+                    hash_password(get_demo_password()),
                     now,
                     now,
                 ),
@@ -1617,17 +1633,24 @@ def seed_db() -> None:
         _seed_restaurant_portal_data(conn, now)
         # Always run idempotent delivery partner portal seeding
         _seed_delivery_partner_data(conn, now)
+        # Always run idempotent platform admin demo account seeding
+        _seed_admin_demo_account(conn, now)
+        # Always run idempotent support tickets / complaints seeding for admin & owner portals
+        _seed_support_tickets_data(conn, now)
 
 
 def _seed_restaurant_portal_data(conn, now_iso: str) -> None:
-    """Idempotently seed Owners for all 7 restaurants, 2 Handlers, reviews, historical orders, and live tickets."""
+    """Idempotently seed Owners for all 7 restaurants, 4 Handlers, reviews, historical orders, and live tickets."""
+    demo_pw = get_demo_password()
     staff_users = [
-        (DEMO_OWNER_ID, DEMO_OWNER_EMAIL, "Raghavendra Rao", "+91 98450 11001", DEMO_OWNER_PASSWORD, SEED_RESTAURANT_ID, "OWNER", "Owner · Full Kitchen", DEMO_OWNER_ID),
-        (DEMO_HANDLER_1_ID, DEMO_HANDLER_1_EMAIL, "Kiran Shetty", "+91 98450 11002", DEMO_HANDLER_1_PASSWORD, SEED_RESTAURANT_ID, "HANDLER", "Dosa & Hot Tawa Line", DEMO_OWNER_ID),
-        (DEMO_HANDLER_2_ID, DEMO_HANDLER_2_EMAIL, "Divya Menon", "+91 98450 11003", DEMO_HANDLER_2_PASSWORD, SEED_RESTAURANT_ID, "HANDLER", "Packing & Dispatch Counter", DEMO_OWNER_ID),
+        (DEMO_OWNER_ID, DEMO_OWNER_EMAIL, "Raghavendra Rao", "+91 98450 11001", demo_pw, SEED_RESTAURANT_ID, "OWNER", "Owner · Full Kitchen", DEMO_OWNER_ID),
+        (DEMO_HANDLER_1_ID, DEMO_HANDLER_1_EMAIL, "Kiran Shetty", "+91 98450 11002", demo_pw, SEED_RESTAURANT_ID, "HANDLER", "Dosa & Hot Tawa Line", DEMO_OWNER_ID),
+        (DEMO_HANDLER_2_ID, DEMO_HANDLER_2_EMAIL, "Divya Menon", "+91 98450 11003", demo_pw, SEED_RESTAURANT_ID, "HANDLER", "Packing & Dispatch Counter", DEMO_OWNER_ID),
     ]
-    for uid, email, name, phone, pwd, rest_id, station in EXTRA_RESTAURANT_OWNERS:
-        staff_users.append((uid, email, name, phone, pwd, rest_id, "OWNER", station, uid))
+    for uid, email, name, phone, _pwd, rest_id, station in EXTRA_RESTAURANT_OWNERS:
+        staff_users.append((uid, email, name, phone, demo_pw, rest_id, "OWNER", station, uid))
+    for uid, email, name, phone, rest_id, station, created_by in EXTRA_RESTAURANT_HANDLERS:
+        staff_users.append((uid, email, name, phone, demo_pw, rest_id, "HANDLER", station, created_by))
 
     for uid, email, name, phone, pwd, rest_id, role, station, created_by in staff_users:
         existing_u = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
@@ -1666,7 +1689,7 @@ def _seed_restaurant_portal_data(conn, now_iso: str) -> None:
             INSERT INTO users (id, email, full_name, phone, password_hash, account_type, is_active, created_at, updated_at)
             VALUES (?, ?, 'Kavya Subramanian', '+91 98450 55412', ?, 'CUSTOMER', 1, ?, ?)
             """,
-            (DEMO_SEED_CUSTOMER_ID, DEMO_SEED_CUSTOMER_EMAIL, hash_password(DEMO_CUSTOMER_PASSWORD), now_iso, now_iso),
+            (DEMO_SEED_CUSTOMER_ID, DEMO_SEED_CUSTOMER_EMAIL, hash_password(get_demo_password()), now_iso, now_iso),
         )
         conn.execute(
             """
@@ -1902,13 +1925,14 @@ def _seed_restaurant_portal_data(conn, now_iso: str) -> None:
 
 def _seed_delivery_partner_data(conn, now_iso: str) -> None:
     """Idempotently seed DELIVERY_PARTNER accounts linked to delivery_partner_directory + payout/tip backfill."""
+    demo_pw = get_demo_password()
     for (
         dp_id,
         uid,
         email,
         full_name,
         phone,
-        password,
+        _password,
         vehicle,
         rating,
         rating_count,
@@ -1922,7 +1946,7 @@ def _seed_delivery_partner_data(conn, now_iso: str) -> None:
                 INSERT INTO users (id, email, full_name, phone, password_hash, account_type, is_active, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, 'DELIVERY_PARTNER', 1, ?, ?)
                 """,
-                (uid, email, full_name, phone, hash_password(password), now_iso, now_iso),
+                (uid, email, full_name, phone, hash_password(demo_pw), now_iso, now_iso),
             )
         conn.execute(
             """
@@ -1993,4 +2017,140 @@ def _seed_delivery_partner_data(conn, now_iso: str) -> None:
             WHERE id = ? AND (tip_amount IS NULL OR tip_amount = 0)
             """,
             (tip_amt, oid),
+        )
+
+
+def _seed_admin_demo_account(conn, now_iso: str) -> None:
+    """Idempotently seed the demo platform admin account (CUSTOMER base type; allowlisted via TWIGGY_ADMIN_USER_IDS)."""
+    existing_admin = conn.execute(
+        "SELECT id FROM users WHERE email = ?", (DEMO_ADMIN_EMAIL,)
+    ).fetchone()
+    if existing_admin is None:
+        conn.execute(
+            """
+            INSERT INTO users (id, email, full_name, phone, password_hash, account_type, is_active, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, 'CUSTOMER', 1, ?, ?)
+            """,
+            (
+                DEMO_ADMIN_ID,
+                DEMO_ADMIN_EMAIL,
+                "Priya Nair",
+                "+91 98450 90001",
+                hash_password(get_demo_password()),
+                now_iso,
+                now_iso,
+            ),
+        )
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO customer_profiles (
+                user_id, diet_preference, allergens_json, allergen_ingredients_json,
+                spice_level, default_budget, favourite_restaurant_ids_json, updated_at
+            ) VALUES (?, 'ANY', '[]', '[]', 'MEDIUM', 450, '[]', ?)
+            """,
+            (DEMO_ADMIN_ID, now_iso),
+        )
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO customer_addresses (
+                id, user_id, label, line1, landmark, area, city, pincode, lat, lng, is_default, created_at
+            ) VALUES (?, ?, 'Office', '12, Residency Road, Ashok Nagar', 'Near Richmond Circle', 'Ashok Nagar', 'Bengaluru', '560025', 12.9719, 77.6012, 1, ?)
+            """,
+            ("addr-demo-admin", DEMO_ADMIN_ID, now_iso),
+        )
+
+
+def _seed_support_tickets_data(conn, now_iso: str) -> None:
+    """Idempotently seed sample support tickets & events for Admin and Owner review queues."""
+    existing = conn.execute(
+        "SELECT COUNT(*) AS cnt FROM order_support_tickets WHERE id LIKE 'TKT-SEED-%'"
+    ).fetchone()
+    if existing and int(existing["cnt"]) > 0:
+        return
+
+    now_dt = datetime.now(timezone.utc)
+    t1_created = (now_dt - timedelta(hours=5)).isoformat()
+    t2_created = (now_dt - timedelta(hours=18)).isoformat()
+    t2_updated = (now_dt - timedelta(hours=10)).isoformat()
+    t3_created = (now_dt - timedelta(days=2)).isoformat()
+    t3_resolved = (now_dt - timedelta(days=1, hours=6)).isoformat()
+
+    tickets = [
+        (
+            "TKT-SEED-001",
+            "TWG-SEED-101",
+            DEMO_SEED_CUSTOMER_ID,
+            SEED_RESTAURANT_ID,
+            "Missing coconut chutney cup",
+            "MISSING_ITEM",
+            "REFUND",
+            "The dosa pack arrived hot and crisp, but the extra coconut chutney cup was missing from the bag.",
+            "The dosa pack arrived hot and crisp, but the extra coconut chutney cup was missing from the bag.",
+            "OPEN",
+            "",
+            t1_created,
+            t1_created,
+            None,
+        ),
+        (
+            "TKT-SEED-002",
+            "TWG-SEED-102",
+            DEMO_SEED_CUSTOMER_ID,
+            SEED_RESTAURANT_ID,
+            "Order arrived later than quoted ETA",
+            "LATE_DELIVERY",
+            "QUALITY_AUDIT",
+            "Delivery took about 20 minutes longer than the quoted arrival time during the evening rush.",
+            "Delivery took about 20 minutes longer than the quoted arrival time during the evening rush.",
+            "IN_REVIEW",
+            "Kitchen prep timing under review.",
+            t2_created,
+            t2_updated,
+            None,
+        ),
+        (
+            "TKT-SEED-003",
+            None,
+            DEMO_SEED_CUSTOMER_ID,
+            None,
+            "Duplicate UPI charge resolved",
+            "OTHER",
+            "REFUND",
+            "Saw a pending duplicate UPI authorization hold in my bank app after completing checkout.",
+            "Saw a pending duplicate UPI authorization hold in my bank app after completing checkout.",
+            "RESOLVED",
+            "Verified single capture; duplicate hold released.",
+            t3_created,
+            t3_resolved,
+            t3_resolved,
+        ),
+    ]
+
+    for row in tickets:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO order_support_tickets (
+                id, order_id, user_id, restaurant_id, subject, issue_category,
+                requested_resolution, description, raw_message, status,
+                resolution_note, created_at, updated_at, resolved_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            row,
+        )
+
+    events = [
+        ("evt-seed-001", "TKT-SEED-001", "CUSTOMER", "Kavya Subramanian", "CREATED", "Reported missing coconut chutney cup for order TWG-SEED-101.", t1_created),
+        ("evt-seed-002", "TKT-SEED-002", "CUSTOMER", "Kavya Subramanian", "CREATED", "Reported delayed arrival for order TWG-SEED-102.", t2_created),
+        ("evt-seed-003", "TKT-SEED-002", "SYSTEM", "Twiggy Support", "STATUS_CHANGED", "Ticket moved to IN_REVIEW. Kitchen prep timing under review.", t2_updated),
+        ("evt-seed-004", "TKT-SEED-003", "CUSTOMER", "Kavya Subramanian", "CREATED", "Reported pending duplicate UPI authorization hold.", t3_created),
+        ("evt-seed-005", "TKT-SEED-003", "SYSTEM", "Twiggy Support", "RESOLVED", "Verified single capture; duplicate hold released.", t3_resolved),
+    ]
+    for ev in events:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO support_ticket_events (
+                id, ticket_id, actor_type, actor_label, event_type, message, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            ev,
         )
