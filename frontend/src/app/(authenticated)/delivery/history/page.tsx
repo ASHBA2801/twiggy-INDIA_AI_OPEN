@@ -43,15 +43,15 @@ export default function DeliveryHistoryPage() {
           {orders.map((ord) => (
             <article key={ord.order_id} className="surface-card delivery-stop-card">
               <div className="delivery-stop-header">
-                <div>
+                <div className="delivery-history-meta">
                   <strong>{ord.order_id}</strong>
                   <p style={{ margin: "4px 0 2px", fontWeight: 700 }}>{ord.restaurant_name}</p>
                   <p className="muted-copy" style={{ fontSize: 13 }}>
                     {ord.restaurant_locality} → {ord.drop_area}
                   </p>
                 </div>
-                <div style={{ textAlign: "right" }}>
-                  <div className="num" style={{ fontWeight: 800 }}>
+                <div className="delivery-history-payout">
+                  <div className="num" style={{ fontWeight: 800, fontSize: 17 }}>
                     ₹{ord.payout_amount + ord.tip_amount}
                   </div>
                   <div className="muted-copy num" style={{ fontSize: 12 }}>

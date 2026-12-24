@@ -36,7 +36,7 @@ export default function DeliveryEarningsPage() {
         </div>
       </div>
 
-      <section className="kpi-grid">
+      <section className="kpi-grid delivery-kpi-grid">
         <article className="surface-card kpi-card">
           <div className="kpi-label">Deliveries Done</div>
           <div className="kpi-value num">{data.deliveries_done_count}</div>
@@ -65,7 +65,7 @@ export default function DeliveryEarningsPage() {
           <p className="muted-copy">No completed deliveries yet.</p>
         ) : (
           <div style={{ overflowX: "auto" }}>
-            <table className="portal-table">
+            <table className="portal-table delivery-responsive-table">
               <thead>
                 <tr>
                   <th>Order</th>
@@ -78,13 +78,13 @@ export default function DeliveryEarningsPage() {
               <tbody>
                 {data.ledger.map((row) => (
                   <tr key={row.order_id}>
-                    <td className="num"><strong>{row.order_id}</strong></td>
-                    <td>{row.restaurant_name} → {row.drop_area}</td>
-                    <td className="num" style={{ textAlign: "right" }}>₹{row.payout_amount}</td>
-                    <td className="num" style={{ textAlign: "right", color: row.has_tip ? "var(--accent)" : "var(--muted)" }}>
+                    <td className="num" data-label="Order"><strong>{row.order_id}</strong></td>
+                    <td data-label="Route">{row.restaurant_name} → {row.drop_area}</td>
+                    <td className="num" data-label="Payout" style={{ textAlign: "right" }}>₹{row.payout_amount}</td>
+                    <td className="num" data-label="Customer Tip" style={{ textAlign: "right", color: row.has_tip ? "var(--accent)" : "var(--muted)" }}>
                       {row.has_tip ? `₹${row.tip_amount}` : "—"}
                     </td>
-                    <td className="num" style={{ textAlign: "right", fontWeight: 700 }}>
+                    <td className="num" data-label="Total Received" style={{ textAlign: "right", fontWeight: 700 }}>
                       ₹{row.total_received}
                     </td>
                   </tr>

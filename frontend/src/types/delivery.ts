@@ -1,8 +1,45 @@
 export type DeliveryAvailabilityStatus = "AVAILABLE" | "BUSY" | "NOT_AVAILABLE";
+export type NavigationLeg = "PICKUP" | "DELIVERY";
 
 export interface RoutePoint {
   lat: number;
   lng: number;
+}
+
+export interface NavigationStep {
+  instruction: string;
+  maneuver: string;
+  distance_meters: number;
+  duration_seconds: number;
+  start_lat: number;
+  start_lng: number;
+  end_lat: number;
+  end_lng: number;
+}
+
+export interface DeliveryNavigationResponse {
+  order_id: string;
+  order_status: string;
+  leg: NavigationLeg;
+  origin_lat: number;
+  origin_lng: number;
+  destination_name: string;
+  destination_address: string;
+  destination_lat: number;
+  destination_lng: number;
+  distance_km: number;
+  eta_mins: number;
+  map_source: string;
+  route_polyline: RoutePoint[];
+  steps: NavigationStep[];
+  has_qr_label: boolean;
+  payout_amount: number;
+  tip_amount: number;
+  customer_first_name: string;
+  restaurant_name: string;
+  restaurant_locality: string;
+  drop_area: string;
+  drop_line1: string;
 }
 
 export interface DeliveryPartnerProfile {

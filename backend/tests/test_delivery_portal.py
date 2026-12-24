@@ -479,3 +479,86 @@ def test_partner_cancel_or_not_available_requeues_for_all_partners_with_failsafe
     with get_connection() as conn:
         conn.execute("UPDATE orders SET status = 'PICKED_UP' WHERE id = ?", (ord1["id"],))
     assert client.post(f"/api/delivery/orders/{ord1['id']}/release", headers=r_hdr).status_code == 409
+
+
+def test_delivery_in_app_navigation_pickup_and_delivery_legs(client):
+    karthik = _login(client, "partner.karthik@twiggy.local")
+    rohan = _login(client, "partner.rohan@twiggy.local")
+    handler = _login(client, DEMO_HANDLER_1_EMAIL, DEMO_HANDLER_1_PASSWORD)
+    cust_auth, order = _place_order(client, "nav-customer@example.com", tip_amount=20)
+
+    k_hdr = _hdr(karthik["access_token"])
+    r_hdr = _hdr(rohan["access_token"])
+    h_hdr = _hdr(handler["access_token"])
+    c_hdr = _hdr(cust_auth["access_token"])
+
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE orders SET assigned_partner_id = 'dp-001', dispatch_status = 'ASSIGNED' WHERE id = ?",
+            (order["id"],),
+        )
+
+    # Customer and unassigned partner cannot read navigation route (403)
+    assert client.get(f"/api/delivery/orders/{order['id']}/navigation", headers=c_hdr).status_code == 403
+    assert client.get(f"/api/delivery/orders/{order['id']}/navigation", headers=r_hdr).status_code == 403
+
+    # Out-of-range coordinates fail validation (422)
+    assert (
+        client.get(
+            f"/api/delivery/orders/{order['id']}/navigation?origin_lat=120&origin_lng=77.6",
+            headers=k_hdr,
+        ).status_code
+        == 422
+    )
+
+    # Before pickup -> PICKUP leg toward restaurant with turn-by-turn steps & no customer PII
+    nav_pickup = client.get(
+        f"/api/delivery/orders/{order['id']}/navigation?origin_lat=12.9716&origin_lng=77.6412",
+        headers=k_hdr,
+    )
+    assert nav_pickup.status_code == 200, nav_pickup.text
+    p_data = nav_pickup.json()
+    assert p_data["leg"] == "PICKUP"
+    assert p_data["origin_lat"] == pytest.approx(12.9716, abs=1e-4)
+    assert p_data["origin_lng"] == pytest.approx(77.6412, abs=1e-4)
+    assert p_data["destination_name"] == p_data["restaurant_name"]
+    assert len(p_data["route_polyline"]) >= 2
+    assert len(p_data["steps"]) >= 2
+    assert p_data["steps"][-1]["maneuver"] == "ARRIVE"
+    assert "customer_email" not in p_data
+    assert "customer_phone" not in p_data
+    assert "nav-customer@example.com" not in str(p_data)
+
+    # Prepare & pack with QR, then confirm pickup -> switches leg to DELIVERY
+    assert client.post(f"/api/restaurant/{SEED_RESTAURANT_ID}/orders/{order['id']}/status", headers=h_hdr, json={"status": "PREPARING"}).status_code == 200
+    assert client.post(f"/api/restaurant/{SEED_RESTAURANT_ID}/orders/{order['id']}/status", headers=h_hdr, json={"status": "PACKED"}).status_code == 200
+    assert client.post(
+        f"/api/restaurant/{SEED_RESTAURANT_ID}/orders/{order['id']}/status",
+        headers=h_hdr,
+        json={"status": "ORDER_READY"},
+    ).status_code == 200
+    with get_connection() as conn:
+        qr_key = conn.execute(
+            "SELECT qr_key FROM pickup_qr_keys WHERE order_id = ?", (order["id"],)
+        ).fetchone()["qr_key"]
+    pick_res = client.post(
+        f"/api/delivery/orders/{order['id']}/pickup",
+        headers=k_hdr,
+        json={"qr_key": qr_key},
+    )
+    assert pick_res.status_code == 200, pick_res.text
+
+    nav_delivery = client.get(f"/api/delivery/orders/{order['id']}/navigation", headers=k_hdr)
+    assert nav_delivery.status_code == 200, nav_delivery.text
+    d_data = nav_delivery.json()
+    assert d_data["leg"] == "DELIVERY"
+    assert d_data["drop_area"] in d_data["destination_address"]
+    assert len(d_data["route_polyline"]) >= 2
+    assert len(d_data["steps"]) >= 2
+    assert d_data["steps"][-1]["maneuver"] == "ARRIVE"
+    assert "nav-customer@example.com" not in str(d_data)
+
+    # After delivery completion -> navigation endpoint returns 409 Conflict
+    deliv_res = client.post(f"/api/delivery/orders/{order['id']}/deliver", headers=k_hdr)
+    assert deliv_res.status_code == 200, deliv_res.text
+    assert client.get(f"/api/delivery/orders/{order['id']}/navigation", headers=k_hdr).status_code == 409

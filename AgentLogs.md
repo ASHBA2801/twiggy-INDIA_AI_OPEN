@@ -17,6 +17,35 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-24 15:21 IST] Mobile-First Delivery Partner Portal & Full-Screen In-App Navigation (Option 2)
+
+- **Summary:** Made the entire Delivery Partner portal mobile-first and responsive (compact sticky topbar, fixed 5-slot thumb-zone mobile bottom navigation bar, 2-column mobile KPI grids, stacked responsive earnings ledger cards, `44px` touch targets, `16px` mobile inputs) and implemented **Option 2**: full-screen (`100dvh`) in-app turn-by-turn navigation inside Twiggy for both **Pickup Journeys** (Partner → Restaurant) and **Delivery Journeys** (Partner → Customer Drop), backed by a new `GET /api/delivery/orders/{order_id}/navigation` endpoint (Google Routes API v2 → legacy Directions API → urban compass/distance fallback). Added an SSR-safe voice/TTS event module (`delivery-navigation-voice.ts`) ready for future TTS/STT and agentic MCP tool additions, plus an optional Google Maps deep-link escape hatch.
+- **Files Created:**
+  - `frontend/src/lib/delivery-navigation-voice.ts` — `NavigationVoiceEvent`, `isBrowserTtsSupported`, `speakNavigationCue`, `stopNavigationSpeech`, `formatDistanceMeters`, `buildStepVoiceAnnouncement`, `buildGoogleMapsExternalUrl`, `haversineMeters`, `computeBearingDegrees`.
+  - `frontend/src/components/delivery/delivery-navigation-overlay.tsx` — `DeliveryNavigationOverlay` (`100dvh` full-screen HUD, TTS toggle + `onVoiceEvent` hook, Recenter/Simulate-Step/Steps-Drawer/Google-Maps FABs, collapsible journey sheet with `PickupQrScanner` auto-transitioning from pickup to delivery, live geolocation watcher, off-route auto-reroute, stop switcher, Escape & body scroll lock).
+- **Files Modified:**
+  - `backend/app/modules/delivery_partners/maps_service.py` — added `NavigationStep`, `NavigationRoute`, `_strip_html_tags`, `_compass_heading`, `_build_fallback_navigation_steps`, `_fetch_google_routes_v2_navigation`, `_fetch_legacy_directions_navigation`, and `estimate_navigation_route`.
+  - `backend/app/modules/delivery_partners/router.py` — added `NavigationStepResponse`, `DeliveryNavigationResponse`, and `GET /api/delivery/orders/{order_id}/navigation` (`require_delivery_assignment`, optional `origin_lat`/`origin_lng`, zero customer phone/email, `409` on delivered/cancelled).
+  - `backend/tests/test_delivery_portal.py` — added `test_delivery_in_app_navigation_pickup_and_delivery_legs`.
+  - `frontend/src/types/delivery.ts` — added `NavigationLeg`, `NavigationStep`, and `DeliveryNavigationResponse`.
+  - `frontend/src/components/customer/icons.tsx` — added `NavigationIcon`, `LocateIcon`, `VolumeIcon`, `ExternalLinkIcon`, `ListIcon`, and `ArrowUpRightIcon`.
+  - `frontend/src/lib/google-maps.ts` — extended `GoogleMapsGlobal` typings with `panTo`, `setCenter`, `setZoom`, `addListener`, `setIcon`, `SymbolPath.FORWARD_CLOSED_ARROW`, and `event.removeListener`.
+  - `frontend/src/components/delivery/delivery-route-map.tsx` — added `fullScreen`, `navigationRoute`, `followGps`, `heading`, and `onUserPan` support (Google Maps JS SDK + SVG fallback).
+  - `frontend/src/components/delivery/delivery-portal-shell.tsx` — added `.delivery-portal-shell` and fixed 5-slot thumb-zone `.delivery-bottom-nav` (`Home`, `Orders`, `Navigate`, `Earnings`, `History`).
+  - `frontend/src/app/(authenticated)/delivery/active-delivery/page.tsx` — wrapped in `<Suspense>`, added `?orderId=...&autostart=1` auto-launch, primary **Start Pickup / Delivery Journey** buttons, Google Maps backup links, and full-screen `DeliveryNavigationOverlay`.
+  - `frontend/src/app/(authenticated)/delivery/dashboard/page.tsx` — added `.delivery-kpi-grid` and 1-tap **Start Pickup / Start Delivery** links on active assignment rows.
+  - `frontend/src/app/(authenticated)/delivery/assignments/page.tsx` — added 1-tap **Start Pickup / Delivery Journey** links, `44px` touch targets, and `16px` mobile QR input.
+  - `frontend/src/app/(authenticated)/delivery/earnings/page.tsx` — added `.delivery-kpi-grid` and `.delivery-responsive-table` with `data-label` stacked cards.
+  - `frontend/src/app/(authenticated)/delivery/history/page.tsx` — refined mobile stacking classes.
+  - `frontend/src/app/globals.css` — bumped `.qr-scanner-backdrop` `z-index` to `150` and added mobile-first Delivery Portal + Full-Screen Navigation Overlay styles (Spiced Vermilion / Saffron-Marigold / Warm Obsidian / Warm Sesame Ivory, zero green).
+  - `ARCHITECTURE.md` — documented the new navigation endpoint, backend helpers/tests, voice module, full-screen map/overlay, mobile bottom nav, and icons.
+- **Verification:**
+  - `backend`: `python -m pytest tests/test_delivery_portal.py -v` → **9 passed in 17.60s** (after updating two test setup lines for the existing `pickup_qr_keys` lookup and `ORDER_READY` payload schema).
+  - `frontend`: `npm test` → **6 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **0 errors**; `npm run build` → **37/37 pages generated (`exit 0`, `/delivery/active-delivery` 10.2 kB)**.
+- **Notes / Open Items:**
+  - Browser TTS (`window.speechSynthesis`) is wired as an immediate client-side toggle; `onVoiceEvent` exposes structured navigation events (`journey_started`, `step_changed`, `approaching_destination`, `pickup_confirmed`, `delivery_completed`, `rerouted`) ready to connect to future STT/TTS and agentic MCP voice tools.
+  - Live Google road-snapped turn-by-turn steps require **Routes API** (`routes.googleapis.com`) enabled on `GOOGLE_MAPS_API_KEY`; otherwise the backend seamlessly falls back to legacy Directions API or urban compass/distance turn-by-turn steps.
+
 ## [2026-12-24 15:08 IST] Delivery Partner Requeue Failsafes, Open Queue Approval & Pickup QR Scanner
 
 - **Summary:** Implemented failsafes when a delivery partner cancels/releases an assigned unpicked order (`POST /api/delivery/orders/{order_id}/release`) or switches to `NOT_AVAILABLE` after assignment: orders are atomically unassigned and placed into the open waiting queue (`PARTNER_CANCELLED` / `PARTNER_NOT_AVAILABLE`) with live WebSocket notifications so **all** delivery partners see them immediately (dashboard banner + Assignments open queue with 15s polling) and any available partner can click **Approve Order** (protected by atomic DB `UPDATE ... WHERE assigned_partner_id IS NULL` so double-claims fail closed with `409`). Also added a live camera **QR Code Scanner** modal (`PickupQrScanner`) to the Delivery Partner pickup workflow using native `BarcodeDetector` + `jsQR` canvas fallback, QR photo upload/capture decoding, and 6-char alphanumeric manual fallback.

@@ -6,17 +6,25 @@ export interface GoogleMapsLatLng {
 export interface GoogleMapsGlobal {
   maps: {
     Map: new (el: HTMLElement, opts: Record<string, unknown>) => {
-      fitBounds: (bounds: unknown) => void;
+      fitBounds: (bounds: unknown, padding?: number | Record<string, number>) => void;
+      panTo: (pos: GoogleMapsLatLng) => void;
+      setCenter: (pos: GoogleMapsLatLng) => void;
+      setZoom: (zoom: number) => void;
+      addListener: (event: string, handler: () => void) => unknown;
     };
     Marker: new (opts: Record<string, unknown>) => {
       setPosition: (pos: GoogleMapsLatLng) => void;
       setMap: (map: unknown) => void;
+      setIcon: (icon: unknown) => void;
     };
     Polyline: new (opts: Record<string, unknown>) => {
       setMap: (map: unknown) => void;
     };
     LatLngBounds: new () => { extend: (pos: GoogleMapsLatLng) => void };
-    SymbolPath: { CIRCLE: unknown };
+    SymbolPath: { CIRCLE: unknown; FORWARD_CLOSED_ARROW: unknown };
+    event?: {
+      removeListener: (handle: unknown) => void;
+    };
   };
 }
 

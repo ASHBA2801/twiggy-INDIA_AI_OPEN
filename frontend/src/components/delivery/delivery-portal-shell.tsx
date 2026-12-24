@@ -6,13 +6,20 @@ import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
 import { AdminNavLink } from "@/components/admin/admin-nav-link";
 import { WorkspaceSwitcher } from "@/components/workspace/workspace-switcher";
+import {
+  BagIcon,
+  ClockIcon,
+  HomeIcon,
+  NavigationIcon,
+  WalletIcon,
+} from "@/components/customer/icons";
 
 const NAV_ITEMS = [
-  { href: "/delivery/dashboard", label: "Dashboard" },
-  { href: "/delivery/assignments", label: "Assignments" },
-  { href: "/delivery/active-delivery", label: "Active Delivery" },
-  { href: "/delivery/earnings", label: "Earnings & Tips" },
-  { href: "/delivery/history", label: "History" },
+  { href: "/delivery/dashboard", label: "Dashboard", shortLabel: "Home", icon: HomeIcon },
+  { href: "/delivery/assignments", label: "Assignments", shortLabel: "Orders", icon: BagIcon },
+  { href: "/delivery/active-delivery", label: "Active Delivery", shortLabel: "Navigate", icon: NavigationIcon },
+  { href: "/delivery/earnings", label: "Earnings & Tips", shortLabel: "Earnings", icon: WalletIcon },
+  { href: "/delivery/history", label: "History", shortLabel: "History", icon: ClockIcon },
 ];
 
 export function DeliveryPortalShell({ children }: { children: ReactNode }) {
@@ -59,12 +66,12 @@ export function DeliveryPortalShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="portal-shell">
-      <header className="portal-topbar">
+    <div className="portal-shell delivery-portal-shell">
+      <header className="portal-topbar delivery-topbar">
         <div className="topbar-left">
           <Link href="/delivery/dashboard" className="brand-wordmark">
             <img src="/icons/icon.svg" alt="" width={28} height={28} style={{ borderRadius: 7 }} />
-            <span>Twiggy Delivery</span>
+            <span className="delivery-brand-label">Twiggy Delivery</span>
           </Link>
           <span className="portal-role-badge delivery">Partner Portal</span>
         </div>
@@ -84,35 +91,40 @@ export function DeliveryPortalShell({ children }: { children: ReactNode }) {
           })}
         </nav>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <div className="delivery-topbar-actions">
           <WorkspaceSwitcher />
           <AdminNavLink />
           <button
             type="button"
-            className="btn-ghost"
+            className="btn-ghost delivery-signout-btn"
             onClick={() => {
               void logout().finally(() => router.push("/login?reason=signed_out"));
             }}
-            style={{ fontSize: 13 }}
           >
             Sign out
           </button>
         </div>
       </header>
 
-      <nav className="portal-mobile-tabs" aria-label="Delivery mobile navigation">
-        {NAV_ITEMS.map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            className={pathname === item.href ? "active" : ""}
-          >
-            {item.label}
-          </Link>
-        ))}
-      </nav>
-
       <main className="portal-main">{children}</main>
+
+      <nav className="delivery-bottom-nav" aria-label="Delivery mobile navigation">
+        {NAV_ITEMS.map((item) => {
+          const active = pathname === item.href;
+          const Icon = item.icon;
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`delivery-bottom-nav-item${active ? " active" : ""}`}
+              aria-current={active ? "page" : undefined}
+            >
+              <Icon size={20} />
+              <span>{item.shortLabel}</span>
+            </Link>
+          );
+        })}
+      </nav>
     </div>
   );
 }

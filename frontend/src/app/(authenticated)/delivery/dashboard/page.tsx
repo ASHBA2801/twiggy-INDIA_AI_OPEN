@@ -5,6 +5,7 @@ import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/hooks/use-auth";
 import type { DeliveryAvailabilityStatus, DeliveryDashboardResponse } from "@/types/delivery";
+import { NavigationIcon } from "@/components/customer/icons";
 
 export default function DeliveryDashboardPage() {
   const { token } = useAuth();
@@ -147,7 +148,7 @@ export default function DeliveryDashboardPage() {
       {notice && <div className="toast-inline success">{notice}</div>}
       {error && <div className="error-banner" role="alert">{error}</div>}
 
-      <section className="kpi-grid" aria-label="Delivery performance metrics">
+      <section className="kpi-grid delivery-kpi-grid" aria-label="Delivery performance metrics">
         <article className="surface-card kpi-card" data-testid="kpi-deliveries-done">
           <div className="kpi-label">Deliveries Done</div>
           <div className="kpi-value num">{data.total_deliveries_count}</div>
@@ -203,9 +204,21 @@ export default function DeliveryDashboardPage() {
                       Drop: {ord.drop_area} · {ord.distance_km.toFixed(1)} km · ETA {ord.eta_mins} min
                     </div>
                   </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <div className="delivery-order-row-actions">
                     <span className="chip num">₹{ord.payout_amount}{ord.tip_amount > 0 ? ` + ₹${ord.tip_amount} tip` : ""}</span>
                     <span className="chip active">{ord.status.replace("_", " ")}</span>
+                    <Link
+                      href={`/delivery/active-delivery?orderId=${encodeURIComponent(ord.order_id)}&autostart=1`}
+                      className="btn-primary delivery-inline-nav-btn"
+                      data-testid={`dashboard-start-journey-${ord.order_id}`}
+                    >
+                      <NavigationIcon size={14} />
+                      <span>
+                        {ord.status === "PICKED_UP" || ord.status === "ON_THE_WAY"
+                          ? "Start Delivery"
+                          : "Start Pickup"}
+                      </span>
+                    </Link>
                   </div>
                 </div>
               ))}

@@ -33,6 +33,7 @@ from app.modules.delivery_partners.assignment_service import (
 from app.modules.delivery_partners.location_hub import location_hub
 from app.modules.delivery_partners.maps_service import (
     OrderRoutePoint,
+    estimate_navigation_route,
     estimate_route,
     evaluate_multi_order_batch,
     maps_sdk_configured,
@@ -62,6 +63,42 @@ class PickupQrRequest(BaseModel):
 class RoutePoint(BaseModel):
     lat: float
     lng: float
+
+
+class NavigationStepResponse(BaseModel):
+    instruction: str
+    maneuver: str
+    distance_meters: int
+    duration_seconds: int
+    start_lat: float
+    start_lng: float
+    end_lat: float
+    end_lng: float
+
+
+class DeliveryNavigationResponse(BaseModel):
+    order_id: str
+    order_status: str
+    leg: Literal["PICKUP", "DELIVERY"]
+    origin_lat: float
+    origin_lng: float
+    destination_name: str
+    destination_address: str
+    destination_lat: float
+    destination_lng: float
+    distance_km: float
+    eta_mins: int
+    map_source: str
+    route_polyline: list[RoutePoint]
+    steps: list[NavigationStepResponse]
+    has_qr_label: bool
+    payout_amount: int
+    tip_amount: int
+    customer_first_name: str
+    restaurant_name: str
+    restaurant_locality: str
+    drop_area: str
+    drop_line1: str
 
 
 class DeliveryOrderCard(BaseModel):
@@ -625,6 +662,118 @@ def claim_nearby_batch_order(
             (order_id,),
         ).fetchone()
     return _serialize_order_card(partner, updated)
+
+
+@router.get("/orders/{order_id}/navigation", response_model=DeliveryNavigationResponse)
+def partner_order_navigation(
+    order_id: str,
+    request: Request,
+    origin_lat: float | None = Query(default=None, ge=-90.0, le=90.0),
+    origin_lng: float | None = Query(default=None, ge=-180.0, le=180.0),
+    user: AuthenticatedUser = Depends(require_delivery_assignment("order_id")),
+    _perm: AuthenticatedUser = Depends(require_permission(Permission.DELIVERY_VIEW_ASSIGNMENTS)),
+) -> DeliveryNavigationResponse:
+    """Return turn-by-turn in-app navigation for the active pickup or delivery leg."""
+    _ = request.state.delivery_partner_id
+    with get_connection() as conn:
+        partner = _get_partner_row(conn, user)
+        row = conn.execute(
+            """
+            SELECT o.*,
+                   r.name AS restaurant_name,
+                   r.locality AS restaurant_locality,
+                   r.lat AS restaurant_lat,
+                   r.lng AS restaurant_lng,
+                   u.full_name AS customer_full_name,
+                   qr.qr_key AS active_qr_key
+            FROM orders o
+            JOIN restaurants r ON r.id = o.restaurant_id
+            JOIN users u ON u.id = o.user_id
+            LEFT JOIN pickup_qr_keys qr ON qr.order_id = o.id
+            WHERE o.id = ?
+            """,
+            (order_id,),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Order not found.")
+
+    order_status = str(row["status"])
+    if order_status in ("DELIVERED", "CANCELLED"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Navigation is unavailable for {order_status} orders.",
+        )
+
+    addr = json.loads(row["address_snapshot_json"])
+    first_name = (str(row["customer_full_name"] or "Customer").strip() or "Customer").split()[0]
+    rest_name = str(row["restaurant_name"])
+    rest_locality = str(row["restaurant_locality"])
+    drop_line1 = str(addr.get("line1", ""))
+    drop_area = str(addr.get("area", "Nearby"))
+
+    o_lat = float(origin_lat) if origin_lat is not None else float(partner["current_lat"])
+    o_lng = float(origin_lng) if origin_lng is not None else float(partner["current_lng"])
+
+    if order_status in ("CONFIRMED", "PREPARING", "PACKED", "ORDER_READY"):
+        leg: Literal["PICKUP", "DELIVERY"] = "PICKUP"
+        dest_name = rest_name
+        dest_address = rest_locality
+        d_lat = float(row["restaurant_lat"])
+        d_lng = float(row["restaurant_lng"])
+    else:
+        leg = "DELIVERY"
+        dest_name = f"Deliver to {first_name}"
+        dest_address = f"{drop_line1}, {drop_area}".strip(", ")
+        d_lat = float(addr["lat"])
+        d_lng = float(addr["lng"])
+
+    nav = estimate_navigation_route(
+        o_lat,
+        o_lng,
+        d_lat,
+        d_lng,
+        destination_label=dest_name,
+    )
+    payout = int(row["partner_payout_amount"] or 0)
+    if payout <= 0:
+        payout = compute_partner_payout(int(row["delivery_fee"] or 0), nav.distance_km)
+
+    return DeliveryNavigationResponse(
+        order_id=str(row["id"]),
+        order_status=order_status,
+        leg=leg,
+        origin_lat=round(o_lat, 6),
+        origin_lng=round(o_lng, 6),
+        destination_name=dest_name,
+        destination_address=dest_address,
+        destination_lat=d_lat,
+        destination_lng=d_lng,
+        distance_km=nav.distance_km,
+        eta_mins=nav.duration_mins,
+        map_source=nav.source,
+        route_polyline=[RoutePoint(**pt) for pt in nav.polyline],
+        steps=[
+            NavigationStepResponse(
+                instruction=s.instruction,
+                maneuver=s.maneuver,
+                distance_meters=s.distance_meters,
+                duration_seconds=s.duration_seconds,
+                start_lat=s.start_lat,
+                start_lng=s.start_lng,
+                end_lat=s.end_lat,
+                end_lng=s.end_lng,
+            )
+            for s in nav.steps
+        ],
+        has_qr_label=bool(row["active_qr_key"]),
+        payout_amount=payout,
+        tip_amount=int(row["tip_amount"] or 0),
+        customer_first_name=first_name,
+        restaurant_name=rest_name,
+        restaurant_locality=rest_locality,
+        drop_area=drop_area,
+        drop_line1=drop_line1,
+    )
 
 
 @router.post("/orders/{order_id}/release")

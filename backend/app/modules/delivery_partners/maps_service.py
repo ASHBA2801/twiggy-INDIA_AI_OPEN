@@ -13,6 +13,7 @@ from __future__ import annotations
 import itertools
 import math
 import os
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -27,6 +28,56 @@ GOOGLE_DIRECTIONS_URL = "https://maps.googleapis.com/maps/api/directions/json"
 GOOGLE_DISTANCE_MATRIX_URL = "https://maps.googleapis.com/maps/api/distancematrix/json"
 
 _ROUTE_CACHE: dict[tuple[Any, ...], "RouteEstimate"] = {}
+_NAV_ROUTE_CACHE: dict[tuple[Any, ...], "NavigationRoute"] = {}
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _strip_html_tags(raw: str) -> str:
+    """Strip inline HTML markup from legacy Google Directions instructions."""
+    cleaned = _HTML_TAG_RE.sub(" ", raw or "")
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _compass_heading(lat1: float, lng1: float, lat2: float, lng2: float) -> tuple[float, str]:
+    """Return (bearing_deg, cardinal_name) from point 1 to point 2."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dl = math.radians(lng2 - lng1)
+    y = math.sin(dl) * math.cos(p2)
+    x = math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dl)
+    bearing = (math.degrees(math.atan2(y, x)) + 360.0) % 360.0
+    directions = [
+        "north",
+        "northeast",
+        "east",
+        "southeast",
+        "south",
+        "southwest",
+        "west",
+        "northwest",
+    ]
+    idx = int(((bearing + 22.5) % 360.0) // 45.0)
+    return round(bearing, 1), directions[idx]
+
+
+@dataclass(frozen=True)
+class NavigationStep:
+    instruction: str
+    maneuver: str
+    distance_meters: int
+    duration_seconds: int
+    start_lat: float
+    start_lng: float
+    end_lat: float
+    end_lng: float
+
+
+@dataclass(frozen=True)
+class NavigationRoute:
+    distance_km: float
+    duration_mins: int
+    polyline: list[dict[str, float]]
+    steps: list[NavigationStep]
+    source: str  # "google_maps_sdk" | "haversine_road_estimator"
 
 
 def _parse_google_duration_seconds(raw: Any) -> int:
@@ -412,6 +463,294 @@ def estimate_route(
         polyline=polyline,
         source="haversine_road_estimator",
     )
+
+
+def _build_fallback_navigation_steps(
+    origin_lat: float,
+    origin_lng: float,
+    dest_lat: float,
+    dest_lng: float,
+    polyline: list[dict[str, float]],
+    destination_label: str,
+) -> list[NavigationStep]:
+    """Break a fallback polyline into 3-5 realistic turn-by-turn steps."""
+    pts = polyline if len(polyline) >= 2 else [
+        {"lat": origin_lat, "lng": origin_lng},
+        {"lat": dest_lat, "lng": dest_lng},
+    ]
+    max_legs = min(4, len(pts) - 1)
+    if max_legs <= 0:
+        return [
+            NavigationStep(
+                instruction=f"Arrive at {destination_label}",
+                maneuver="ARRIVE",
+                distance_meters=0,
+                duration_seconds=0,
+                start_lat=origin_lat,
+                start_lng=origin_lng,
+                end_lat=dest_lat,
+                end_lng=dest_lng,
+            )
+        ]
+
+    # Pick evenly spaced indices from pts
+    indices = [round(i * (len(pts) - 1) / max_legs) for i in range(max_legs + 1)]
+    dedup_indices: list[int] = []
+    for idx in indices:
+        if not dedup_indices or idx > dedup_indices[-1]:
+            dedup_indices.append(idx)
+
+    steps: list[NavigationStep] = []
+    prev_bearing: float | None = None
+    for i in range(len(dedup_indices) - 1):
+        a = pts[dedup_indices[i]]
+        b = pts[dedup_indices[i + 1]]
+        leg_km, leg_mins = _urban_road_leg(a["lat"], a["lng"], b["lat"], b["lng"])
+        dist_m = max(10, int(round(leg_km * 1000)))
+        dur_s = max(15, int(round(leg_mins * 60)))
+        bearing, cardinal = _compass_heading(a["lat"], a["lng"], b["lat"], b["lng"])
+
+        if i == 0:
+            maneuver = "DEPART"
+            instruction = f"Head {cardinal} for {dist_m} m toward {destination_label}"
+        else:
+            delta = ((bearing - (prev_bearing or bearing)) + 540.0) % 360.0 - 180.0
+            if delta > 28:
+                maneuver = "TURN_RIGHT"
+                instruction = f"Turn right and continue {cardinal} for {dist_m} m"
+            elif delta < -28:
+                maneuver = "TURN_LEFT"
+                instruction = f"Turn left and continue {cardinal} for {dist_m} m"
+            else:
+                maneuver = "STRAIGHT"
+                instruction = f"Continue {cardinal} for {dist_m} m"
+        prev_bearing = bearing
+
+        steps.append(
+            NavigationStep(
+                instruction=instruction,
+                maneuver=maneuver,
+                distance_meters=dist_m,
+                duration_seconds=dur_s,
+                start_lat=float(a["lat"]),
+                start_lng=float(a["lng"]),
+                end_lat=float(b["lat"]),
+                end_lng=float(b["lng"]),
+            )
+        )
+
+    steps.append(
+        NavigationStep(
+            instruction=f"Arrive at {destination_label}",
+            maneuver="ARRIVE",
+            distance_meters=0,
+            duration_seconds=0,
+            start_lat=float(pts[-1]["lat"]),
+            start_lng=float(pts[-1]["lng"]),
+            end_lat=float(dest_lat),
+            end_lng=float(dest_lng),
+        )
+    )
+    return steps
+
+
+def _fetch_google_routes_v2_navigation(
+    origin_lat: float,
+    origin_lng: float,
+    dest_lat: float,
+    dest_lng: float,
+    api_key: str,
+) -> NavigationRoute | None:
+    """Query Google Routes API v2 (`computeRoutes`) with turn-by-turn navigation steps."""
+    body: dict[str, Any] = {
+        "origin": {"location": {"latLng": {"latitude": origin_lat, "longitude": origin_lng}}},
+        "destination": {"location": {"latLng": {"latitude": dest_lat, "longitude": dest_lng}}},
+        "travelMode": "DRIVE",
+        "routingPreference": "TRAFFIC_AWARE",
+        "polylineQuality": "HIGH_QUALITY",
+    }
+    headers = {
+        "X-Goog-Api-Key": api_key,
+        "X-Goog-FieldMask": (
+            "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline,"
+            "routes.legs.steps.navigationInstruction,routes.legs.steps.distanceMeters,"
+            "routes.legs.steps.staticDuration,routes.legs.steps.startLocation,"
+            "routes.legs.steps.endLocation"
+        ),
+        "Content-Type": "application/json",
+    }
+    try:
+        with httpx.Client(timeout=4.5) as client:
+            resp = client.post(GOOGLE_ROUTES_COMPUTE_URL, json=body, headers=headers)
+            if resp.status_code != 200:
+                return None
+            data = resp.json()
+    except Exception:
+        return None
+
+    routes = data.get("routes")
+    if not isinstance(routes, list) or not routes:
+        return None
+    route = routes[0]
+    total_m = int(route.get("distanceMeters", 0) or 0)
+    total_s = _parse_google_duration_seconds(route.get("duration"))
+    dist_km = round(total_m / 1000.0, 2)
+    dur_mins = max(1, round(total_s / 60.0))
+    encoded = str(route.get("polyline", {}).get("encodedPolyline", "") or "")
+    polyline = decode_google_polyline(encoded) if encoded else _build_curved_polyline(
+        origin_lat, origin_lng, dest_lat, dest_lng
+    )
+
+    steps: list[NavigationStep] = []
+    for leg in route.get("legs", []) or []:
+        for st in leg.get("steps", []) or []:
+            nav_inst = st.get("navigationInstruction") or {}
+            text = str(nav_inst.get("instructions") or "").strip()
+            maneuver = str(nav_inst.get("maneuver") or "STRAIGHT").strip().upper()
+            if not text:
+                text = maneuver.replace("_", " ").capitalize()
+            s_loc = (st.get("startLocation") or {}).get("latLng") or {}
+            e_loc = (st.get("endLocation") or {}).get("latLng") or {}
+            steps.append(
+                NavigationStep(
+                    instruction=text,
+                    maneuver=maneuver,
+                    distance_meters=max(0, int(st.get("distanceMeters", 0) or 0)),
+                    duration_seconds=_parse_google_duration_seconds(st.get("staticDuration")),
+                    start_lat=float(s_loc.get("latitude", origin_lat)),
+                    start_lng=float(s_loc.get("longitude", origin_lng)),
+                    end_lat=float(e_loc.get("latitude", dest_lat)),
+                    end_lng=float(e_loc.get("longitude", dest_lng)),
+                )
+            )
+    if not steps:
+        steps = _build_fallback_navigation_steps(
+            origin_lat, origin_lng, dest_lat, dest_lng, polyline, "Destination"
+        )
+    return NavigationRoute(
+        distance_km=dist_km,
+        duration_mins=dur_mins,
+        polyline=polyline,
+        steps=steps,
+        source="google_maps_sdk",
+    )
+
+
+def _fetch_legacy_directions_navigation(
+    origin_lat: float,
+    origin_lng: float,
+    dest_lat: float,
+    dest_lng: float,
+    api_key: str,
+) -> NavigationRoute | None:
+    """Query legacy Google Directions API with HTML-stripped turn-by-turn steps."""
+    params = {
+        "origin": f"{origin_lat},{origin_lng}",
+        "destination": f"{dest_lat},{dest_lng}",
+        "mode": "driving",
+        "key": api_key,
+    }
+    try:
+        with httpx.Client(timeout=4.0) as client:
+            resp = client.get(GOOGLE_DIRECTIONS_URL, params=params)
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception:
+        return None
+
+    if data.get("status") != "OK" or not data.get("routes"):
+        return None
+
+    route = data["routes"][0]
+    legs = route.get("legs", []) or []
+    total_m = sum(int(leg.get("distance", {}).get("value", 0)) for leg in legs)
+    total_s = sum(int(leg.get("duration", {}).get("value", 0)) for leg in legs)
+    encoded = route.get("overview_polyline", {}).get("points", "")
+    polyline = decode_google_polyline(encoded) if encoded else _build_curved_polyline(
+        origin_lat, origin_lng, dest_lat, dest_lng
+    )
+    steps: list[NavigationStep] = []
+    for leg in legs:
+        for st in leg.get("steps", []) or []:
+            text = _strip_html_tags(str(st.get("html_instructions") or ""))
+            maneuver = str(st.get("maneuver") or "STRAIGHT").strip().upper().replace("-", "_")
+            if not text:
+                text = maneuver.replace("_", " ").capitalize()
+            s_loc = st.get("start_location") or {}
+            e_loc = st.get("end_location") or {}
+            steps.append(
+                NavigationStep(
+                    instruction=text,
+                    maneuver=maneuver,
+                    distance_meters=max(0, int((st.get("distance") or {}).get("value", 0))),
+                    duration_seconds=max(0, int((st.get("duration") or {}).get("value", 0))),
+                    start_lat=float(s_loc.get("lat", origin_lat)),
+                    start_lng=float(s_loc.get("lng", origin_lng)),
+                    end_lat=float(e_loc.get("lat", dest_lat)),
+                    end_lng=float(e_loc.get("lng", dest_lng)),
+                )
+            )
+    if not steps:
+        steps = _build_fallback_navigation_steps(
+            origin_lat, origin_lng, dest_lat, dest_lng, polyline, "Destination"
+        )
+    return NavigationRoute(
+        distance_km=round(total_m / 1000.0, 2),
+        duration_mins=max(1, round(total_s / 60.0)),
+        polyline=polyline,
+        steps=steps,
+        source="google_maps_sdk",
+    )
+
+
+def estimate_navigation_route(
+    origin_lat: float,
+    origin_lng: float,
+    dest_lat: float,
+    dest_lng: float,
+    *,
+    destination_label: str = "Destination",
+) -> NavigationRoute:
+    """Compute a turn-by-turn navigation route with Google Routes v2 -> legacy -> fallback."""
+    cache_key = (
+        round(origin_lat, 4),
+        round(origin_lng, 4),
+        round(dest_lat, 4),
+        round(dest_lng, 4),
+        destination_label.strip(),
+    )
+    if cache_key in _NAV_ROUTE_CACHE:
+        return _NAV_ROUTE_CACHE[cache_key]
+
+    if maps_sdk_configured():
+        api_key = _get_api_key()
+        v2_nav = _fetch_google_routes_v2_navigation(
+            origin_lat, origin_lng, dest_lat, dest_lng, api_key
+        )
+        if v2_nav is not None:
+            _NAV_ROUTE_CACHE[cache_key] = v2_nav
+            return v2_nav
+        legacy_nav = _fetch_legacy_directions_navigation(
+            origin_lat, origin_lng, dest_lat, dest_lng, api_key
+        )
+        if legacy_nav is not None:
+            _NAV_ROUTE_CACHE[cache_key] = legacy_nav
+            return legacy_nav
+
+    leg_km, leg_mins = _urban_road_leg(origin_lat, origin_lng, dest_lat, dest_lng)
+    polyline = _build_curved_polyline(origin_lat, origin_lng, dest_lat, dest_lng, steps=8)
+    steps = _build_fallback_navigation_steps(
+        origin_lat, origin_lng, dest_lat, dest_lng, polyline, destination_label
+    )
+    fallback = NavigationRoute(
+        distance_km=round(leg_km, 2),
+        duration_mins=max(1, leg_mins),
+        polyline=polyline,
+        steps=steps,
+        source="haversine_road_estimator",
+    )
+    _NAV_ROUTE_CACHE[cache_key] = fallback
+    return fallback
 
 
 def rank_partner_distances_to_restaurant(

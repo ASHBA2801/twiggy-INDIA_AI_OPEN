@@ -280,3 +280,58 @@ export const CameraIcon = (p: IconProps) => (
     <circle cx="12" cy="13" r="3" />
   </IconBase>
 );
+
+export const NavigationIcon = (p: IconProps) => (
+  <IconBase {...p}>
+    <polygon points="3 11 22 2 13 21 11 13 3 11" />
+  </IconBase>
+);
+
+export const LocateIcon = (p: IconProps) => (
+  <IconBase {...p}>
+    <circle cx="12" cy="12" r="7" />
+    <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
+    <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+  </IconBase>
+);
+
+export const VolumeIcon = ({ muted, ...p }: IconProps & { muted?: boolean }) => (
+  <IconBase {...p}>
+    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+    {muted ? (
+      <>
+        <path d="m22 9-6 6" />
+        <path d="m16 9 6 6" />
+      </>
+    ) : (
+      <>
+        <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+        <path d="M18.8 5.2a9.5 9.5 0 0 1 0 13.6" />
+      </>
+    )}
+  </IconBase>
+);
+
+export const ExternalLinkIcon = (p: IconProps) => (
+  <IconBase {...p}>
+    <path d="M14 4h6v6" />
+    <path d="M10 14 20 4" />
+    <path d="M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5" />
+  </IconBase>
+);
+
+export const ListIcon = (p: IconProps) => (
+  <IconBase {...p}>
+    <path d="M8 6h13M8 12h13M8 18h13" />
+    <circle cx="4" cy="6" r="1" fill="currentColor" stroke="none" />
+    <circle cx="4" cy="12" r="1" fill="currentColor" stroke="none" />
+    <circle cx="4" cy="18" r="1" fill="currentColor" stroke="none" />
+  </IconBase>
+);
+
+export const ArrowUpRightIcon = (p: IconProps) => (
+  <IconBase {...p}>
+    <path d="M7 17 17 7" />
+    <path d="M8 7h9v9" />
+  </IconBase>
+);

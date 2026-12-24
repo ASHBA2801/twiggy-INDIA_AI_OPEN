@@ -6,7 +6,7 @@ import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/hooks/use-auth";
 import type { DeliveryAssignmentsResponse } from "@/types/delivery";
 import { PickupQrScanner } from "@/components/delivery/pickup-qr-scanner";
-import { QrCodeIcon } from "@/components/customer/icons";
+import { NavigationIcon, QrCodeIcon } from "@/components/customer/icons";
 
 function formatWaitlistReason(reason: string): string {
   switch (reason) {
@@ -279,6 +279,14 @@ export default function DeliveryAssignmentsPage() {
 
                 {(canPickup || canRelease) && (
                   <div className="delivery-pickup-bar">
+                    <Link
+                      href={`/delivery/active-delivery?orderId=${encodeURIComponent(ord.order_id)}&autostart=1`}
+                      className="btn-secondary delivery-nav-launch-btn"
+                      data-testid={`assignments-start-pickup-${ord.order_id}`}
+                    >
+                      <NavigationIcon size={16} />
+                      <span>Start Pickup Journey</span>
+                    </Link>
                     {canPickup && ord.has_qr_label && (
                       <>
                         <button
@@ -290,14 +298,14 @@ export default function DeliveryAssignmentsPage() {
                             setError(null);
                             setScannerOrderId(ord.order_id);
                           }}
-                          style={{ minHeight: 40, gap: 6 }}
+                          style={{ minHeight: 44, gap: 6 }}
                         >
                           <QrCodeIcon width={16} height={16} />
                           <span>Scan QR</span>
                         </button>
                         <input
                           type="text"
-                          className="field-input num"
+                          className="field-input num delivery-qr-code-input"
                           maxLength={6}
                           placeholder="Or type 6-char code"
                           data-testid={`pickup-qr-input-${ord.order_id}`}
@@ -308,7 +316,6 @@ export default function DeliveryAssignmentsPage() {
                               [ord.order_id]: e.target.value.toUpperCase(),
                             }))
                           }
-                          style={{ maxWidth: 180, minHeight: 40 }}
                         />
                       </>
                     )}
@@ -342,8 +349,13 @@ export default function DeliveryAssignmentsPage() {
                     <span className="muted-copy" style={{ fontSize: 13 }}>
                       Picked up — live package GPS streaming unlocked for customer.
                     </span>
-                    <Link href="/delivery/active-delivery" className="btn-secondary" style={{ minHeight: 38 }}>
-                      Manage Active Dropoff
+                    <Link
+                      href={`/delivery/active-delivery?orderId=${encodeURIComponent(ord.order_id)}&autostart=1`}
+                      className="btn-primary delivery-nav-launch-btn"
+                      data-testid={`assignments-start-delivery-${ord.order_id}`}
+                    >
+                      <NavigationIcon size={16} />
+                      <span>Start Delivery Journey</span>
                     </Link>
                   </div>
                 )}
@@ -379,7 +391,7 @@ export default function DeliveryAssignmentsPage() {
                   <p style={{ margin: "6px 0 2px", fontWeight: 700 }}>{ord.restaurant_name}</p>
                   <p className="muted-copy" style={{ fontSize: 13 }}>{ord.eligibility_reason}</p>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <div className="delivery-queue-actions">
                   <div style={{ textAlign: "right" }}>
                     <div className="num" style={{ fontWeight: 800 }}>₹{ord.payout_amount}</div>
                     {ord.tip_amount > 0 && (
