@@ -16,6 +16,8 @@ export interface AdminHealth {
   users_active: number | null;
   sessions_active: number | null;
   restaurants_total: number | null;
+  delivery_partners_total: number | null;
+  delivery_partners_available: number | null;
   orders_total: number | null;
   reviews_total: number | null;
   complaints_open: number | null;
@@ -112,6 +114,68 @@ export interface CreateAdminRestaurantResult {
   restaurant: AdminRestaurant;
   owner: AdminRestaurantUser;
   temporary_password: string;
+}
+
+export interface DeleteAdminUserResult {
+  deleted: boolean;
+  id: string;
+}
+
+export type DeliveryPartnerAvailability = "AVAILABLE" | "BUSY" | "NOT_AVAILABLE";
+
+export interface AdminDeliveryPartner {
+  partner_id: string;
+  user_id: string;
+  display_name: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  vehicle_label: string;
+  rating: number;
+  rating_count: number;
+  availability_status: DeliveryPartnerAvailability;
+  is_active: boolean;
+  is_admin: boolean;
+  active_orders_count: number;
+  completed_deliveries_count: number;
+  total_payout_earned: number;
+  total_tips_earned: number;
+  location_updated_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateAdminDeliveryPartnerPayload {
+  full_name: string;
+  display_name?: string;
+  email: string;
+  phone?: string;
+  vehicle_label: string;
+  availability_status: "AVAILABLE" | "NOT_AVAILABLE";
+  is_active: boolean;
+  temporary_password?: string;
+}
+
+export interface CreateAdminDeliveryPartnerResult {
+  partner: AdminDeliveryPartner;
+  temporary_password: string;
+}
+
+export interface UpdateAdminDeliveryPartnerPayload {
+  full_name?: string;
+  display_name?: string;
+  email?: string;
+  phone?: string;
+  vehicle_label?: string;
+  availability_status?: "AVAILABLE" | "NOT_AVAILABLE";
+  is_active?: boolean;
+  temporary_password?: string;
+}
+
+export interface DeleteAdminDeliveryPartnerResult {
+  deleted: boolean;
+  partner_id: string;
+  user_id: string;
 }
 
 export interface AdminReview {

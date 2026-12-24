@@ -80,6 +80,83 @@ class DeleteAdminUserResponse(BaseModel):
     id: str
 
 
+DeliveryPartnerAvailability = Literal["AVAILABLE", "BUSY", "NOT_AVAILABLE"]
+
+
+class AdminDeliveryPartner(BaseModel):
+    partner_id: str
+    user_id: str
+    display_name: str
+    full_name: str
+    email: str
+    phone: str = ""
+    vehicle_label: str
+    rating: float
+    rating_count: int
+    availability_status: DeliveryPartnerAvailability
+    is_active: bool
+    is_admin: bool
+    active_orders_count: int
+    completed_deliveries_count: int
+    total_payout_earned: int
+    total_tips_earned: int
+    location_updated_at: str | None = None
+    created_at: str
+    updated_at: str
+
+
+class CreateAdminDeliveryPartner(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str = Field(min_length=1, max_length=120)
+    display_name: str | None = Field(default=None, min_length=1, max_length=120)
+    email: str = Field(min_length=3, max_length=255)
+    phone: str = Field(default="", max_length=32)
+    vehicle_label: str = Field(default="Two-Wheeler", min_length=1, max_length=80)
+    availability_status: Literal["AVAILABLE", "NOT_AVAILABLE"] = "NOT_AVAILABLE"
+    is_active: StrictBool = True
+    temporary_password: str | None = Field(default=None, min_length=8, max_length=128)
+
+
+class CreateAdminDeliveryPartnerResponse(BaseModel):
+    partner: AdminDeliveryPartner
+    temporary_password: str
+
+
+class UpdateAdminDeliveryPartner(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str | None = Field(default=None, min_length=1, max_length=120)
+    display_name: str | None = Field(default=None, min_length=1, max_length=120)
+    email: str | None = Field(default=None, min_length=3, max_length=255)
+    phone: str | None = Field(default=None, max_length=32)
+    vehicle_label: str | None = Field(default=None, min_length=1, max_length=80)
+    availability_status: Literal["AVAILABLE", "NOT_AVAILABLE"] | None = None
+    is_active: StrictBool | None = None
+    temporary_password: str | None = Field(default=None, min_length=8, max_length=128)
+
+    @model_validator(mode="after")
+    def require_at_least_one_field(self) -> "UpdateAdminDeliveryPartner":
+        if (
+            self.full_name is None
+            and self.display_name is None
+            and self.email is None
+            and self.phone is None
+            and self.vehicle_label is None
+            and self.availability_status is None
+            and self.is_active is None
+            and self.temporary_password is None
+        ):
+            raise ValueError("Provide at least one field to update.")
+        return self
+
+
+class DeleteAdminDeliveryPartnerResponse(BaseModel):
+    deleted: bool = True
+    partner_id: str
+    user_id: str
+
+
 class AdminRestaurant(BaseModel):
     id: str
     name: str
@@ -179,6 +256,8 @@ class AdminHealth(BaseModel):
     users_active: int | None = None
     sessions_active: int | None = None
     restaurants_total: int | None = None
+    delivery_partners_total: int | None = None
+    delivery_partners_available: int | None = None
     orders_total: int | None = None
     reviews_total: int | None = None
     complaints_open: int | None = None

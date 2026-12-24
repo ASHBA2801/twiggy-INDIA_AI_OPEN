@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { CloseIcon, SearchIcon } from "@/components/customer/icons";
-import { apiFetch, type ApiFetchOptions } from "@/lib/api";
+import { ApiError, apiFetch, type ApiFetchOptions } from "@/lib/api";
 import type { AdminPageResult } from "@/types/admin";
 import styles from "./admin.module.css";
 
@@ -185,15 +185,15 @@ export function ActionDialog({ title, description, action, danger, onClose, onCo
   failure: string;
 }) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
 
   async function confirm() {
     setBusy(true);
-    setError(false);
+    setErrorMessage("");
     try {
       await onConfirm();
-    } catch {
-      setError(true);
+    } catch (err) {
+      setErrorMessage(err instanceof ApiError && err.message ? err.message : failure);
       setBusy(false);
     }
   }
@@ -201,7 +201,7 @@ export function ActionDialog({ title, description, action, danger, onClose, onCo
   return (
     <AdminDialog title={title} onClose={onClose} busy={busy}>
       <p>{description}</p>
-      {error && <p className={styles.error} role="alert">{failure}</p>}
+      {errorMessage && <p className={styles.error} role="alert">{errorMessage}</p>}
       <div className={styles.dialogActions}>
         <button type="button" className={styles.secondary} disabled={busy} onClick={onClose}>Cancel</button>
         <button type="button" className={danger ? styles.destructive : styles.primary} disabled={busy}

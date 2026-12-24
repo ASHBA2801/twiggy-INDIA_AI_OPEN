@@ -17,6 +17,26 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-24 10:07 IST] Admin Delivery Partners Management (CRUD, Availability Guards & Health Metrics)
+
+- **Summary:** Added a dedicated **Delivery partners** section in the Admin Panel with full CRUD (`list`, `get`, `create`, `update`, `delete`), search/availability/status filters, delivery/payout/tip metrics, onboarding with explicit or auto-generated temporary passwords, availability/active-delivery conflict guards, session revocation on deactivation or password reset, sync between `PATCH /api/admin/users/{user_id}` and `delivery_partner_directory`, and `AdminHealth` delivery partner totals.
+- **Files Created:**
+  - `frontend/src/components/admin/admin-delivery-partners.tsx` — `AdminDeliveryPartners`, `CreateDeliveryPartnerDialog`, and `EditDeliveryPartnerDialog` (locks `availability_status` while `BUSY` or disabled, shows temporary passwords once via `TemporaryPasswordNotice`, displays backend conflict errors).
+- **Files Modified:**
+  - `backend/app/modules/admin/schemas.py` — added `DeliveryPartnerAvailability`, `AdminDeliveryPartner`, `CreateAdminDeliveryPartner`, `CreateAdminDeliveryPartnerResponse`, `UpdateAdminDeliveryPartner`, and `DeleteAdminDeliveryPartnerResponse`; extended `AdminHealth` with `delivery_partners_total` and `delivery_partners_available`.
+  - `backend/app/modules/admin/router.py` — added `_DELIVERY_PARTNER_COLUMNS`, `_admin_delivery_partner`, `_has_picked_up_deliveries`, `GET/POST /api/admin/delivery-partners`, `GET/PATCH/DELETE /api/admin/delivery-partners/{partner_id}` (blocking manual `BUSY` `422`, `AVAILABLE` when disabled `409`, and availability/delete during picked-up deliveries `409`), synced `PATCH /api/admin/users/{user_id}` active state to `delivery_partner_directory`, and extended `GET /api/admin/health` counts.
+  - `backend/tests/test_admin.py` — added `test_admin_delivery_partners_crud_and_guards`.
+  - `frontend/src/types/admin.ts` — added `delivery_partners_total`/`delivery_partners_available` on `AdminHealth`, `DeleteAdminUserResult`, `DeliveryPartnerAvailability`, and delivery partner CRUD interfaces.
+  - `frontend/src/components/admin/admin-ui.tsx` — updated `ActionDialog` to display backend `ApiError.message` details (e.g., `409` active-delivery delete conflicts).
+  - `frontend/src/components/admin/admin-console.tsx` — added `Delivery partners` navigation tab (`BikeIcon`) right after `Restaurants`, rendered `AdminDeliveryPartners`, and added `Delivery partners` metric to the `Marketplace` Overview card.
+  - `ARCHITECTURE.md` — updated Platform administration section and file catalog.
+- **Verification:**
+  - `backend`: `python -m pytest tests` → **148 passed in 140.13s**.
+  - `frontend`: `npm test` → **6 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **passed (`0` errors)**; `npm run build` → **37/37 pages generated (`exit 0`)**.
+- **Notes / Open Items:**
+  - Manual `BUSY` assignment is disallowed by design; `BUSY` is managed automatically by delivery pickup/completion workflows.
+  - Temporary passwords are displayed once upon creation/reset and are never stored in plaintext or returned by subsequent `GET` calls.
+
 ## [2026-12-24 09:53 IST] Admin Restaurants Directory, Separate Users CRUD & Create Restaurant+Owner Flow
 
 - **Summary:** Added a dedicated **Restaurants** admin section following `Restaurants -> select single restaurant -> users list`, kept the separate **Users** directory unfiltered by restaurant (with search, status, and account type filters), added full User CRUD (`Create`, `Read`, `Update`, `Delete` + temporary password reset) across both views, and enabled atomic creation of a restaurant and its `OWNER` account with an explicit or auto-generated temporary password.

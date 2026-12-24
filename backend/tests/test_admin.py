@@ -470,3 +470,272 @@ def test_admin_user_crud_and_protected_guards(admin_env):
     del_dp = client.delete(f"/api/admin/users/{dp_user['id']}", headers=admin_headers)
     assert del_dp.status_code == 200
     assert del_dp.json() == {"deleted": True, "id": dp_user["id"]}
+
+
+def test_admin_delivery_partners_crud_and_guards(admin_env):
+    client, _, admin_headers, customer, customer_headers = admin_env
+
+    # Auth & RBAC guards
+    assert client.get("/api/admin/delivery-partners").status_code == 401
+    assert client.get("/api/admin/delivery-partners", headers=customer_headers).status_code == 403
+    assert client.post(
+        "/api/admin/delivery-partners",
+        headers=customer_headers,
+        json={"full_name": "Blocked Rider", "email": "blocked.rider@example.test"},
+    ).status_code == 403
+    assert client.get("/api/admin/delivery-partners/dp-unknown", headers=customer_headers).status_code == 403
+    assert client.get("/api/admin/delivery-partners/dp-unknown", headers=admin_headers).status_code == 404
+    assert client.patch(
+        "/api/admin/delivery-partners/dp-unknown",
+        headers=admin_headers,
+        json={"vehicle_label": "Cycle"},
+    ).status_code == 404
+    assert client.delete("/api/admin/delivery-partners/dp-unknown", headers=admin_headers).status_code == 404
+
+    # Reject manual BUSY status on create
+    assert client.post(
+        "/api/admin/delivery-partners",
+        headers=admin_headers,
+        json={
+            "full_name": "Busy Rider",
+            "email": "busy.rider@example.test",
+            "availability_status": "BUSY",
+        },
+    ).status_code == 422
+
+    # Create partner with auto-generated temporary password
+    create_auto = client.post(
+        "/api/admin/delivery-partners",
+        headers=admin_headers,
+        json={
+            "full_name": "Vikram Rao",
+            "display_name": "Vikram R.",
+            "email": "vikram.rider@example.test",
+            "phone": "9876501234",
+            "vehicle_label": "EV Scooter · KA-01",
+            "availability_status": "AVAILABLE",
+            "is_active": True,
+        },
+    )
+    assert create_auto.status_code == 201, create_auto.text
+    auto_body = create_auto.json()
+    partner = auto_body["partner"]
+    partner_id = partner["partner_id"]
+    partner_user_id = partner["user_id"]
+    auto_pw = auto_body["temporary_password"]
+    assert partner["display_name"] == "Vikram R."
+    assert partner["full_name"] == "Vikram Rao"
+    assert partner["vehicle_label"] == "EV Scooter · KA-01"
+    assert partner["availability_status"] == "AVAILABLE"
+    assert partner["is_active"] is True
+    assert partner["active_orders_count"] == 0
+    assert partner["completed_deliveries_count"] == 0
+    assert len(auto_pw) >= 8
+    assert "password_hash" not in partner
+
+    # Duplicate email returns 409
+    assert client.post(
+        "/api/admin/delivery-partners",
+        headers=admin_headers,
+        json={"full_name": "Dup Rider", "email": "vikram.rider@example.test"},
+    ).status_code == 409
+
+    # Create partner with explicit temporary password (inactive forces NOT_AVAILABLE)
+    create_explicit = client.post(
+        "/api/admin/delivery-partners",
+        headers=admin_headers,
+        json={
+            "full_name": "Suresh Nair",
+            "email": "suresh.rider@example.test",
+            "vehicle_label": "Motorbike",
+            "availability_status": "AVAILABLE",
+            "is_active": False,
+            "temporary_password": "ExplicitRiderPassword1!",
+        },
+    )
+    assert create_explicit.status_code == 201, create_explicit.text
+    explicit_partner = create_explicit.json()["partner"]
+    assert explicit_partner["is_active"] is False
+    assert explicit_partner["availability_status"] == "NOT_AVAILABLE"
+    assert create_explicit.json()["temporary_password"] == "ExplicitRiderPassword1!"
+
+    # Login with generated temporary password works and has DELIVERY_PARTNER role
+    rider_login = client.post(
+        "/api/auth/login",
+        json={"email": "vikram.rider@example.test", "password": auto_pw},
+    )
+    assert rider_login.status_code == 200, rider_login.text
+    assert rider_login.json()["user"]["account_type"] == "DELIVERY_PARTNER"
+    rider_session = _bearer(rider_login.json()["access_token"])
+
+    # Seed one DELIVERED order and verify metrics + health counts
+    with get_connection() as conn:
+        restaurant_id = conn.execute("SELECT id FROM restaurants ORDER BY id LIMIT 1").fetchone()["id"]
+        now = "2026-12-24T04:00:00+00:00"
+        conn.execute(
+            """
+            INSERT INTO orders (
+                id, user_id, restaurant_id, address_snapshot_json, items_snapshot_json,
+                item_total, delivery_fee, platform_fee, tax_amount, discount_amount,
+                tip_amount, grand_total, payment_method, status, assigned_partner_id,
+                partner_payout_amount, placed_at, updated_at, delivered_at
+            )
+            VALUES (
+                'TWG-DP-DONE-1', ?, ?, '{}', '[]',
+                200, 35, 5, 10, 0,
+                25, 275, 'UPI', 'DELIVERED', ?,
+                42, ?, ?, ?
+            )
+            """,
+            (customer["id"], restaurant_id, partner_id, now, now, now),
+        )
+
+    # List filters (search, availability, is_active)
+    by_vehicle = client.get(
+        "/api/admin/delivery-partners?q=ev+scooter&availability_status=AVAILABLE&is_active=true",
+        headers=admin_headers,
+    ).json()
+    assert by_vehicle["total"] == 1
+    assert by_vehicle["items"][0]["partner_id"] == partner_id
+    assert by_vehicle["items"][0]["completed_deliveries_count"] == 1
+    assert by_vehicle["items"][0]["total_payout_earned"] == 42
+    assert by_vehicle["items"][0]["total_tips_earned"] == 25
+
+    disabled_list = client.get(
+        "/api/admin/delivery-partners?is_active=false&q=suresh",
+        headers=admin_headers,
+    ).json()
+    assert disabled_list["total"] == 1
+    assert disabled_list["items"][0]["partner_id"] == explicit_partner["partner_id"]
+
+    # Health metrics include delivery partner totals
+    health = client.get("/api/admin/health", headers=admin_headers).json()
+    assert health["delivery_partners_total"] >= 2
+    assert health["delivery_partners_available"] >= 1
+
+    # PATCH validation guards
+    assert client.patch(
+        f"/api/admin/delivery-partners/{partner_id}",
+        headers=admin_headers,
+        json={},
+    ).status_code == 422
+    assert client.patch(
+        f"/api/admin/delivery-partners/{partner_id}",
+        headers=admin_headers,
+        json={"availability_status": "BUSY"},
+    ).status_code == 422
+    assert client.patch(
+        f"/api/admin/delivery-partners/{partner_id}",
+        headers=admin_headers,
+        json={"account_type": "CUSTOMER"},
+    ).status_code == 422
+    assert client.patch(
+        f"/api/admin/delivery-partners/{explicit_partner['partner_id']}",
+        headers=admin_headers,
+        json={"availability_status": "AVAILABLE"},
+    ).status_code == 409
+
+    # PATCH updates fields and resets password (revoking old session)
+    patched = client.patch(
+        f"/api/admin/delivery-partners/{partner_id}",
+        headers=admin_headers,
+        json={
+            "display_name": "Vikram Express",
+            "vehicle_label": "Honda Activa",
+            "phone": "9000011111",
+            "availability_status": "NOT_AVAILABLE",
+            "temporary_password": "NewRiderPassword2!",
+        },
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["display_name"] == "Vikram Express"
+    assert patched.json()["vehicle_label"] == "Honda Activa"
+    assert patched.json()["phone"] == "9000011111"
+    assert patched.json()["availability_status"] == "NOT_AVAILABLE"
+    old_me = client.get("/api/auth/me", headers=rider_session)
+    assert old_me.status_code == 401
+    assert old_me.headers["X-Session-Status"] == "revoked"
+    assert client.post(
+        "/api/auth/login",
+        json={"email": "vikram.rider@example.test", "password": "NewRiderPassword2!"},
+    ).status_code == 200
+
+    # Sync deactivation via PATCH /api/admin/users/{user_id}
+    assert client.patch(
+        f"/api/admin/delivery-partners/{partner_id}",
+        headers=admin_headers,
+        json={"availability_status": "AVAILABLE"},
+    ).status_code == 200
+    user_disable = client.patch(
+        f"/api/admin/users/{partner_user_id}",
+        headers=admin_headers,
+        json={"is_active": False},
+    )
+    assert user_disable.status_code == 200
+    synced = client.get(f"/api/admin/delivery-partners/{partner_id}", headers=admin_headers).json()
+    assert synced["is_active"] is False
+    assert synced["availability_status"] == "NOT_AVAILABLE"
+
+    # Reactivate partner before testing picked-up delivery guard
+    assert client.patch(
+        f"/api/admin/delivery-partners/{partner_id}",
+        headers=admin_headers,
+        json={"is_active": True, "availability_status": "AVAILABLE"},
+    ).status_code == 200
+
+    with get_connection() as conn:
+        now = "2026-12-24T04:15:00+00:00"
+        conn.execute(
+            """
+            INSERT INTO orders (
+                id, user_id, restaurant_id, address_snapshot_json, items_snapshot_json,
+                item_total, delivery_fee, platform_fee, tax_amount, discount_amount,
+                tip_amount, grand_total, payment_method, status, assigned_partner_id,
+                partner_payout_amount, placed_at, updated_at, picked_up_at
+            )
+            VALUES (
+                'TWG-DP-ACTIVE-1', ?, ?, '{}', '[]',
+                180, 35, 5, 9, 0,
+                0, 229, 'UPI', 'PICKED_UP', ?,
+                35, ?, ?, ?
+            )
+            """,
+            (customer["id"], restaurant_id, partner_id, now, now, now),
+        )
+
+    assert client.patch(
+        f"/api/admin/delivery-partners/{partner_id}",
+        headers=admin_headers,
+        json={"availability_status": "NOT_AVAILABLE"},
+    ).status_code == 409
+    assert client.delete(
+        f"/api/admin/delivery-partners/{partner_id}",
+        headers=admin_headers,
+    ).status_code == 409
+
+    # Mark active order delivered, then delete partner cleanly (nullifies order FK)
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE orders SET status = 'DELIVERED', delivered_at = ? WHERE id = 'TWG-DP-ACTIVE-1'",
+            ("2026-12-24T04:30:00+00:00",),
+        )
+
+    deleted = client.delete(
+        f"/api/admin/delivery-partners/{partner_id}",
+        headers=admin_headers,
+    )
+    assert deleted.status_code == 200
+    assert deleted.json() == {"deleted": True, "partner_id": partner_id, "user_id": partner_user_id}
+    assert client.get(f"/api/admin/delivery-partners/{partner_id}", headers=admin_headers).status_code == 404
+    assert client.get(f"/api/admin/users/{partner_user_id}", headers=admin_headers).status_code == 404
+    with get_connection() as conn:
+        order_row = conn.execute(
+            "SELECT assigned_partner_id FROM orders WHERE id = 'TWG-DP-DONE-1'"
+        ).fetchone()
+        assert order_row["assigned_partner_id"] is None
+
+    # Clean up explicit partner too
+    assert client.delete(
+        f"/api/admin/delivery-partners/{explicit_partner['partner_id']}",
+        headers=admin_headers,
+    ).status_code == 200
