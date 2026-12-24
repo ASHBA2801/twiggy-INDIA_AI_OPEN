@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -25,9 +26,49 @@ from app.modules.restaurants.inventory_service import (
     release_stock_on_order_cancelled,
     reserve_stock_on_order_placed,
 )
+from app.modules.restaurants.portal_service import IST
 from app.modules.restaurants.qr import release_order_qr_key
 
 router = APIRouter(prefix="/customer/orders", tags=["customer-orders"])
+
+_METHOD_TXN_CODE = {
+    "UPI": "UPI",
+    "CARD": "CRD",
+    "COD": "COD",
+}
+_ALNUM_RE = re.compile(r"[^A-Za-z0-9]+")
+
+
+def _order_ref_suffix(order_id: str) -> str:
+    cleaned = order_id.strip().upper()
+    if cleaned.startswith("TWG-"):
+        cleaned = cleaned[4:]
+    cleaned = _ALNUM_RE.sub("", cleaned)
+    return cleaned or uuid4().hex[:8].upper()
+
+
+def generate_transaction_id(order_id: str, payment_method: str) -> str:
+    """Return a deterministic simulated payment reference tied to the order and method."""
+    code = _METHOD_TXN_CODE.get((payment_method or "UPI").strip().upper(), "PAY")
+    return f"TXN-{code}-{_order_ref_suffix(order_id)}"
+
+
+def generate_invoice_number(order_id: str, placed_at: str | None) -> str:
+    """Return an IST-dated invoice number tied to the order ID."""
+    date_part = datetime.now(IST).strftime("%Y%m%d")
+    if placed_at:
+        raw = str(placed_at).strip()
+        if raw.endswith("Z"):
+            raw = raw[:-1] + "+00:00"
+        try:
+            dt = datetime.fromisoformat(raw)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            date_part = dt.astimezone(IST).strftime("%Y%m%d")
+        except ValueError:
+            if len(raw) >= 10 and raw[4:5] == "-" and raw[7:8] == "-":
+                date_part = raw[:10].replace("-", "")
+    return f"INV-{date_part}-{_order_ref_suffix(order_id)}"
 
 TRACKING_STAGES = [
     ("CONFIRMED", "Order Confirmed", "Restaurant received your order", 0.05),
@@ -169,6 +210,8 @@ def place_order_for_user(
 
     now = datetime.now(timezone.utc).isoformat()
     order_id = f"TWG-{uuid4().hex[:8].upper()}"
+    transaction_id = generate_transaction_id(order_id, payment_method)
+    invoice_number = generate_invoice_number(order_id, now)
 
     with get_connection() as conn:
         addr = conn.execute(
@@ -215,10 +258,11 @@ def place_order_for_user(
                 id, user_id, restaurant_id, address_snapshot_json, items_snapshot_json,
                 item_total, delivery_fee, platform_fee, tax_amount, discount_amount,
                 tip_amount, grand_total, coupon_code, payment_method,
+                transaction_id, invoice_number, invoice_generated_at,
                 cooking_instructions, opt_out_cutlery, status, assigned_partner_id,
                 stock_state, dispatch_status, waitlist_reason, partner_payout_amount,
                 estimated_delivery_mins, placed_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', NULL, 'RESERVED', 'WAITING_FOR_PARTNER', '', ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', NULL, 'RESERVED', 'WAITING_FOR_PARTNER', '', ?, ?, ?, ?)
             """,
             (
                 order_id,
@@ -235,6 +279,9 @@ def place_order_for_user(
                 cart.bill.grand_total,
                 cart.coupon_code,
                 payment_method,
+                transaction_id,
+                invoice_number,
+                now,
                 cart.cooking_instructions,
                 1 if cart.opt_out_cutlery else 0,
                 payout_amount,

@@ -319,6 +319,9 @@ CREATE TABLE IF NOT EXISTS orders (
     grand_total INTEGER NOT NULL,
     coupon_code TEXT,
     payment_method TEXT NOT NULL,
+    transaction_id TEXT NOT NULL DEFAULT '',
+    invoice_number TEXT NOT NULL DEFAULT '',
+    invoice_generated_at TEXT,
     cooking_instructions TEXT NOT NULL DEFAULT '',
     opt_out_cutlery INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL CHECK (status IN ('CONFIRMED', 'PREPARING', 'PACKED', 'ORDER_READY', 'PICKED_UP', 'ON_THE_WAY', 'DELIVERED', 'CANCELLED')),
@@ -560,6 +563,9 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS waitlist_reason TEXT NOT NULL DEFAUL
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS assigned_at TEXT;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS partner_payout_amount INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS estimated_delivery_mins INTEGER NOT NULL DEFAULT 28;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS transaction_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS invoice_number TEXT NOT NULL DEFAULT '';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS invoice_generated_at TEXT;
 
 ALTER TABLE restaurant_reviews ADD COLUMN IF NOT EXISTS user_id TEXT REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE restaurant_reviews ADD COLUMN IF NOT EXISTS menu_item_id TEXT REFERENCES menu_items(id) ON DELETE SET NULL;
@@ -630,6 +636,9 @@ def _migrate_orders_table_if_needed(conn: sqlite3.Connection) -> None:
                 grand_total INTEGER NOT NULL,
                 coupon_code TEXT,
                 payment_method TEXT NOT NULL,
+                transaction_id TEXT NOT NULL DEFAULT '',
+                invoice_number TEXT NOT NULL DEFAULT '',
+                invoice_generated_at TEXT,
                 cooking_instructions TEXT NOT NULL DEFAULT '',
                 opt_out_cutlery INTEGER NOT NULL DEFAULT 0,
                 status TEXT NOT NULL CHECK (status IN ('CONFIRMED', 'PREPARING', 'PACKED', 'ORDER_READY', 'PICKED_UP', 'ON_THE_WAY', 'DELIVERED', 'CANCELLED')),
@@ -696,6 +705,9 @@ def init_db() -> None:
         _ensure_column(conn, "orders", "assigned_at", "TEXT")
         _ensure_column(conn, "orders", "partner_payout_amount", "INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "orders", "estimated_delivery_mins", "INTEGER NOT NULL DEFAULT 28")
+        _ensure_column(conn, "orders", "transaction_id", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "orders", "invoice_number", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "orders", "invoice_generated_at", "TEXT")
         _ensure_column(conn, "delivery_partner_directory", "user_id", "TEXT")
         _ensure_column(conn, "delivery_partner_directory", "rating", "REAL NOT NULL DEFAULT 4.8")
         _ensure_column(conn, "delivery_partner_directory", "rating_count", "INTEGER NOT NULL DEFAULT 120")

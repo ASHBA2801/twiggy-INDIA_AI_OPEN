@@ -1637,6 +1637,8 @@ def seed_db() -> None:
         _seed_admin_demo_account(conn, now)
         # Always run idempotent support tickets / complaints seeding for admin & owner portals
         _seed_support_tickets_data(conn, now)
+        # Always run idempotent invoice/transaction ID backfill for orders
+        _backfill_order_invoice_and_txn_ids(conn)
 
 
 def _seed_restaurant_portal_data(conn, now_iso: str) -> None:
@@ -2153,4 +2155,32 @@ def _seed_support_tickets_data(conn, now_iso: str) -> None:
             ) VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             ev,
+        )
+
+
+def _backfill_order_invoice_and_txn_ids(conn) -> None:
+    """Idempotently populate missing transaction_id, invoice_number, and invoice_generated_at."""
+    from app.modules.orders.router import generate_invoice_number, generate_transaction_id
+
+    rows = conn.execute(
+        """
+        SELECT id, payment_method, placed_at, delivered_at, transaction_id, invoice_number, invoice_generated_at
+        FROM orders
+        WHERE COALESCE(transaction_id, '') = ''
+           OR COALESCE(invoice_number, '') = ''
+           OR invoice_generated_at IS NULL
+        """
+    ).fetchall()
+    for row in rows:
+        oid = str(row["id"])
+        txn = str(row["transaction_id"] or "").strip() or generate_transaction_id(oid, row["payment_method"])
+        inv = str(row["invoice_number"] or "").strip() or generate_invoice_number(oid, row["placed_at"])
+        inv_at = row["invoice_generated_at"] or row["delivered_at"] or row["placed_at"]
+        conn.execute(
+            """
+            UPDATE orders
+            SET transaction_id = ?, invoice_number = ?, invoice_generated_at = ?
+            WHERE id = ?
+            """,
+            (txn, inv, inv_at, oid),
         )

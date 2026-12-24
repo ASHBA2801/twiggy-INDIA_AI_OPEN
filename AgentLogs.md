@@ -17,6 +17,32 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-24 11:53 IST] Admin Orders Oversight Page, Invoice Numbers & Transaction IDs
+
+- **Summary:** Added a full **Orders** management and oversight page to the Admin Panel backed by persisted `transaction_id`, `invoice_number`, and `invoice_generated_at` columns on `orders`. Admins can search/filter all orders (by order ID, invoice #, transaction ID, customer, restaurant, package handler, delivery partner, status/active-only, payment method, and IST date range), export filtered orders to CSV (UTF-8 BOM, formula-escaped), inspect full stakeholder/timing/invoice/bill/settlement details (`customer`, `restaurant`, `handler`, `delivery_partner`, stage durations & SLA status, itemized bill with CGST/SGST split, payment method + simulated transaction ID, owner & partner reconciliation, linked review & support tickets), print an A4 tax invoice, and cancel active orders with stock/QR/partner cleanup.
+- **Files Created:**
+  - `backend/migrations/20261224_120000_order_invoice_and_transaction_id.sql` — adds `transaction_id`, `invoice_number`, and `invoice_generated_at` to `orders` and deterministically backfills existing rows.
+  - `backend/app/modules/admin/orders.py` — `orders_router` (`require_admin`), `GET /api/admin/orders`, `GET /api/admin/orders/{order_id}`, and `POST /api/admin/orders/{order_id}/cancel` (restores reserved stock, deletes active QR key, cancels notifications, frees idle partner, rebalances waitlist, invalidates restaurant cache).
+  - `frontend/src/components/admin/admin-orders.tsx` — `AdminOrders`, `AdminOrderDetailView`, `CancelOrderDialog`, CSV export, responsive `.responsiveTable` cards, and printable tax invoice sheet.
+- **Files Modified:**
+  - `backend/app/database/db.py` — added `transaction_id`, `invoice_number`, `invoice_generated_at` to `POSTGRES_SCHEMA_SQL`, `_migrate_orders_table_if_needed`, `POSTGRES_ALTER_MIGRATIONS_SQL`, and SQLite `_ensure_column` calls.
+  - `backend/app/modules/orders/router.py` — added `generate_transaction_id` and `generate_invoice_number` helpers and persisted invoice/transaction fields in `place_order_for_user`.
+  - `backend/app/database/seed.py` — added idempotent `_backfill_order_invoice_and_txn_ids` call inside `seed_db()`.
+  - `backend/app/modules/admin/schemas.py` — added `AdminOrderStatus`, `AdminOrderInvoiceStatus`, `AdminOrderPaymentStatus`, `AdminOrderSummary`, `AdminOrdersOverviewSummary`, `AdminOrdersListResponse`, `AdminOrderDetail` (plus stakeholder, timing, item, bill, payment, review, and complaint sub-models), and `CancelAdminOrder`.
+  - `backend/app/modules/admin/router.py` — mounted `orders_router` under `/api/admin`.
+  - `backend/tests/test_admin.py` — added `test_admin_orders_oversight_details_and_cancel` covering `401`/`403`/`404`/`409` guards, search across invoice/txn/handler, payment filter, full detail breakdown, and active-order cancellation.
+  - `frontend/src/types/admin.ts` — added TypeScript interfaces matching all new admin orders endpoints.
+  - `frontend/src/components/admin/admin-console.tsx` — added `Orders` tab (`BagIcon`) to desktop/tablet nav and mobile bottom bar (`Overview`, `Orders`, `Kitchens`, `Partners`, `More`), and rendered `AdminOrders`.
+  - `frontend/src/components/admin/admin.module.css` — added responsive `.orderMetaGrid`, `.detailList`, `.timingGrid`, `.timelineRow`, `.billSummary`, `.billGrandTotal`, `.reconciliationStrip`, `.detailTicketList`, `.monoCode`, and `@media print` grid rules.
+  - `ARCHITECTURE.md` — updated `orders` table columns, `orders/router.py` helpers, admin orders endpoints/catalog, test catalog, and frontend admin catalog.
+- **Verification:**
+  - `backend`: `python scripts/db.py migrate` → applied `20261223_000000_restaurant_mcp_tokens.sql`, `20261223_020000_admin_ai_controls.sql`, and `20261224_120000_order_invoice_and_transaction_id.sql` on PostgreSQL `twiggy`; `python scripts/db.py seed` → `[db:seed] Dataset seeded idempotently.`
+  - `backend`: `python -m pytest tests/test_admin.py -v` → **11 passed in 20.36s**; full suite `python -m pytest tests` → **151 passed in 139.10s**.
+  - `frontend`: `npm test` → **6 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **passed (`0` errors)**; `npm run build` → **37/37 pages generated (`/admin` 32.4 kB, `EXIT test=0 typecheck=0 build=0`)**.
+- **Notes / Open Items:**
+  - `transaction_id` is honestly labeled as a simulated checkout payment reference while real payment gateway integration remains planned.
+  - Package handler resolution uses `orders.handled_by_user_id` with fallback to `pickup_qr_keys.generated_by_user_id`.
+
 ## [2026-12-24 11:39 IST] Mobile-Responsive Admin Panel Redesign
 
 - **Summary:** Made the entire Admin Panel responsive and ergonomic on mobile (`<= 767px`) and tablet (`768px–959px`) viewports while preserving the desktop (`>= 960px`) layout and `@media print` A4 audit/GST sheets. Added a sticky top bar with compact mobile controls, a tablet single-row horizontally scrollable section pill bar, a fixed 5-slot mobile thumb-zone bottom navigation bar (`Overview`, `Stats`, `Kitchens`, `Partners`, `More`) paired with a bottom-sheet drawer listing all 10 sections (`Escape` and backdrop dismiss), stacked card rows for operational CRUD/payables tables (`.responsiveTable` + `data-label`), bottom-sheet `<dialog>` modals with sticky headers and safe-area padding, `44px` minimum touch targets, `16px` mobile form inputs (preventing iOS Safari auto-zoom), overflow-safe `.tableWrap` wrappers around summary print tables, and a mobile swipe hint for the SVG statistics chart.

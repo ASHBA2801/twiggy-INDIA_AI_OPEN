@@ -1371,4 +1371,202 @@
   .signOffBox {
     grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
   }
+
+  .orderMetaGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+.monoCode {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.orderMetaGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.detailList {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+}
+
+.detailList > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 13px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed var(--border);
+}
+
+.detailList > div:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.detailList dt {
+  color: var(--muted);
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+
+.detailList dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.timingGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.timingGrid > div,
+.timelineRow > div {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.timingGrid span,
+.timelineRow span {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.timingGrid strong {
+  font-size: 16px;
+}
+
+.timelineRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.timelineRow strong {
+  font-size: 13px;
+}
+
+.billSummary {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0 0;
+  margin-left: auto;
+  max-width: 360px;
+}
+
+.billSummary > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.billSummary dt {
+  color: var(--muted);
+}
+
+.billSummary dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.billGrandTotal {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 2px solid var(--border);
+  font-size: 15px !important;
+  font-weight: 800;
+}
+
+.billGrandTotal dt,
+.billGrandTotal dd {
+  color: var(--text);
+}
+
+.reconciliationStrip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.reconciliationStrip > div {
+  display: grid;
+  gap: 3px;
+}
+
+.reconciliationStrip span {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.reconciliationStrip small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.detailTicketList {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0 0;
+  display: grid;
+  gap: 8px;
+}
+
+.detailTicketList li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+@media (max-width: 900px) {
+  .orderMetaGrid,
+  .reconciliationStrip {
+    grid-template-columns: 1fr;
+  }
+
+  .timingGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .timelineRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .timingGrid,
+  .timelineRow {
+    grid-template-columns: 1fr;
+  }
+
+  .billSummary {
+    max-width: none;
+  }
 }

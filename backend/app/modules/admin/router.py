@@ -28,6 +28,7 @@ from app.modules.admin.finance import (
     compute_partner_payout_windows,
     finance_router,
 )
+from app.modules.admin.orders import orders_router
 from app.modules.admin.schemas import (
     AdminAccess,
     AdminComplaint,
@@ -1218,5 +1219,6 @@ def update_admin_complaint(
 
 
 router.include_router(finance_router)
+router.include_router(orders_router)
 router.include_router(protected)
 router.include_router(ai_router)

@@ -1,6 +1,6 @@
 """Explicit platform admin request and response models."""
 
-from typing import Generic, Literal, TypeVar
+from typing import Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
@@ -559,3 +559,219 @@ class AdminGstFilingReport(BaseModel):
     restaurant_schedule: list[GstRestaurantScheduleRow]
     daily_register: list[GstDailyRegisterRow]
     tcs_note: str
+
+
+AdminOrderStatus = Literal[
+    "CONFIRMED",
+    "PREPARING",
+    "PACKED",
+    "ORDER_READY",
+    "PICKED_UP",
+    "ON_THE_WAY",
+    "DELIVERED",
+    "CANCELLED",
+]
+AdminOrderInvoiceStatus = Literal["TAX_INVOICE_ISSUED", "PROFORMA", "VOID"]
+AdminOrderPaymentStatus = Literal["PAID", "COLLECTED_ON_DELIVERY", "PENDING_COD", "VOID"]
+
+
+class AdminOrderSummary(BaseModel):
+    order_id: str
+    invoice_number: str
+    invoice_status: AdminOrderInvoiceStatus
+    invoice_generated_at: str | None = None
+    status: AdminOrderStatus
+    dispatch_status: str
+    settlement_status: str
+    customer_id: str
+    customer_name: str
+    customer_email: str
+    customer_phone: str = ""
+    restaurant_id: str
+    restaurant_name: str
+    restaurant_locality: str
+    handler_user_id: str | None = None
+    handler_name: str | None = None
+    handler_role: str | None = None
+    handler_station: str | None = None
+    delivery_partner_id: str | None = None
+    delivery_partner_name: str | None = None
+    delivery_partner_vehicle: str | None = None
+    item_count: int
+    item_total: int
+    discount_amount: int
+    tax_amount: int
+    delivery_fee: int
+    platform_fee: int
+    tip_amount: int
+    grand_total: int
+    coupon_code: str | None = None
+    payment_method: str
+    transaction_id: str
+    payment_status: AdminOrderPaymentStatus
+    placed_at: str
+    delivered_at: str | None = None
+    estimated_delivery_mins: int
+    total_duration_mins: int | None = None
+    elapsed_mins: int | None = None
+    prep_duration_mins: int | None = None
+    delivery_duration_mins: int | None = None
+
+
+class AdminOrdersOverviewSummary(BaseModel):
+    total_orders: int
+    active_orders: int
+    delivered_orders: int
+    cancelled_orders: int
+    delivered_gmv: int
+    avg_delivery_mins: float | None = None
+
+
+class AdminOrdersListResponse(BaseModel):
+    summary: AdminOrdersOverviewSummary
+    orders: AdminPage[AdminOrderSummary]
+
+
+class AdminOrderCustomer(BaseModel):
+    id: str
+    full_name: str
+    email: str
+    phone: str = ""
+    address: dict[str, Any]
+
+
+class AdminOrderRestaurant(BaseModel):
+    id: str
+    name: str
+    locality: str
+    fssai_license: str
+    commission_rate_pct: int
+    prep_sla_mins: int
+
+
+class AdminOrderHandler(BaseModel):
+    user_id: str
+    full_name: str
+    email: str
+    phone: str = ""
+    membership_role: str
+    station_label: str = ""
+
+
+class AdminOrderDeliveryPartner(BaseModel):
+    partner_id: str
+    user_id: str | None = None
+    display_name: str
+    full_name: str
+    email: str
+    phone: str = ""
+    vehicle_label: str
+    rating: float
+    rating_count: int
+    availability_status: str
+
+
+class AdminOrderTiming(BaseModel):
+    placed_at: str
+    assigned_at: str | None = None
+    packed_at: str | None = None
+    ready_at: str | None = None
+    picked_up_at: str | None = None
+    delivered_at: str | None = None
+    updated_at: str
+    estimated_delivery_mins: int
+    prep_duration_mins: int | None = None
+    pickup_wait_mins: int | None = None
+    delivery_duration_mins: int | None = None
+    total_duration_mins: int | None = None
+    elapsed_mins: int | None = None
+    sla_met: bool | None = None
+
+
+class AdminOrderItem(BaseModel):
+    menu_item_id: str
+    name: str
+    quantity: int
+    unit_price: int
+    line_total: int
+    is_veg: bool
+    allergen_note: str = ""
+    matched_allergens: list[str] = Field(default_factory=list)
+
+
+class AdminOrderBill(BaseModel):
+    item_total: int
+    discount_amount: int
+    coupon_code: str | None = None
+    taxable_food_value: int
+    cgst_amount: float
+    sgst_amount: float
+    tax_amount: int
+    delivery_fee: int
+    platform_fee: int
+    tip_amount: int
+    grand_total: int
+
+
+class AdminOrderPayment(BaseModel):
+    payment_method: str
+    transaction_id: str
+    payment_status: AdminOrderPaymentStatus
+    payment_reference_note: str
+    commission_rate_pct: int
+    commission_amount: int
+    owner_net_payable: int
+    owner_settlement_status: str
+    settlement_batch_id: str | None = None
+    credited_at: str | None = None
+    partner_payout_amount: int
+    partner_tip_amount: int
+    partner_total_payable: int
+
+
+class AdminOrderReviewNote(BaseModel):
+    review_id: str
+    rating: int
+    dish_highlight: str
+    comment: str
+    created_at: str
+
+
+class AdminOrderComplaintNote(BaseModel):
+    ticket_id: str
+    subject: str
+    issue_category: str
+    status: str
+    created_at: str
+
+
+class AdminOrderDetail(BaseModel):
+    order_id: str
+    invoice_number: str
+    invoice_status: AdminOrderInvoiceStatus
+    invoice_generated_at: str | None = None
+    business_date: str
+    status: AdminOrderStatus
+    dispatch_status: str
+    waitlist_reason: str = ""
+    stock_state: str = "NONE"
+    cooking_instructions: str = ""
+    opt_out_cutlery: bool = False
+    pickup_qr_active: bool = False
+    label_pasted: bool = False
+    customer: AdminOrderCustomer
+    restaurant: AdminOrderRestaurant
+    handler: AdminOrderHandler | None = None
+    delivery_partner: AdminOrderDeliveryPartner | None = None
+    timing: AdminOrderTiming
+    items: list[AdminOrderItem]
+    bill: AdminOrderBill
+    payment: AdminOrderPayment
+    review: AdminOrderReviewNote | None = None
+    complaints: list[AdminOrderComplaintNote] = Field(default_factory=list)
+
+
+class CancelAdminOrder(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(default="", max_length=300)

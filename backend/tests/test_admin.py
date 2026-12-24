@@ -1103,3 +1103,210 @@ def test_admin_statistics_audit_and_gst_filing(admin_env):
     # Invalid date/month guards
     assert client.get("/api/admin/statistics?period=daily&date=not-a-date", headers=admin_headers).status_code == 422
     assert client.get("/api/admin/gst-filing?month=2026-99", headers=admin_headers).status_code == 422
+
+
+def test_admin_orders_oversight_details_and_cancel(admin_env):
+    from datetime import datetime, timedelta, timezone
+
+    client, admin, admin_headers, customer, customer_headers = admin_env
+
+    # Auth guards
+    assert client.get("/api/admin/orders").status_code == 401
+    assert client.get("/api/admin/orders", headers=customer_headers).status_code == 403
+    assert client.get("/api/admin/orders/TWG-MISSING").status_code == 401
+    assert client.get("/api/admin/orders/TWG-MISSING", headers=customer_headers).status_code == 403
+    assert client.post("/api/admin/orders/TWG-MISSING/cancel", json={}).status_code == 401
+    assert client.post("/api/admin/orders/TWG-MISSING/cancel", headers=customer_headers, json={}).status_code == 403
+
+    # Create a restaurant, handler, and delivery partner
+    rest_resp = client.post(
+        "/api/admin/restaurants",
+        headers=admin_headers,
+        json={
+            "name": "Oversight Kitchen",
+            "locality": "Koramangala",
+            "commission_rate_pct": 10,
+            "owner_full_name": "Oversight Owner",
+            "owner_email": "oversight.owner@example.test",
+        },
+    )
+    assert rest_resp.status_code == 201
+    restaurant_id = rest_resp.json()["restaurant"]["id"]
+
+    handler_resp = client.post(
+        "/api/admin/users",
+        headers=admin_headers,
+        json={
+            "full_name": "Priya Packer",
+            "email": "priya.packer@example.test",
+            "phone": "+91 90000 11223",
+            "account_type": "RESTAURANT",
+            "restaurant_id": restaurant_id,
+            "membership_role": "HANDLER",
+            "station_label": "Packing Counter 2",
+        },
+    )
+    assert handler_resp.status_code == 201
+    handler_user_id = handler_resp.json()["user"]["id"]
+
+    dp_resp = client.post(
+        "/api/admin/delivery-partners",
+        headers=admin_headers,
+        json={
+            "full_name": "Vikram Rider",
+            "email": "vikram.rider@example.test",
+            "phone": "+91 90000 44556",
+            "vehicle_label": "EV Bike · KA-05-9999",
+            "availability_status": "AVAILABLE",
+        },
+    )
+    assert dp_resp.status_code == 201
+    partner_id = dp_resp.json()["partner"]["partner_id"]
+
+    placed_dt = datetime.now(timezone.utc) - timedelta(minutes=34)
+    packed_dt = placed_dt + timedelta(minutes=12)
+    ready_dt = placed_dt + timedelta(minutes=14)
+    picked_dt = placed_dt + timedelta(minutes=18)
+    delivered_dt = placed_dt + timedelta(minutes=32)
+
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO orders (
+                id, user_id, restaurant_id, address_snapshot_json, items_snapshot_json,
+                item_total, delivery_fee, platform_fee, tax_amount, discount_amount,
+                tip_amount, grand_total, coupon_code, payment_method,
+                transaction_id, invoice_number, invoice_generated_at,
+                cooking_instructions, opt_out_cutlery, status, assigned_partner_id,
+                handled_by_user_id, assigned_at, packed_at, ready_at, picked_up_at, delivered_at,
+                settlement_status, dispatch_status, partner_payout_amount,
+                estimated_delivery_mins, placed_at, updated_at
+            )
+            VALUES (
+                'TWG-OVR-101', ?, ?, '{"line1":"12 Main Rd","area":"Koramangala","city":"Bengaluru","pincode":"560034"}',
+                '[{"menu_item_id":"m-1","name":"Masala Dosa","quantity":2,"price":150,"line_total":300,"is_veg":true,"allergen_note":"No peanuts"}]',
+                300, 35, 6, 15, 0,
+                20, 376, NULL, 'UPI',
+                'TXN-UPI-OVR101', 'INV-20261224-OVR101', ?,
+                'Extra crisp', 1, 'DELIVERED', ?,
+                ?, ?, ?, ?, ?, ?,
+                'CREDITED', 'DELIVERED', 40,
+                35, ?, ?
+            )
+            """,
+            (
+                customer["id"],
+                restaurant_id,
+                delivered_dt.isoformat(),
+                partner_id,
+                handler_user_id,
+                (placed_dt + timedelta(minutes=1)).isoformat(),
+                packed_dt.isoformat(),
+                ready_dt.isoformat(),
+                picked_dt.isoformat(),
+                delivered_dt.isoformat(),
+                placed_dt.isoformat(),
+                delivered_dt.isoformat(),
+            ),
+        )
+        conn.execute(
+            """
+            INSERT INTO orders (
+                id, user_id, restaurant_id, address_snapshot_json, items_snapshot_json,
+                item_total, delivery_fee, platform_fee, tax_amount, discount_amount,
+                tip_amount, grand_total, payment_method,
+                transaction_id, invoice_number, invoice_generated_at,
+                status, assigned_partner_id, stock_state, dispatch_status,
+                estimated_delivery_mins, placed_at, updated_at
+            )
+            VALUES (
+                'TWG-OVR-102', ?, ?, '{"line1":"8 Cross","area":"HSR","city":"Bengaluru","pincode":"560102"}',
+                '[{"menu_item_id":"m-2","name":"Idli Vada","quantity":1,"price":120,"line_total":120,"is_veg":true}]',
+                120, 25, 6, 6, 0,
+                0, 157, 'COD',
+                'TXN-COD-OVR102', 'INV-20261224-OVR102', ?,
+                'PREPARING', ?, 'NONE', 'ASSIGNED',
+                30, ?, ?
+            )
+            """,
+            (
+                customer["id"],
+                restaurant_id,
+                placed_dt.isoformat(),
+                partner_id,
+                placed_dt.isoformat(),
+                placed_dt.isoformat(),
+            ),
+        )
+        conn.execute(
+            """
+            INSERT INTO restaurant_reviews (
+                id, restaurant_id, order_id, user_id, customer_name, rating, dish_highlight, comment, created_at
+            )
+            VALUES ('rev-ovr-101', ?, 'TWG-OVR-101', ?, 'Test Customer', 5, 'Masala Dosa', 'Crisp and hot!', ?)
+            """,
+            (restaurant_id, customer["id"], delivered_dt.isoformat()),
+        )
+
+    # Search by invoice number, transaction ID, and handler name
+    for q in ("TWG-OVR-101", "INV-20261224-OVR101", "TXN-UPI-OVR101", "Priya Packer"):
+        resp = client.get(f"/api/admin/orders?q={q}", headers=admin_headers)
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        assert data["orders"]["total"] == 1
+        assert data["orders"]["items"][0]["order_id"] == "TWG-OVR-101"
+
+    # Payment method filter
+    cod_resp = client.get("/api/admin/orders?payment_method=COD&q=OVR-10", headers=admin_headers)
+    assert cod_resp.status_code == 200
+    assert cod_resp.json()["orders"]["total"] == 1
+    assert cod_resp.json()["orders"]["items"][0]["order_id"] == "TWG-OVR-102"
+
+    # Full order detail verification
+    detail_resp = client.get("/api/admin/orders/TWG-OVR-101", headers=admin_headers)
+    assert detail_resp.status_code == 200, detail_resp.text
+    detail = detail_resp.json()
+    assert detail["invoice_number"] == "INV-20261224-OVR101"
+    assert detail["invoice_status"] == "TAX_INVOICE_ISSUED"
+    assert detail["customer"]["id"] == customer["id"]
+    assert detail["restaurant"]["id"] == restaurant_id
+    assert detail["handler"]["user_id"] == handler_user_id
+    assert detail["handler"]["full_name"] == "Priya Packer"
+    assert detail["handler"]["station_label"] == "Packing Counter 2"
+    assert detail["delivery_partner"]["partner_id"] == partner_id
+    assert detail["delivery_partner"]["display_name"] == "Vikram Rider"
+    assert detail["timing"]["prep_duration_mins"] == 12
+    assert detail["timing"]["delivery_duration_mins"] == 14
+    assert detail["timing"]["total_duration_mins"] == 32
+    assert detail["timing"]["sla_met"] is True
+    assert detail["bill"]["cgst_amount"] == 7.5
+    assert detail["bill"]["sgst_amount"] == 7.5
+    assert detail["bill"]["grand_total"] == 376
+    assert detail["payment"]["payment_method"] == "UPI"
+    assert detail["payment"]["transaction_id"] == "TXN-UPI-OVR101"
+    assert detail["payment"]["payment_status"] == "PAID"
+    assert detail["review"]["rating"] == 5
+
+    # Delivered order cannot be cancelled
+    assert client.post(
+        "/api/admin/orders/TWG-OVR-101/cancel",
+        headers=admin_headers,
+        json={"reason": "Should fail"},
+    ).status_code == 409
+
+    # Active order can be cancelled by admin
+    cancel_resp = client.post(
+        "/api/admin/orders/TWG-OVR-102/cancel",
+        headers=admin_headers,
+        json={"reason": "Customer requested cancellation"},
+    )
+    assert cancel_resp.status_code == 200, cancel_resp.text
+    cancelled = cancel_resp.json()
+    assert cancelled["status"] == "CANCELLED"
+    assert cancelled["invoice_status"] == "VOID"
+    assert cancelled["payment"]["payment_status"] == "VOID"
+    assert cancelled["waitlist_reason"] == "Customer requested cancellation"
+
+    # Unknown order returns 404
+    assert client.get("/api/admin/orders/TWG-DOES-NOT-EXIST", headers=admin_headers).status_code == 404
+    assert client.post("/api/admin/orders/TWG-DOES-NOT-EXIST/cancel", headers=admin_headers, json={}).status_code == 404

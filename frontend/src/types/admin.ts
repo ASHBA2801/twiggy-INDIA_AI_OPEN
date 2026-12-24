@@ -519,3 +519,217 @@ export interface AdminGstFilingReport {
   daily_register: GstDailyRegisterRow[];
   tcs_note: string;
 }
+
+export type AdminOrderStatus =
+  | "CONFIRMED"
+  | "PREPARING"
+  | "PACKED"
+  | "ORDER_READY"
+  | "PICKED_UP"
+  | "ON_THE_WAY"
+  | "DELIVERED"
+  | "CANCELLED";
+
+export type AdminOrderInvoiceStatus = "TAX_INVOICE_ISSUED" | "PROFORMA" | "VOID";
+
+export type AdminOrderPaymentStatus =
+  | "PAID"
+  | "COLLECTED_ON_DELIVERY"
+  | "PENDING_COD"
+  | "VOID";
+
+export interface AdminOrderSummary {
+  order_id: string;
+  invoice_number: string;
+  invoice_status: AdminOrderInvoiceStatus;
+  invoice_generated_at: string | null;
+  status: AdminOrderStatus;
+  dispatch_status: string;
+  settlement_status: string;
+  customer_id: string;
+  customer_name: string;
+  customer_email: string;
+  customer_phone: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  restaurant_locality: string;
+  handler_user_id: string | null;
+  handler_name: string | null;
+  handler_role: string | null;
+  handler_station: string | null;
+  delivery_partner_id: string | null;
+  delivery_partner_name: string | null;
+  delivery_partner_vehicle: string | null;
+  item_count: number;
+  item_total: number;
+  discount_amount: number;
+  tax_amount: number;
+  delivery_fee: number;
+  platform_fee: number;
+  tip_amount: number;
+  grand_total: number;
+  coupon_code: string | null;
+  payment_method: string;
+  transaction_id: string;
+  payment_status: AdminOrderPaymentStatus;
+  placed_at: string;
+  delivered_at: string | null;
+  estimated_delivery_mins: number;
+  total_duration_mins: number | null;
+  elapsed_mins: number | null;
+  prep_duration_mins: number | null;
+  delivery_duration_mins: number | null;
+}
+
+export interface AdminOrdersOverviewSummary {
+  total_orders: number;
+  active_orders: number;
+  delivered_orders: number;
+  cancelled_orders: number;
+  delivered_gmv: number;
+  avg_delivery_mins: number | null;
+}
+
+export interface AdminOrdersListResponse {
+  summary: AdminOrdersOverviewSummary;
+  orders: AdminPageResult<AdminOrderSummary>;
+}
+
+export interface AdminOrderCustomer {
+  id: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  address: Record<string, unknown>;
+}
+
+export interface AdminOrderRestaurant {
+  id: string;
+  name: string;
+  locality: string;
+  fssai_license: string;
+  commission_rate_pct: number;
+  prep_sla_mins: number;
+}
+
+export interface AdminOrderHandler {
+  user_id: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  membership_role: string;
+  station_label: string;
+}
+
+export interface AdminOrderDeliveryPartner {
+  partner_id: string;
+  user_id: string | null;
+  display_name: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  vehicle_label: string;
+  rating: number;
+  rating_count: number;
+  availability_status: string;
+}
+
+export interface AdminOrderTiming {
+  placed_at: string;
+  assigned_at: string | null;
+  packed_at: string | null;
+  ready_at: string | null;
+  picked_up_at: string | null;
+  delivered_at: string | null;
+  updated_at: string;
+  estimated_delivery_mins: number;
+  prep_duration_mins: number | null;
+  pickup_wait_mins: number | null;
+  delivery_duration_mins: number | null;
+  total_duration_mins: number | null;
+  elapsed_mins: number | null;
+  sla_met: boolean | null;
+}
+
+export interface AdminOrderItem {
+  menu_item_id: string;
+  name: string;
+  quantity: number;
+  unit_price: number;
+  line_total: number;
+  is_veg: boolean;
+  allergen_note: string;
+  matched_allergens: string[];
+}
+
+export interface AdminOrderBill {
+  item_total: number;
+  discount_amount: number;
+  coupon_code: string | null;
+  taxable_food_value: number;
+  cgst_amount: number;
+  sgst_amount: number;
+  tax_amount: number;
+  delivery_fee: number;
+  platform_fee: number;
+  tip_amount: number;
+  grand_total: number;
+}
+
+export interface AdminOrderPayment {
+  payment_method: string;
+  transaction_id: string;
+  payment_status: AdminOrderPaymentStatus;
+  payment_reference_note: string;
+  commission_rate_pct: number;
+  commission_amount: number;
+  owner_net_payable: number;
+  owner_settlement_status: string;
+  settlement_batch_id: string | null;
+  credited_at: string | null;
+  partner_payout_amount: number;
+  partner_tip_amount: number;
+  partner_total_payable: number;
+}
+
+export interface AdminOrderReviewNote {
+  review_id: string;
+  rating: number;
+  dish_highlight: string;
+  comment: string;
+  created_at: string;
+}
+
+export interface AdminOrderComplaintNote {
+  ticket_id: string;
+  subject: string;
+  issue_category: string;
+  status: string;
+  created_at: string;
+}
+
+export interface AdminOrderDetail {
+  order_id: string;
+  invoice_number: string;
+  invoice_status: AdminOrderInvoiceStatus;
+  invoice_generated_at: string | null;
+  business_date: string;
+  status: AdminOrderStatus;
+  dispatch_status: string;
+  waitlist_reason: string;
+  stock_state: string;
+  cooking_instructions: string;
+  opt_out_cutlery: boolean;
+  pickup_qr_active: boolean;
+  label_pasted: boolean;
+  customer: AdminOrderCustomer;
+  restaurant: AdminOrderRestaurant;
+  handler: AdminOrderHandler | null;
+  delivery_partner: AdminOrderDeliveryPartner | null;
+  timing: AdminOrderTiming;
+  items: AdminOrderItem[];
+  bill: AdminOrderBill;
+  payment: AdminOrderPayment;
+  review: AdminOrderReviewNote | null;
+  complaints: AdminOrderComplaintNote[];
+}

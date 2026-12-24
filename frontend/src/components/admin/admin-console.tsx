@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  ArrowLeftIcon, BarChartIcon, BikeIcon, BoltIcon, CloseIcon, FileTextIcon, HomeIcon,
+  ArrowLeftIcon, BagIcon, BarChartIcon, BikeIcon, BoltIcon, CloseIcon, FileTextIcon, HomeIcon,
   MenuIcon, MessageSquareIcon, PrinterIcon, RotateCcwIcon, ShieldCheckIcon, StarIcon, UserIcon,
 } from "@/components/customer/icons";
 import { useAdminAccess } from "@/hooks/use-admin-access";
@@ -13,6 +13,7 @@ import { AdminAudit } from "./admin-audit";
 import { AdminDeliveryPartners } from "./admin-delivery-partners";
 import { AdminGstFiling } from "./admin-gst-filing";
 import { AdminComplaints, AdminReviews, AdminUsers } from "./admin-operations";
+import { AdminOrders } from "./admin-orders";
 import { AdminRestaurants } from "./admin-restaurants";
 import { AdminStatistics } from "./admin-statistics";
 import { AdminAi } from "./admin-ai";
@@ -22,6 +23,7 @@ import styles from "./admin.module.css";
 const SECTIONS = [
   { id: "overview", label: "Overview", icon: BoltIcon },
   { id: "statistics", label: "Statistics", icon: BarChartIcon },
+  { id: "orders", label: "Orders", icon: BagIcon },
   { id: "restaurants", label: "Restaurants", icon: HomeIcon },
   { id: "delivery-partners", label: "Delivery partners", icon: BikeIcon },
   { id: "users", label: "Users", icon: UserIcon },
@@ -99,7 +101,7 @@ function Overview({ token }: { token: string }) {
 
 const PRIMARY_MOBILE_SECTIONS = [
   { id: "overview", label: "Overview", icon: BoltIcon },
-  { id: "statistics", label: "Stats", icon: BarChartIcon },
+  { id: "orders", label: "Orders", icon: BagIcon },
   { id: "restaurants", label: "Kitchens", icon: HomeIcon },
   { id: "delivery-partners", label: "Partners", icon: BikeIcon },
 ] as const;
@@ -175,6 +177,7 @@ function Dashboard({ token }: { token: string }) {
           <div className={styles.content}>
             {section === "overview" && <Overview token={token} />}
             {section === "statistics" && <AdminStatistics token={token} />}
+            {section === "orders" && <AdminOrders token={token} />}
             {section === "restaurants" && <AdminRestaurants token={token} currentUserId={user?.id} />}
             {section === "delivery-partners" && <AdminDeliveryPartners token={token} currentUserId={user?.id} />}
             {section === "users" && <AdminUsers token={token} currentUserId={user?.id} />}
