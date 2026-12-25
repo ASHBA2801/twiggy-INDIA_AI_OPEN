@@ -135,7 +135,7 @@ DELIVERY_PARTNER_PERMISSIONS: frozenset[Permission] = frozenset(
 
 WORKSPACE_ACCESS_MATRIX: dict[AccountType, frozenset[WorkspaceType]] = {
     AccountType.CUSTOMER: frozenset({WorkspaceType.CUSTOMER}),
-    AccountType.RESTAURANT: frozenset({WorkspaceType.CUSTOMER, WorkspaceType.RESTAURANT}),
+    AccountType.RESTAURANT: frozenset({WorkspaceType.RESTAURANT}),
     AccountType.DELIVERY_PARTNER: frozenset({WorkspaceType.CUSTOMER, WorkspaceType.DELIVERY}),
 }
 
@@ -172,7 +172,7 @@ def validate_workspace_switch(
 def get_account_base_permissions(account_type: AccountType) -> frozenset[Permission]:
     """Account-level permissions. Restaurant permissions are NOT included: they
     require a restaurant-scoped membership."""
-    if account_type == AccountType.CUSTOMER or account_type == AccountType.RESTAURANT:
+    if account_type == AccountType.CUSTOMER:
         return CUSTOMER_PERMISSIONS
     if account_type == AccountType.DELIVERY_PARTNER:
         return CUSTOMER_PERMISSIONS | DELIVERY_PARTNER_PERMISSIONS

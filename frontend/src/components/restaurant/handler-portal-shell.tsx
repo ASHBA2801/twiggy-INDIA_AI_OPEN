@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
 import { AdminNavLink } from "@/components/admin/admin-nav-link";
-import { WorkspaceSwitcher } from "@/components/workspace/workspace-switcher";
 import { RestaurantGeniePanel } from "@/components/restaurant/restaurant-genie-panel";
 import {
   BagIcon,
@@ -98,7 +97,6 @@ export function HandlerPortalShell({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="restaurant-topbar-actions">
-          <WorkspaceSwitcher />
           <AdminNavLink />
           <button
             type="button"

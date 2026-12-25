@@ -148,10 +148,17 @@ def test_workspace_access(app, client, account, path, status):
     assert client.get(path).status_code == status
 
 
-@pytest.mark.parametrize("account", list(A))
-def test_customer_permission_for_all(app, client, account):
+@pytest.mark.parametrize(
+    "account,status",
+    [
+        (A.CUSTOMER, 200),
+        (A.DELIVERY_PARTNER, 200),
+        (A.RESTAURANT, 403),
+    ],
+)
+def test_customer_permission_by_account_type(app, client, account, status):
     login_as(app, make_user(account))
-    assert client.get("/perm/cart").status_code == 200
+    assert client.get("/perm/cart").status_code == status
 
 
 @pytest.mark.parametrize("account", list(A))

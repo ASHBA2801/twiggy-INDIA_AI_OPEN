@@ -49,6 +49,20 @@ export function WorkspaceGuard({
   }
 
   if (!canAccessWorkspace(user.accountType, requiredWorkspace)) {
+    if (user.accountType === "RESTAURANT") {
+      const hasOwner = (user.restaurantMemberships ?? []).some((m) => m.role === "OWNER");
+      return (
+        <div className="notice denied">
+          <h2>Restaurant Portal Account</h2>
+          <p className="muted-copy" style={{ marginBottom: 14 }}>
+            Restaurant accounts use the Restaurant Portal and do not have access to the customer portal.
+          </p>
+          <Link href={hasOwner ? "/restaurant/owner" : "/restaurant/handler"} className="btn-primary">
+            {hasOwner ? "Go to Owner Console" : "Go to Handler Queue"}
+          </Link>
+        </div>
+      );
+    }
     return (
       <div className="notice denied">
         <h2>Access denied</h2>

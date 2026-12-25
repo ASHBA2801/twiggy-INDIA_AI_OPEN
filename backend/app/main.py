@@ -18,6 +18,7 @@ from app.modules.carts.router import router as carts_router
 from app.modules.customers.router import router as customers_router
 from app.modules.delivery_partners.router import router as delivery_partner_router
 from app.modules.orders.router import router as orders_router
+from app.modules.payments.router import router as payments_router
 from app.modules.restaurants.portal_router import router as restaurant_portal_router
 from app.modules.restaurants.router import router as restaurants_router
 from app.modules.support.router import router as support_router
@@ -28,6 +29,7 @@ _NO_STORE_PREFIXES = (
     "/api/cache/",
     "/api/customer/cart",
     "/api/customer/orders",
+    "/api/payments/",
     "/api/customer/profile",
     "/api/customer/addresses",
     "/api/customer/genie",
@@ -80,6 +82,7 @@ def create_app() -> FastAPI:
     app.include_router(customers_router, prefix=settings.api_prefix)
     app.include_router(carts_router, prefix=settings.api_prefix)
     app.include_router(orders_router, prefix=settings.api_prefix)
+    app.include_router(payments_router, prefix=settings.api_prefix)
     app.include_router(support_router, prefix=settings.api_prefix)
     app.include_router(genie_router, prefix=settings.api_prefix)
     app.include_router(restaurant_genie_router, prefix=settings.api_prefix)

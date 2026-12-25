@@ -17,6 +17,36 @@ class PublicRegisterRequest(BaseModel):
     phone: str = Field(default="", max_length=32)
 
 
+class DeliveryPartnerRegisterRequest(BaseModel):
+    """Dedicated public registration payload for Delivery Partners."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str = Field(min_length=2, max_length=120)
+    email: str = Field(min_length=3, max_length=255)
+    phone: str = Field(min_length=7, max_length=32)
+    password: str = Field(min_length=6, max_length=128)
+    display_name: str = Field(default="", max_length=120)
+    vehicle_label: str = Field(min_length=2, max_length=80)
+
+
+class RestaurantOwnerRegisterRequest(BaseModel):
+    """Dedicated public registration payload for Restaurant Owners + their restaurant."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str = Field(min_length=2, max_length=120)
+    email: str = Field(min_length=3, max_length=255)
+    phone: str = Field(min_length=7, max_length=32)
+    password: str = Field(min_length=6, max_length=128)
+    restaurant_name: str = Field(min_length=2, max_length=140)
+    locality: str = Field(min_length=2, max_length=120)
+    cuisine_tags: list[str] = Field(default_factory=list, max_length=8)
+    fssai_license: str = Field(default="", max_length=64)
+    cost_for_two: int = Field(default=500, ge=100, le=10000)
+    is_pure_veg: bool = False
+
+
 class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

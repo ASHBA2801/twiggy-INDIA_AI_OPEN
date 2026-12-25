@@ -9,7 +9,7 @@ import {
 
 const expected = {
   CUSTOMER: { CUSTOMER: true, RESTAURANT: false, DELIVERY: false },
-  RESTAURANT: { CUSTOMER: true, RESTAURANT: true, DELIVERY: false },
+  RESTAURANT: { CUSTOMER: false, RESTAURANT: true, DELIVERY: false },
   DELIVERY_PARTNER: { CUSTOMER: true, RESTAURANT: false, DELIVERY: true },
 };
 
@@ -31,7 +31,9 @@ test("restaurant and delivery never coexist", () => {
 });
 
 test("permissions", () => {
-  for (const a of Object.keys(expected)) assert.ok(hasPermission(a, "customer:manage_cart"));
+  assert.ok(hasPermission("CUSTOMER", "customer:manage_cart"));
+  assert.ok(hasPermission("DELIVERY_PARTNER", "customer:manage_cart"));
+  assert.ok(!hasPermission("RESTAURANT", "customer:manage_cart"));
   assert.ok(!hasPermission("RESTAURANT", "restaurant:view_orders"));
   assert.ok(hasPermission("RESTAURANT", "restaurant:view_orders", "HANDLER"));
   assert.ok(!hasPermission("RESTAURANT", "restaurant:manage_staff", "HANDLER"));

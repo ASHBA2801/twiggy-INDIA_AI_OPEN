@@ -29,7 +29,9 @@ import type {
   AuthProviderKind,
   AuthState,
   AuthUser,
+  DeliveryPartnerRegisterInput,
   RestaurantMembershipRole,
+  RestaurantOwnerRegisterInput,
   SessionInfo,
 } from "@/types/auth";
 
@@ -82,7 +84,14 @@ const SERVER_ACTIVITY_TOUCH_INTERVAL_MS = 5 * 60_000; // Slide server idle windo
 const VISIBILITY_REFRESH_INTERVAL_MS = 60_000;
 const REFRESH_RETRY_DELAYS_MS = [300, 800];
 const SESSION_CHANNEL_NAME = "twiggy:session";
-const PUBLIC_PATHS = new Set(["/", "/login", "/register", "/offline"]);
+const PUBLIC_PATHS = new Set([
+  "/",
+  "/login",
+  "/register",
+  "/register/delivery-partner",
+  "/register/restaurant-owner",
+  "/offline",
+]);
 
 function waitMs(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -162,6 +171,12 @@ export const AuthContext = createContext<AuthState>({
     throw new Error("AuthProvider not mounted");
   },
   register: async () => {
+    throw new Error("AuthProvider not mounted");
+  },
+  registerDeliveryPartner: async () => {
+    throw new Error("AuthProvider not mounted");
+  },
+  registerRestaurantOwner: async () => {
     throw new Error("AuthProvider not mounted");
   },
   refreshSession: async () => null,
@@ -392,6 +407,48 @@ export function AuthProvider({
         method: "POST",
         token: null,
         body: JSON.stringify({ full_name: fullName, email, password, phone }),
+      });
+      return applyAuthResponse(res, "LOGIN");
+    },
+    [applyAuthResponse],
+  );
+
+  const registerDeliveryPartner = useCallback(
+    async (input: DeliveryPartnerRegisterInput): Promise<AuthUser> => {
+      const res = await apiFetch<AuthResponseDto>("/api/auth/register/delivery-partner", {
+        method: "POST",
+        token: null,
+        body: JSON.stringify({
+          full_name: input.fullName,
+          email: input.email,
+          phone: input.phone,
+          password: input.password,
+          display_name: input.displayName ?? "",
+          vehicle_label: input.vehicleLabel,
+        }),
+      });
+      return applyAuthResponse(res, "LOGIN");
+    },
+    [applyAuthResponse],
+  );
+
+  const registerRestaurantOwner = useCallback(
+    async (input: RestaurantOwnerRegisterInput): Promise<AuthUser> => {
+      const res = await apiFetch<AuthResponseDto>("/api/auth/register/restaurant-owner", {
+        method: "POST",
+        token: null,
+        body: JSON.stringify({
+          full_name: input.fullName,
+          email: input.email,
+          phone: input.phone,
+          password: input.password,
+          restaurant_name: input.restaurantName,
+          locality: input.locality,
+          cuisine_tags: input.cuisineTags ?? [],
+          fssai_license: input.fssaiLicense ?? "",
+          cost_for_two: input.costForTwo ?? 500,
+          is_pure_veg: input.isPureVeg ?? false,
+        }),
       });
       return applyAuthResponse(res, "LOGIN");
     },
@@ -634,6 +691,8 @@ export function AuthProvider({
       loginWithGoogle,
       exchangeGoogleCode,
       register,
+      registerDeliveryPartner,
+      registerRestaurantOwner,
       refreshSession,
       logout,
       logoutAll,
@@ -651,6 +710,8 @@ export function AuthProvider({
       loginWithGoogle,
       exchangeGoogleCode,
       register,
+      registerDeliveryPartner,
+      registerRestaurantOwner,
       refreshSession,
       logout,
       logoutAll,

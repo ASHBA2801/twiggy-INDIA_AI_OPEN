@@ -35,6 +35,9 @@ _METHOD_TXN_CODE = {
     "UPI": "UPI",
     "CARD": "CRD",
     "COD": "COD",
+    "RAZORPAY": "RZP",
+    "RAZORPAY_UPI": "RZP",
+    "RAZORPAY_CARD": "RZP",
 }
 _ALNUM_RE = re.compile(r"[^A-Za-z0-9]+")
 
@@ -192,6 +195,7 @@ def place_order_for_user(
     address_id: str,
     payment_method: str = "UPI",
     item_allergen_notes: dict[str, str] | None = None,
+    transaction_id_override: str | None = None,
 ) -> CustomerOrderResponse:
     if item_allergen_notes:
         with get_connection() as conn:
@@ -210,7 +214,11 @@ def place_order_for_user(
 
     now = datetime.now(timezone.utc).isoformat()
     order_id = f"TWG-{uuid4().hex[:8].upper()}"
-    transaction_id = generate_transaction_id(order_id, payment_method)
+    transaction_id = (
+        transaction_id_override.strip()
+        if transaction_id_override and transaction_id_override.strip()
+        else generate_transaction_id(order_id, payment_method)
+    )
     invoice_number = generate_invoice_number(order_id, now)
 
     with get_connection() as conn:

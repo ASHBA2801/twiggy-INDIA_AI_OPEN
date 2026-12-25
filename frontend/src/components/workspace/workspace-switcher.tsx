@@ -14,7 +14,12 @@ export function WorkspaceSwitcher() {
   const { user } = useAuth();
   const { activeWorkspace, allowedWorkspaces, switchWorkspace } = useWorkspace();
 
-  if (!user || user.accountType === "CUSTOMER" || allowedWorkspaces.length <= 1) {
+  if (
+    !user ||
+    user.accountType === "CUSTOMER" ||
+    user.accountType === "RESTAURANT" ||
+    allowedWorkspaces.length <= 1
+  ) {
     return null;
   }
 

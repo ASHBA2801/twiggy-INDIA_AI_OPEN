@@ -15,7 +15,7 @@ MATRIX = {
     (A.CUSTOMER, W.CUSTOMER): True,
     (A.CUSTOMER, W.RESTAURANT): False,
     (A.CUSTOMER, W.DELIVERY): False,
-    (A.RESTAURANT, W.CUSTOMER): True,
+    (A.RESTAURANT, W.CUSTOMER): False,
     (A.RESTAURANT, W.RESTAURANT): True,
     (A.RESTAURANT, W.DELIVERY): False,
     (A.DELIVERY_PARTNER, W.CUSTOMER): True,
@@ -35,9 +35,12 @@ def test_access_matrix(account, workspace):
 
 
 @pytest.mark.parametrize("account", list(A))
-def test_customer_workspace_always_allowed_and_exclusive(account):
+def test_customer_workspace_exclusivity(account):
     allowed = get_allowed_workspaces(account)
-    assert W.CUSTOMER in allowed
+    if account == A.RESTAURANT:
+        assert allowed == frozenset({W.RESTAURANT})
+    else:
+        assert W.CUSTOMER in allowed
     assert not {W.RESTAURANT, W.DELIVERY} <= allowed
 
 
@@ -59,6 +62,6 @@ def test_switch_validation(account, workspace):
 
 
 def test_switch_does_not_change_account_type():
-    account = A.RESTAURANT
+    account = A.DELIVERY_PARTNER
     WorkspaceService.resolve_active_workspace(account, W.CUSTOMER)
-    assert account == A.RESTAURANT
+    assert account == A.DELIVERY_PARTNER

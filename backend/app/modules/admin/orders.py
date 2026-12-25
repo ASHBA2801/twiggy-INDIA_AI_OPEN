@@ -29,12 +29,23 @@ from app.modules.admin.schemas import (
     AdminOrdersOverviewSummary,
     AdminOrderSummary,
     AdminOrderTiming,
+    AdminOrderTrackingResponse,
+    AdminOrderTrackingSummary,
     AdminPage,
+    AdminTrackedOrder,
+    AdminTrackingPoint,
+    AdminTrackingTimelineStep,
     CancelAdminOrder,
 )
 from app.modules.delivery_partners.assignment_service import rebalance_ready_orders_waitlist
 from app.modules.delivery_partners.location_hub import location_hub
-from app.modules.orders.router import generate_invoice_number, generate_transaction_id
+from app.modules.orders.router import (
+    TRACKING_STAGES,
+    _build_route_polyline,
+    _interpolate_point,
+    generate_invoice_number,
+    generate_transaction_id,
+)
 from app.modules.restaurants.inventory_service import release_stock_on_order_cancelled
 from app.modules.restaurants.portal_service import IST, get_ist_business_date
 from app.modules.restaurants.qr import release_order_qr_key
@@ -78,6 +89,7 @@ _ORDER_SELECT_SQL = """
         o.placed_at, o.updated_at,
         cu.full_name AS customer_name, cu.email AS customer_email, cu.phone AS customer_phone,
         r.name AS restaurant_name, r.locality AS restaurant_locality,
+        r.lat AS restaurant_lat, r.lng AS restaurant_lng,
         r.fssai_license AS restaurant_fssai, r.commission_rate_pct, r.prep_sla_mins,
         pq.qr_key AS pickup_qr_key, pq.label_pasted AS pickup_label_pasted,
         pq.generated_by_user_id AS qr_generated_by_user_id,
@@ -87,6 +99,8 @@ _ORDER_SELECT_SQL = """
         dp.id AS dp_partner_id, dp.user_id AS dp_user_id, dp.display_name AS dp_display_name,
         dp.vehicle_label AS dp_vehicle, dp.rating AS dp_rating, dp.rating_count AS dp_rating_count,
         dp.availability_status AS dp_availability_status,
+        dp.current_lat AS dp_current_lat, dp.current_lng AS dp_current_lng,
+        dp.location_updated_at AS dp_location_updated_at,
         dpu.full_name AS dp_full_name, dpu.email AS dp_email, dpu.phone AS dp_phone,
         pc.business_date AS pc_business_date,
         pc.commission_amount AS pc_commission_amount,
@@ -599,6 +613,224 @@ def list_admin_orders(
         ),
         orders=AdminPage(items=page_items, total=total, page=page, page_size=page_size),
     )
+
+
+def _build_tracked_order(row: Any, now_iso: str) -> AdminTrackedOrder:
+    order_id = str(row["id"])
+    order_status = str(row["status"])
+    placed_at = str(row["placed_at"] or "")
+    delivered_at = row["delivered_at"]
+    invoice_number, _, _ = _resolved_refs(row)
+    items = _parse_order_items(row["items_snapshot_json"])
+    item_count = sum(it.quantity for it in items)
+    address = _parse_json_dict(row["address_snapshot_json"])
+
+    rest_lat = float(row["restaurant_lat"] if row["restaurant_lat"] is not None else 12.9716)
+    rest_lng = float(row["restaurant_lng"] if row["restaurant_lng"] is not None else 77.6412)
+    cust_lat = float(address.get("lat") if address.get("lat") is not None else rest_lat + 0.012)
+    cust_lng = float(address.get("lng") if address.get("lng") is not None else rest_lng + 0.012)
+    route = _build_route_polyline(rest_lat, rest_lng, cust_lat, cust_lng)
+
+    stage_keys = [s[0] for s in TRACKING_STAGES]
+    if order_status in stage_keys:
+        stage_idx = stage_keys.index(order_status)
+        _, stage_label, stage_desc, base_progress = TRACKING_STAGES[stage_idx]
+    elif order_status == "CANCELLED":
+        stage_idx = -1
+        stage_label = "Cancelled"
+        stage_desc = str(row["waitlist_reason"] or "Order cancelled")
+        base_progress = 0.0
+    else:
+        stage_idx = 0
+        stage_label = order_status.replace("_", " ").title()
+        stage_desc = "Processing order"
+        base_progress = 0.05
+
+    is_live = order_status in ("PICKED_UP", "ON_THE_WAY")
+    partner_id = str(row["dp_partner_id"]) if row["dp_partner_id"] else None
+    rider_updated_at = str(row["dp_location_updated_at"]) if row["dp_location_updated_at"] else None
+
+    if order_status == "DELIVERED":
+        rider_lat, rider_lng = cust_lat, cust_lng
+    elif is_live:
+        live_pos = location_hub.get_latest_location(partner_id) if partner_id else None
+        if live_pos is not None:
+            rider_lat = float(live_pos["lat"])
+            rider_lng = float(live_pos["lng"])
+            rider_updated_at = str(live_pos.get("updated_at") or rider_updated_at or now_iso)
+        elif row["dp_current_lat"] is not None and row["dp_current_lng"] is not None:
+            rider_lat = float(row["dp_current_lat"])
+            rider_lng = float(row["dp_current_lng"])
+        else:
+            pt = _interpolate_point(route, base_progress)
+            rider_lat, rider_lng = pt["lat"], pt["lng"]
+    else:
+        rider_lat, rider_lng = rest_lat, rest_lng
+
+    est_mins = int(row["estimated_delivery_mins"] or 28)
+    elapsed = (
+        _diff_mins(placed_at, now_iso)
+        if order_status in _ACTIVE_STATUSES
+        else _diff_mins(placed_at, delivered_at) if order_status == "DELIVERED" else None
+    )
+    if order_status in ("DELIVERED", "CANCELLED"):
+        eta_minutes = 0
+    elif elapsed is not None:
+        eta_minutes = max(1, est_mins - elapsed)
+    else:
+        eta_minutes = max(1, int(round(est_mins * (1.0 - base_progress))))
+
+    if order_status == "CANCELLED":
+        sla_status = "CANCELLED"
+    elif elapsed is not None and elapsed > est_mins + 5:
+        sla_status = "DELAYED"
+    elif elapsed is not None and elapsed > est_mins:
+        sla_status = "AT_RISK"
+    else:
+        sla_status = "ON_TRACK"
+
+    timeline = [
+        AdminTrackingTimelineStep(
+            status=s_code,
+            label=s_label,
+            description=s_desc,
+            completed=(stage_idx >= 0 and idx <= stage_idx),
+            current=(idx == stage_idx),
+        )
+        for idx, (s_code, s_label, s_desc, _) in enumerate(TRACKING_STAGES)
+    ]
+
+    drop_parts = [
+        str(address.get("line1") or "").strip(),
+        str(address.get("area") or "").strip(),
+        str(address.get("city") or "").strip(),
+    ]
+    drop_address = ", ".join(p for p in drop_parts if p)
+
+    return AdminTrackedOrder(
+        order_id=order_id,
+        invoice_number=invoice_number,
+        status=order_status,  # type: ignore[arg-type]
+        dispatch_status=str(row["dispatch_status"] or "ASSIGNED"),
+        waitlist_reason=str(row["waitlist_reason"] or ""),
+        customer_name=str(row["customer_name"] or "Customer"),
+        customer_phone=str(row["customer_phone"] or ""),
+        drop_area=str(address.get("area") or ""),
+        drop_address=drop_address,
+        restaurant_id=str(row["restaurant_id"]),
+        restaurant_name=str(row["restaurant_name"]),
+        restaurant_locality=str(row["restaurant_locality"] or ""),
+        handler_name=str(row["handler_full_name"]) if row["handler_full_name"] else None,
+        handler_station=str(row["handler_station"]) if row["handler_station"] else None,
+        delivery_partner_id=partner_id,
+        delivery_partner_name=str(row["dp_display_name"]) if row["dp_display_name"] else None,
+        delivery_partner_vehicle=str(row["dp_vehicle"]) if row["dp_vehicle"] else None,
+        delivery_partner_phone=str(row["dp_phone"]) if row["dp_phone"] else None,
+        delivery_partner_availability=str(row["dp_availability_status"]) if row["dp_availability_status"] else None,
+        item_count=item_count,
+        grand_total=int(row["grand_total"] or 0),
+        payment_method=str(row["payment_method"] or "UPI"),
+        placed_at=placed_at,
+        packed_at=row["packed_at"],
+        ready_at=row["ready_at"],
+        picked_up_at=row["picked_up_at"],
+        delivered_at=delivered_at,
+        estimated_delivery_mins=est_mins,
+        elapsed_mins=elapsed,
+        eta_minutes=eta_minutes,
+        sla_status=sla_status,
+        progress_pct=int(round(base_progress * 100)),
+        stage_label=stage_label,
+        stage_description=stage_desc,
+        package_tracking_live=is_live,
+        restaurant_lat=rest_lat,
+        restaurant_lng=rest_lng,
+        customer_lat=cust_lat,
+        customer_lng=cust_lng,
+        rider_lat=rider_lat,
+        rider_lng=rider_lng,
+        rider_location_updated_at=rider_updated_at,
+        route_polyline=[AdminTrackingPoint(lat=p["lat"], lng=p["lng"]) for p in route],
+        timeline=timeline,
+    )
+
+
+@orders_router.get("/orders/tracking", response_model=AdminOrderTrackingResponse)
+def list_admin_order_tracking(
+    q: SearchText = "",
+    stage: str = "ALL_ACTIVE",
+    sla_only: bool = False,
+    include_completed: bool = False,
+) -> AdminOrderTrackingResponse:
+    now_iso = datetime.now(timezone.utc).isoformat()
+    norm_stage = stage.strip().upper()
+    query_text = q.strip().lower()
+
+    if norm_stage and norm_stage not in ("ALL_ACTIVE", "ALL") and norm_stage not in _VALID_ORDER_STATUSES:
+        raise HTTPException(status_code=422, detail="Invalid tracking stage filter.")
+
+    with get_connection() as conn:
+        rows = conn.execute(
+            f"{_ORDER_SELECT_SQL} ORDER BY o.placed_at DESC, o.id DESC"
+        ).fetchall()
+
+    all_tracked = [_build_tracked_order(row, now_iso) for row in rows]
+    active_orders = [o for o in all_tracked if o.status in _ACTIVE_STATUSES]
+
+    summary = AdminOrderTrackingSummary(
+        active_count=len(active_orders),
+        kitchen_stage_count=sum(1 for o in active_orders if o.status in ("CONFIRMED", "PREPARING", "PACKED")),
+        ready_for_pickup_count=sum(1 for o in active_orders if o.status == "ORDER_READY"),
+        in_transit_count=sum(1 for o in active_orders if o.status in ("PICKED_UP", "ON_THE_WAY")),
+        unassigned_count=sum(1 for o in active_orders if not o.delivery_partner_id),
+        delayed_count=sum(1 for o in active_orders if o.sla_status in ("DELAYED", "AT_RISK")),
+        on_track_count=sum(1 for o in active_orders if o.sla_status == "ON_TRACK"),
+    )
+
+    filtered: list[AdminTrackedOrder] = []
+    for item in all_tracked:
+        if norm_stage == "ALL_ACTIVE" or not norm_stage:
+            if not include_completed and item.status not in _ACTIVE_STATUSES:
+                continue
+        elif norm_stage == "ALL":
+            if not include_completed and item.status not in _ACTIVE_STATUSES:
+                continue
+        elif item.status != norm_stage:
+            continue
+
+        if sla_only and item.sla_status not in ("DELAYED", "AT_RISK"):
+            continue
+
+        if query_text:
+            haystack = " ".join(
+                [
+                    item.order_id,
+                    item.invoice_number,
+                    item.customer_name,
+                    item.restaurant_name,
+                    item.handler_name or "",
+                    item.delivery_partner_name or "",
+                    item.drop_area,
+                ]
+            ).lower()
+            if query_text not in haystack:
+                continue
+        filtered.append(item)
+
+    return AdminOrderTrackingResponse(summary=summary, orders=filtered)
+
+
+@orders_router.get("/orders/{order_id}/tracking", response_model=AdminTrackedOrder)
+def get_admin_order_tracking_detail(order_id: str) -> AdminTrackedOrder:
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with get_connection() as conn:
+        row = conn.execute(
+            f"{_ORDER_SELECT_SQL} WHERE o.id = ?",
+            (order_id,),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found.")
+        return _build_tracked_order(row, now_iso)
 
 
 @orders_router.get("/orders/{order_id}", response_model=AdminOrderDetail)

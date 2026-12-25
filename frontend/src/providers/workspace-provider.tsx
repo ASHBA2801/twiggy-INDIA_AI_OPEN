@@ -41,7 +41,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (!user) return;
     const stored = window.localStorage.getItem(storageKey(user.id)) as WorkspaceType | null;
     if (stored && allowedWorkspaces.includes(stored)) setActive(stored);
-    else setActive("CUSTOMER");
+    else setActive(allowedWorkspaces[0] ?? "CUSTOMER");
   }, [user, allowedWorkspaces]);
 
   // Keep the active workspace in sync with the current route (if authorized).

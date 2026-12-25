@@ -51,6 +51,28 @@ export interface AuthUser {
   restaurantMemberships?: RestaurantMembership[];
 }
 
+export interface DeliveryPartnerRegisterInput {
+  fullName: string;
+  email: string;
+  phone: string;
+  password: string;
+  displayName?: string;
+  vehicleLabel: string;
+}
+
+export interface RestaurantOwnerRegisterInput {
+  fullName: string;
+  email: string;
+  phone: string;
+  password: string;
+  restaurantName: string;
+  locality: string;
+  cuisineTags?: string[];
+  fssaiLicense?: string;
+  costForTwo?: number;
+  isPureVeg?: boolean;
+}
+
 export interface AuthState {
   user: AuthUser | null;
   token: string | null;
@@ -64,6 +86,8 @@ export interface AuthState {
   loginWithGoogle: (credential: string) => Promise<AuthUser>;
   exchangeGoogleCode: (code: string) => Promise<AuthUser>;
   register: (fullName: string, email: string, password: string, phone?: string) => Promise<AuthUser>;
+  registerDeliveryPartner: (input: DeliveryPartnerRegisterInput) => Promise<AuthUser>;
+  registerRestaurantOwner: (input: RestaurantOwnerRegisterInput) => Promise<AuthUser>;
   refreshSession: () => Promise<SessionInfo | null>;
   logout: (options?: { reason?: string; skipServerCall?: boolean }) => Promise<void>;
   logoutAll: (keepCurrent?: boolean) => Promise<number>;

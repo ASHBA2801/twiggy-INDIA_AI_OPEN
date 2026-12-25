@@ -17,6 +17,43 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-25 19:33 IST] Admin Order Tracking Menu, Remove Restaurant Customer Portal, Separate Partner/Owner Registration & Razorpay Test Payments Portal
+
+- **Summary:** Implemented all four requested platform features end-to-end with backend RBAC enforcement, database migration, UI flows, and automated test coverage:
+  1. **Removed Customer Portal for Restaurant Owners & Handlers:** Removed `WorkspaceType.CUSTOMER` and `CUSTOMER_PERMISSIONS` from `AccountType.RESTAURANT` in `backend/app/core/permissions.py` (mirrored in `frontend/src/types/permissions.ts`), so `/api/customer/*` and `/api/payments/*` return `403` and `/api/auth/me` returns `allowed_workspaces: ["RESTAURANT"]`. Updated `WorkspaceProvider`, `WorkspaceSwitcher`, `WorkspaceGuard`, `OwnerPortalShell`, and `HandlerPortalShell` to remove customer portal switching and redirect restaurant users cleanly to `/restaurant/owner` or `/restaurant/handler`.
+  2. **Separate Registration Forms for Delivery Partners & Restaurant Owners:** Kept `POST /api/auth/register` strictly `CUSTOMER`-only (`extra="forbid"`). Added `POST /api/auth/register/delivery-partner` and `POST /api/auth/register/restaurant-owner` (creating `delivery_partner_directory` or `restaurants` + `OWNER` membership atomically). Built dedicated `/register/delivery-partner` and `/register/restaurant-owner` pages, added auth-provider helpers, and added Partner registration links on `/login` and `/register` (keeping `/` and `/restaurants` isolated).
+  3. **Separate "Order tracking" Menu in Admin Console:** Added `GET /api/admin/orders/tracking` and `GET /api/admin/orders/{order_id}/tracking` (registered before `/orders/{order_id}`) returning KPI summary, route polylines, rider GPS/ETA, SLA status, and 7-stage timelines. Built `AdminOrderTracking` (`admin-order-tracking.tsx`) with auto-refresh (10s), stage pills, SLA filters, live `OrderTrackingMap`, and stakeholder telemetry cards, registered as its own **Order tracking** menu item in `admin-console.tsx`.
+  4. **Razorpay Test Payments Portal:** Added `payment_transactions` table (`backend/migrations/20261225_193000_razorpay_payments.sql` + `db.py`), optional `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET` config, and `backend/app/modules/payments/{__init__,service,router}.py` (`/api/payments/razorpay/{config,create-order,verify,fail,transactions}`) supporting both live Razorpay Test API (`RAZORPAY_TEST`) and built-in HMAC-SHA256 Test Portal (`TEST_PORTAL`). Added `RazorpayCheckoutModal`, `"RAZORPAY"` option in `/cart`, and dedicated `/payments` portal page.
+- **Files Created:**
+  - `backend/migrations/20261225_193000_razorpay_payments.sql` — creates `payment_transactions` table and indexes.
+  - `backend/app/modules/payments/__init__.py` — payments package marker.
+  - `backend/app/modules/payments/service.py` — `get_razorpay_config`, `create_razorpay_order`, `verify_razorpay_payment`, `mark_razorpay_payment_failed`, `list_user_payment_transactions`.
+  - `backend/app/modules/payments/router.py` — mounted `/api/payments/razorpay/*` endpoints.
+  - `backend/tests/test_payments_and_features.py` — 4 tests verifying restaurant customer-portal denial (`403`), separate registration endpoints, admin order tracking endpoints, and Razorpay Test Portal + mocked HMAC-SHA256 live-test verification.
+  - `frontend/src/app/(auth)/register/delivery-partner/page.tsx` — dedicated Delivery Partner registration form.
+  - `frontend/src/app/(auth)/register/restaurant-owner/page.tsx` — dedicated Restaurant Owner + restaurant registration form.
+  - `frontend/src/components/admin/admin-order-tracking.tsx` — `AdminOrderTracking` live master-detail board with `OrderTrackingMap` adapter.
+  - `frontend/src/components/customer/razorpay-checkout-modal.tsx` — `RazorpayCheckoutModal` (Razorpay Checkout.js + built-in test mode portal).
+  - `frontend/src/app/(authenticated)/(customer)/payments/page.tsx` — dedicated Razorpay Test Payments Portal page and transaction ledger.
+- **Files Modified:**
+  - `backend/app/core/permissions.py`, `backend/app/core/config.py`, `backend/.env.example`, `backend/app/database/db.py`, `backend/app/main.py`
+  - `backend/app/modules/auth/schemas.py`, `backend/app/modules/auth/router.py`
+  - `backend/app/modules/admin/schemas.py`, `backend/app/modules/admin/orders.py`
+  - `backend/app/modules/orders/router.py` — added `transaction_id_override` & `RAZORPAY*` codes.
+  - `backend/tests/test_workspace_access.py`, `backend/tests/test_permissions.py`, `backend/tests/test_mcp_authorization.py`, `backend/tests/test_authorization_dependencies.py`
+  - `frontend/src/types/{auth,permissions,admin,customer}.ts`, `frontend/src/providers/{auth,workspace}-provider.tsx`
+  - `frontend/src/components/workspace/{workspace-switcher,workspace-guard}.tsx`, `frontend/src/components/restaurant/{owner,handler}-portal-shell.tsx`
+  - `frontend/src/app/(auth)/{login,register}/page.tsx`, `frontend/src/app/(authenticated)/(customer)/cart/page.tsx`
+  - `frontend/src/components/admin/{admin-console.tsx,admin.module.css}`
+  - `frontend/tests/workspace-access.test.mjs`, `ARCHITECTURE.md`
+- **Verification:**
+  - `backend`: `python scripts/db.py migrate` → applied `20261225_193000_razorpay_payments.sql` on PostgreSQL `twiggy`.
+  - `backend`: `$env:PYTHONUTF8="1"; python -m pytest tests -q` → **163 passed in 354.87s (`exit 0`)**.
+  - `frontend`: `npm test` → **6 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **0 errors**; `npm run build` → **40/40 static pages generated (`exit 0`)**.
+- **Notes / Open Items:**
+  - Set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` (Razorpay Test Mode keys `rzp_test_*`) in `backend/.env` to route payments through Razorpay's live sandbox API; otherwise Twiggy's built-in HMAC-SHA256 Test Payments Portal runs automatically.
+  - Existing unrelated modifications in `MCP_CONNECT_GUIDE.md` were left untouched.
+
 ## [2026-12-24 16:02 IST] Fix Mobile Owner/Handler Topbar, Nav Dead Zone & Restaurant Genie Widget Styling
 
 - **Summary:** Diagnosed and fixed three real mobile UI & Genie widget defects in the Restaurant Owner and Kitchen Handler portals:

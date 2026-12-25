@@ -57,7 +57,7 @@ export type Permission =
 
 export const WORKSPACE_ACCESS_MATRIX: Record<AccountType, readonly WorkspaceType[]> = {
   CUSTOMER: ["CUSTOMER"],
-  RESTAURANT: ["CUSTOMER", "RESTAURANT"],
+  RESTAURANT: ["RESTAURANT"],
   DELIVERY_PARTNER: ["CUSTOMER", "DELIVERY"],
 };
 
@@ -86,5 +86,8 @@ export function hasPermission(
   if (permission.startsWith("delivery:")) {
     return accountType === "DELIVERY_PARTNER" && (DELIVERY_PERMISSIONS as readonly string[]).includes(permission);
   }
-  return (CUSTOMER_PERMISSIONS as readonly string[]).includes(permission);
+  return (
+    (accountType === "CUSTOMER" || accountType === "DELIVERY_PARTNER") &&
+    (CUSTOMER_PERMISSIONS as readonly string[]).includes(permission)
+  );
 }

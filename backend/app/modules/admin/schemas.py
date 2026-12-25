@@ -775,3 +775,78 @@ class CancelAdminOrder(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     reason: str = Field(default="", max_length=300)
+
+
+class AdminTrackingPoint(BaseModel):
+    lat: float
+    lng: float
+
+
+class AdminTrackingTimelineStep(BaseModel):
+    status: str
+    label: str
+    description: str
+    completed: bool
+    current: bool
+
+
+class AdminTrackedOrder(BaseModel):
+    order_id: str
+    invoice_number: str
+    status: AdminOrderStatus
+    dispatch_status: str
+    waitlist_reason: str = ""
+    customer_name: str
+    customer_phone: str = ""
+    drop_area: str = ""
+    drop_address: str = ""
+    restaurant_id: str
+    restaurant_name: str
+    restaurant_locality: str = ""
+    handler_name: str | None = None
+    handler_station: str | None = None
+    delivery_partner_id: str | None = None
+    delivery_partner_name: str | None = None
+    delivery_partner_vehicle: str | None = None
+    delivery_partner_phone: str | None = None
+    delivery_partner_availability: str | None = None
+    item_count: int
+    grand_total: int
+    payment_method: str
+    placed_at: str
+    packed_at: str | None = None
+    ready_at: str | None = None
+    picked_up_at: str | None = None
+    delivered_at: str | None = None
+    estimated_delivery_mins: int
+    elapsed_mins: int | None = None
+    eta_minutes: int
+    sla_status: str
+    progress_pct: int
+    stage_label: str
+    stage_description: str
+    package_tracking_live: bool = False
+    restaurant_lat: float
+    restaurant_lng: float
+    customer_lat: float
+    customer_lng: float
+    rider_lat: float
+    rider_lng: float
+    rider_location_updated_at: str | None = None
+    route_polyline: list[AdminTrackingPoint] = Field(default_factory=list)
+    timeline: list[AdminTrackingTimelineStep] = Field(default_factory=list)
+
+
+class AdminOrderTrackingSummary(BaseModel):
+    active_count: int
+    kitchen_stage_count: int
+    ready_for_pickup_count: int
+    in_transit_count: int
+    unassigned_count: int
+    delayed_count: int
+    on_track_count: int
+
+
+class AdminOrderTrackingResponse(BaseModel):
+    summary: AdminOrderTrackingSummary
+    orders: list[AdminTrackedOrder]

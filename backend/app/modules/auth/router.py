@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import os
+import re
 from datetime import datetime, timezone
 from urllib.parse import urlencode
 from uuid import UUID, uuid4
@@ -13,6 +15,7 @@ from app.core.cache import (
     NO_STORE_HEADERS,
     app_cache,
     compute_etag,
+    invalidate_catalog_cache,
     invalidate_user_cache,
 )
 from app.core.permissions import AccountType, RestaurantMembershipRole, get_allowed_workspaces
@@ -43,6 +46,7 @@ from app.modules.auth.schemas import (
     AuthProvidersResponse,
     AuthTokenResponse,
     CurrentUserResponse,
+    DeliveryPartnerRegisterRequest,
     GoogleExchangeRequest,
     GoogleLoginRequest,
     LoginRequest,
@@ -51,6 +55,7 @@ from app.modules.auth.schemas import (
     LogoutResponse,
     PublicRegisterRequest,
     RestaurantMembershipSummary,
+    RestaurantOwnerRegisterRequest,
     SessionInfoResponse,
 )
 from app.modules.auth.sessions import (
@@ -414,6 +419,247 @@ def register(
             full_name=full_name,
             phone=phone,
             account_type=AccountType.CUSTOMER,
+            auth_provider="PASSWORD",
+            avatar_url="",
+            email_verified=False,
+            session_info=session_info,
+        ),
+    )
+
+
+def _slugify_restaurant_name(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", name.strip().lower()).strip("-")
+    return slug[:48] or f"kitchen-{uuid4().hex[:6]}"
+
+
+@router.post(
+    "/register/delivery-partner",
+    response_model=AuthTokenResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def register_delivery_partner(
+    payload: DeliveryPartnerRegisterRequest,
+    request: Request,
+    response: Response,
+) -> AuthTokenResponse:
+    """Dedicated registration endpoint creating a DELIVERY_PARTNER account and directory profile."""
+    _apply_no_store(response)
+    email = payload.email.strip().lower()
+    if "@" not in email or "." not in email.split("@")[-1]:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Please enter a valid email address.",
+        )
+    full_name = payload.full_name.strip()
+    phone = payload.phone.strip()
+    vehicle_label = payload.vehicle_label.strip()
+    display_name = payload.display_name.strip() or full_name
+    if not full_name or not phone or not vehicle_label:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Full name, phone number, and vehicle details are required.",
+        )
+
+    now = datetime.now(timezone.utc).isoformat()
+    user_id = str(uuid4())
+    partner_id = f"dp-{uuid4().hex[:8]}"
+
+    with get_connection() as conn:
+        existing = conn.execute(
+            "SELECT id FROM users WHERE LOWER(email) = ?", (email,)
+        ).fetchone()
+        if existing is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An account with this email already exists.",
+            )
+
+        conn.execute(
+            """
+            INSERT INTO users (
+                id, email, full_name, phone, password_hash, account_type, is_active,
+                auth_provider, avatar_url, email_verified, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, 'DELIVERY_PARTNER', 1, 'PASSWORD', '', 0, ?, ?)
+            """,
+            (user_id, email, full_name, phone, hash_password(payload.password), now, now),
+        )
+        conn.execute(
+            """
+            INSERT INTO customer_profiles (
+                user_id, diet_preference, allergens_json, allergen_ingredients_json,
+                spice_level, default_budget, favourite_restaurant_ids_json, updated_at
+            )
+            VALUES (?, 'ANY', '[]', '[]', 'MEDIUM', 450, '[]', ?)
+            """,
+            (user_id, now),
+        )
+        conn.execute(
+            """
+            INSERT INTO delivery_partner_directory (
+                id, user_id, display_name, vehicle_label, rating, rating_count,
+                availability_status, current_lat, current_lng, location_updated_at, is_active
+            )
+            VALUES (?, ?, ?, ?, 5.0, 0, 'AVAILABLE', 12.9716, 77.6412, ?, 1)
+            """,
+            (partner_id, user_id, display_name, vehicle_label, now),
+        )
+
+    invalidate_catalog_cache()
+    auth_user = AuthenticatedUser(
+        id=UUID(user_id),
+        email=email,
+        account_type=AccountType.DELIVERY_PARTNER,
+        is_active=True,
+    )
+    user_agent, ip_address = _extract_client_meta(request)
+    access_token, session_info = create_session(
+        auth_user,
+        auth_method="PASSWORD",
+        user_agent=user_agent,
+        ip_address=ip_address,
+    )
+    return AuthTokenResponse(
+        access_token=access_token,
+        session=SessionInfoResponse(**session_info),
+        user=_build_user_response(
+            user_id=user_id,
+            email=email,
+            full_name=full_name,
+            phone=phone,
+            account_type=AccountType.DELIVERY_PARTNER,
+            auth_provider="PASSWORD",
+            avatar_url="",
+            email_verified=False,
+            session_info=session_info,
+        ),
+    )
+
+
+@router.post(
+    "/register/restaurant-owner",
+    response_model=AuthTokenResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def register_restaurant_owner(
+    payload: RestaurantOwnerRegisterRequest,
+    request: Request,
+    response: Response,
+) -> AuthTokenResponse:
+    """Dedicated registration endpoint creating a RESTAURANT OWNER account and restaurant."""
+    _apply_no_store(response)
+    email = payload.email.strip().lower()
+    if "@" not in email or "." not in email.split("@")[-1]:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Please enter a valid email address.",
+        )
+    full_name = payload.full_name.strip()
+    phone = payload.phone.strip()
+    restaurant_name = payload.restaurant_name.strip()
+    locality = payload.locality.strip()
+    fssai_license = payload.fssai_license.strip() or f"FSSAI-{uuid4().hex[:10].upper()}"
+    cuisine_tags = [tag.strip() for tag in payload.cuisine_tags if tag.strip()][:8]
+    if not cuisine_tags:
+        cuisine_tags = ["South Indian"] if payload.is_pure_veg else ["Indian"]
+
+    if not full_name or not phone or not restaurant_name or not locality:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Owner name, phone, restaurant name, and locality are required.",
+        )
+
+    now = datetime.now(timezone.utc).isoformat()
+    user_id = str(uuid4())
+    membership_id = str(uuid4())
+    base_slug = _slugify_restaurant_name(restaurant_name)
+
+    with get_connection() as conn:
+        existing = conn.execute(
+            "SELECT id FROM users WHERE LOWER(email) = ?", (email,)
+        ).fetchone()
+        if existing is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An account with this email already exists.",
+            )
+
+        slug = base_slug
+        restaurant_id = f"rest-{base_slug}"
+        if conn.execute(
+            "SELECT id FROM restaurants WHERE slug = ? OR id = ?",
+            (slug, restaurant_id),
+        ).fetchone():
+            suffix = uuid4().hex[:6]
+            slug = f"{base_slug}-{suffix}"
+            restaurant_id = f"rest-{slug}"
+
+        conn.execute(
+            """
+            INSERT INTO restaurants (
+                id, name, slug, cuisine_tags_json, rating, rating_count,
+                delivery_time_mins, cost_for_two, distance_base_km, lat, lng,
+                locality, offer_text, is_pure_veg, fssai_license, hero_theme,
+                image_url, is_open, credited_balance, commission_rate_pct, prep_sla_mins
+            )
+            VALUES (?, ?, ?, ?, 4.5, 0, 30, ?, 2.5, 12.9716, 77.6412, ?, '', ?, ?, 'vermilion-tiffin', '', 1, 0, 18.0, 20)
+            """,
+            (
+                restaurant_id,
+                restaurant_name,
+                slug,
+                json.dumps(cuisine_tags),
+                payload.cost_for_two,
+                locality,
+                int(payload.is_pure_veg),
+                fssai_license,
+            ),
+        )
+        conn.execute(
+            """
+            INSERT INTO users (
+                id, email, full_name, phone, password_hash, account_type, is_active,
+                auth_provider, avatar_url, email_verified, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, 'RESTAURANT', 1, 'PASSWORD', '', 0, ?, ?)
+            """,
+            (user_id, email, full_name, phone, hash_password(payload.password), now, now),
+        )
+        conn.execute(
+            """
+            INSERT INTO restaurant_memberships (
+                id, user_id, restaurant_id, membership_role, station_label,
+                is_active, created_by_user_id, created_at, updated_at
+            )
+            VALUES (?, ?, ?, 'OWNER', 'Owner Desk', 1, ?, ?, ?)
+            """,
+            (membership_id, user_id, restaurant_id, user_id, now, now),
+        )
+
+    invalidate_catalog_cache()
+    invalidate_user_cache(user_id)
+    auth_user = AuthenticatedUser(
+        id=UUID(user_id),
+        email=email,
+        account_type=AccountType.RESTAURANT,
+        is_active=True,
+    )
+    user_agent, ip_address = _extract_client_meta(request)
+    access_token, session_info = create_session(
+        auth_user,
+        auth_method="PASSWORD",
+        user_agent=user_agent,
+        ip_address=ip_address,
+    )
+    return AuthTokenResponse(
+        access_token=access_token,
+        session=SessionInfoResponse(**session_info),
+        user=_build_user_response(
+            user_id=user_id,
+            email=email,
+            full_name=full_name,
+            phone=phone,
+            account_type=AccountType.RESTAURANT,
             auth_provider="PASSWORD",
             avatar_url="",
             email_verified=False,

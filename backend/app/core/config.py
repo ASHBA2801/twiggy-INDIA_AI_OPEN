@@ -80,6 +80,9 @@ class Settings:
     mcp_llm_timeout_seconds: float = float(
         os.getenv("MCP_LLM_TIMEOUT_SECONDS", "20.0")
     )
+    # Razorpay Test Payments Portal configuration (optional; falls back to built-in test portal)
+    razorpay_key_id: str = os.getenv("RAZORPAY_KEY_ID", "")
+    razorpay_key_secret: str = os.getenv("RAZORPAY_KEY_SECRET", "")
     cors_origins: tuple[str, ...] = _parse_cors_origins(
         os.getenv(
             "TWIGGY_CORS_ORIGINS",

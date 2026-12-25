@@ -456,3 +456,57 @@ export interface CreateSupportTicketInput {
   subject?: string;
   description: string;
 }
+
+export type RazorpayMode = "RAZORPAY_TEST" | "TEST_PORTAL";
+
+export interface RazorpayConfigResponse {
+  gateway: string;
+  mode: RazorpayMode;
+  key_id: string | null;
+  currency: string;
+  test_mode: boolean;
+  live_api_configured: boolean;
+  test_instruments: {
+    upi_success: string;
+    upi_failure: string;
+    card_number: string;
+    card_expiry: string;
+    card_cvv: string;
+  };
+}
+
+export interface RazorpayCreateOrderResponse {
+  transaction_id: string;
+  mode: RazorpayMode;
+  key_id: string | null;
+  razorpay_order_id: string;
+  amount_paise: number;
+  amount_rupees: number;
+  currency: string;
+  restaurant_name: string;
+  receipt: string;
+}
+
+export interface RazorpayTransaction {
+  id: string;
+  user_id: string;
+  order_id: string | null;
+  gateway: string;
+  mode: RazorpayMode;
+  razorpay_order_id: string;
+  razorpay_payment_id: string | null;
+  amount_paise: number;
+  amount_rupees: number;
+  currency: string;
+  payment_method: string;
+  status: "CREATED" | "PAID" | "FAILED" | "CANCELLED";
+  failure_reason: string;
+  created_at: string;
+  verified_at: string | null;
+  updated_at: string;
+}
+
+export interface RazorpayVerifyResponse {
+  transaction: RazorpayTransaction;
+  order: CustomerOrder;
+}

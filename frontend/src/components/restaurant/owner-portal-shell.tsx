@@ -6,7 +6,6 @@ import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
 import { apiFetch } from "@/lib/api";
 import { AdminNavLink } from "@/components/admin/admin-nav-link";
-import { WorkspaceSwitcher } from "@/components/workspace/workspace-switcher";
 import { MorningStockModal } from "@/components/restaurant/morning-stock-modal";
 import { RestaurantGeniePanel } from "@/components/restaurant/restaurant-genie-panel";
 import {
@@ -196,7 +195,6 @@ export function OwnerPortalShell({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="restaurant-topbar-actions">
-          <WorkspaceSwitcher />
           <AdminNavLink />
           <button
             type="button"

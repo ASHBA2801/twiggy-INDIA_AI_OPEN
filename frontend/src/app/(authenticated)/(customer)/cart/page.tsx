@@ -6,8 +6,9 @@ import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/hooks/use-auth";
 import { useCart } from "@/providers/cart-provider";
-import type { CustomerOrder } from "@/types/customer";
+import type { CustomerOrder, RazorpayCreateOrderResponse } from "@/types/customer";
 import { MapPinIcon } from "@/components/customer/icons";
+import { RazorpayCheckoutModal } from "@/components/customer/razorpay-checkout-modal";
 
 const AVAILABLE_COUPONS = [
   { code: "TWIGGY50", desc: "Flat ₹50 off on orders above ₹199" },
@@ -28,7 +29,7 @@ const DISH_ALLERGEN_QUICK_CHIPS = [
 ];
 
 export default function CartPage() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const router = useRouter();
   const {
     cart,
@@ -48,7 +49,8 @@ export default function CartPage() {
   const [itemAllergenDrafts, setItemAllergenDrafts] = useState<Record<string, string>>({});
   const [expandedAllergenItems, setExpandedAllergenItems] = useState<Record<string, boolean>>({});
   const [savingAllergenItem, setSavingAllergenItem] = useState<string | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState<"UPI" | "CARD" | "COD">("UPI");
+  const [paymentMethod, setPaymentMethod] = useState<"UPI" | "CARD" | "COD" | "RAZORPAY">("UPI");
+  const [razorpaySession, setRazorpaySession] = useState<RazorpayCreateOrderResponse | null>(null);
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -119,6 +121,21 @@ export default function CartPage() {
       for (const item of cart.items) {
         const val = itemAllergenDrafts[item.menu_item_id] ?? item.allergen_note ?? "";
         orderNotes[item.menu_item_id] = val.trim();
+      }
+      if (paymentMethod === "RAZORPAY") {
+        const rzpOrder = await apiFetch<RazorpayCreateOrderResponse>(
+          "/api/payments/razorpay/create-order",
+          {
+            method: "POST",
+            token,
+            body: JSON.stringify({
+              address_id: selectedAddress.id,
+              item_allergen_notes: orderNotes,
+            }),
+          },
+        );
+        setRazorpaySession(rzpOrder);
+        return;
       }
       const order = await apiFetch<CustomerOrder>("/api/customer/orders", {
         method: "POST",
@@ -569,18 +586,31 @@ export default function CartPage() {
             </div>
 
             <div style={{ marginTop: 14 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>
-                Payment Method (Simulated payment — gateway planned)
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
+                <div style={{ fontSize: 13, fontWeight: 700 }}>
+                  Payment Method
+                </div>
+                <Link href="/payments" style={{ fontSize: 12, fontWeight: 700, color: "var(--brand)" }}>
+                  Razorpay Test Portal →
+                </Link>
               </div>
-              <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
-                {(["UPI", "CARD", "COD"] as const).map((m) => (
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
+                {(
+                  [
+                    { id: "UPI", label: "UPI" },
+                    { id: "CARD", label: "CARD" },
+                    { id: "COD", label: "COD" },
+                    { id: "RAZORPAY", label: "Razorpay Test" },
+                  ] as const
+                ).map((m) => (
                   <button
-                    key={m}
+                    key={m.id}
                     type="button"
-                    className={`chip${paymentMethod === m ? " active" : ""}`}
-                    onClick={() => setPaymentMethod(m)}
+                    data-testid={`payment-method-${m.id}`}
+                    className={`chip${paymentMethod === m.id ? " active" : ""}`}
+                    onClick={() => setPaymentMethod(m.id)}
                   >
-                    {m}
+                    {m.label}
                   </button>
                 ))}
               </div>
@@ -592,12 +622,37 @@ export default function CartPage() {
                 onClick={() => void handlePlaceOrder()}
                 style={{ width: "100%", minHeight: 48 }}
               >
-                {placing ? "Placing order…" : `Place Order · ₹${cart.bill.grand_total}`}
+                {placing
+                  ? "Starting checkout…"
+                  : paymentMethod === "RAZORPAY"
+                    ? `Pay via Razorpay Test · ₹${cart.bill.grand_total}`
+                    : `Place Order · ₹${cart.bill.grand_total}`}
               </button>
             </div>
           </section>
         </div>
       </div>
+
+      {razorpaySession && token && (
+        <RazorpayCheckoutModal
+          token={token}
+          orderSession={razorpaySession}
+          customerName={user?.fullName}
+          customerEmail={user?.email}
+          customerPhone={user?.phone}
+          onSuccess={(order, paymentId) => {
+            setRazorpaySession(null);
+            void refreshCart().then(() => {
+              showToast(`Payment ${paymentId} verified! Order ${order.id} placed.`);
+              router.push(`/orders/${order.id}`);
+            });
+          }}
+          onClose={(msg) => {
+            setRazorpaySession(null);
+            if (msg) setError(msg);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -167,6 +167,25 @@ function RegisterPageInner() {
             Sign in
           </Link>
         </p>
+
+        <div
+          className="muted-copy"
+          style={{
+            fontSize: 12.5,
+            textAlign: "center",
+            paddingTop: 10,
+            borderTop: "1px solid var(--border)",
+          }}
+        >
+          Partner registration:{" "}
+          <Link href="/register/restaurant-owner" style={{ color: "var(--brand)", fontWeight: 600 }}>
+            Restaurant Owner
+          </Link>
+          {" · "}
+          <Link href="/register/delivery-partner" style={{ color: "var(--brand)", fontWeight: 600 }}>
+            Delivery Partner
+          </Link>
+        </div>
       </section>
     </main>
   );

@@ -733,3 +733,78 @@ export interface AdminOrderDetail {
   review: AdminOrderReviewNote | null;
   complaints: AdminOrderComplaintNote[];
 }
+
+export interface AdminTrackingPoint {
+  lat: number;
+  lng: number;
+}
+
+export interface AdminTrackingTimelineStep {
+  status: string;
+  label: string;
+  description: string;
+  completed: boolean;
+  current: boolean;
+}
+
+export interface AdminTrackedOrder {
+  order_id: string;
+  invoice_number: string;
+  status: AdminOrderStatus;
+  dispatch_status: string;
+  waitlist_reason: string;
+  customer_name: string;
+  customer_phone: string;
+  drop_area: string;
+  drop_address: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  restaurant_locality: string;
+  handler_name: string | null;
+  handler_station: string | null;
+  delivery_partner_id: string | null;
+  delivery_partner_name: string | null;
+  delivery_partner_vehicle: string | null;
+  delivery_partner_phone: string | null;
+  delivery_partner_availability: string | null;
+  item_count: number;
+  grand_total: number;
+  payment_method: string;
+  placed_at: string;
+  packed_at: string | null;
+  ready_at: string | null;
+  picked_up_at: string | null;
+  delivered_at: string | null;
+  estimated_delivery_mins: number;
+  elapsed_mins: number | null;
+  eta_minutes: number;
+  sla_status: string;
+  progress_pct: number;
+  stage_label: string;
+  stage_description: string;
+  package_tracking_live: boolean;
+  restaurant_lat: number;
+  restaurant_lng: number;
+  customer_lat: number;
+  customer_lng: number;
+  rider_lat: number;
+  rider_lng: number;
+  rider_location_updated_at: string | null;
+  route_polyline: AdminTrackingPoint[];
+  timeline: AdminTrackingTimelineStep[];
+}
+
+export interface AdminOrderTrackingSummary {
+  active_count: number;
+  kitchen_stage_count: number;
+  ready_for_pickup_count: number;
+  in_transit_count: number;
+  unassigned_count: number;
+  delayed_count: number;
+  on_track_count: number;
+}
+
+export interface AdminOrderTrackingResponse {
+  summary: AdminOrderTrackingSummary;
+  orders: AdminTrackedOrder[];
+}
