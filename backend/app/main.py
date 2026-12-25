@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.agent.router import router as genie_router
 from app.agent.restaurant_router import router as restaurant_genie_router
+from app.agent.voice import router as genie_voice_router
 from app.core.cache import NO_STORE_HEADERS
 from app.core.config import settings
 from app.database.db import init_db
@@ -82,6 +83,7 @@ def create_app() -> FastAPI:
     app.include_router(support_router, prefix=settings.api_prefix)
     app.include_router(genie_router, prefix=settings.api_prefix)
     app.include_router(restaurant_genie_router, prefix=settings.api_prefix)
+    app.include_router(genie_voice_router, prefix=settings.api_prefix)
     app.include_router(mcp_router, prefix=settings.api_prefix)
 
     return app

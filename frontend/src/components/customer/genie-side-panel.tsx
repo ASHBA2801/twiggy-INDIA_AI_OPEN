@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useGenie } from "@/providers/genie-provider";
 import { useCart } from "@/providers/cart-provider";
+import { useGenieVoice } from "@/hooks/use-genie-voice";
 import type { GenieDishRecommendation, GeniePendingAction } from "@/types/customer";
 import {
   BikeIcon,
@@ -333,6 +334,7 @@ export function GenieSidePanel({ variant = "docked" }: { variant?: "docked" | "p
   const { cart } = useCart();
   const [draft, setDraft] = useState("");
   const [showPromptTray, setShowPromptTray] = useState(false);
+  const voice = useGenieVoice((text) => setDraft((previous) => [previous, text].filter(Boolean).join(" ")), variant === "page" || isPanelOpen);
   const feedEndRef = useRef<HTMLDivElement | null>(null);
 
   const isConversationActive = messages.length > 1;
@@ -569,6 +571,7 @@ export function GenieSidePanel({ variant = "docked" }: { variant?: "docked" | "p
                     )}
                     <div className={`genie-msg-bubble ${msg.role}`}>
                       <div className="genie-msg-text">{msg.content}</div>
+                      {msg.role === "assistant" && <button type="button" onClick={() => voice.speak(msg.content)} aria-label="Read response aloud" title="Read aloud">🔊</button>}
 
                       {msg.appliedFilters && msg.appliedFilters.length > 0 && (
                         <div className="genie-applied-strip">
@@ -707,6 +710,8 @@ export function GenieSidePanel({ variant = "docked" }: { variant?: "docked" | "p
         )}
 
         {/* 5. Capsule Composer (strictly ONE <input> inside genie-side-panel) */}
+        {voice.error && <p role="status">{voice.error}</p>}
+        <button type="button" aria-pressed={voice.cloud} onClick={() => voice.setCloud(!voice.cloud)} disabled={voice.listening}>Cloud voice: {voice.cloud ? "on" : "off"}. Cloud recording sends audio to Gemini; speech playback may send text to Gemini if browser playback fails.</button>
         <form className="genie-composer-bar" onSubmit={(e) => void handleSubmit(e)}>
           {isConversationActive && (
             <button
@@ -719,6 +724,7 @@ export function GenieSidePanel({ variant = "docked" }: { variant?: "docked" | "p
               <SparkleIcon size={15} />
             </button>
           )}
+          <button type="button" onClick={voice.toggleListening} aria-label={voice.listening ? "Stop recording" : "Speak message"} title={voice.listening ? "Stop recording" : "Speak message"}>{voice.listening ? "⏹" : "🎤"}</button>
           <label htmlFor={`genie-input-${variant}`} className="sr-only">
             Ask Genie
           </label>

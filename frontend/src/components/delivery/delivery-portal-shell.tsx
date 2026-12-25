@@ -1,5 +1,7 @@
 "use client";
 
+import { PortalPersonalGenie } from "@/components/customer/portal-personal-genie";
+
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -106,7 +108,7 @@ export function DeliveryPortalShell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main className="portal-main">{children}</main>
+      <main className="portal-main">{children}<PortalPersonalGenie /></main>
 
       <nav className="delivery-bottom-nav" aria-label="Delivery mobile navigation">
         {NAV_ITEMS.map((item) => {

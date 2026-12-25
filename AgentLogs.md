@@ -1042,3 +1042,20 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
   - `README.md`, `ARCHITECTURE.md`, `AgentLogs.md` — setup, architecture, and change record.
 - **Verification:** Backend `python -m pytest tests` — 144 passed on isolated SQLite; targeted 12 passed after timing-sensitive test clock correction. Provider HTTP was mocked. `git diff --check` passed. Frontend `npm run typecheck` passed; `node --test tests/*.test.mjs` passed 6/6. `npm test` failed under Node 24 because the directory argument is treated as a module (existing issue). Frontend `npm run build` passed (37 pages). Chromium production smoke passed on isolated SQLite for signed-out and non-admin denial, admin link, health, user search/deactivation/session revocation/reactivation, reviews filter, complaint timeline/status, agent/provider switches, key save/remove/reset, and 390px mobile.
 - **Notes / Open Items:** PostgreSQL migration not live-tested. Existing Starlette/httpx TestClient deprecation warning. A completely unavailable database can block authentication before admin health is reached; a metrics query failure after authorization reports degraded health.
+
+## [2026-12-25 UTC] Personal Genie voice across workspaces
+- **Summary:** Added browser speech recognition and playback to personal Genie, with Gemini cloud transcription and speech fallback; added voice to the scoped restaurant Genie and exposed personal Genie in the delivery workspace. Transcripts remain editable before sending.
+- **Files Created:**
+  - `backend/app/agent/voice.py` — authenticated, bounded Gemini transcription and TTS routes using managed Gemini credentials and agent/provider controls.
+  - `backend/tests/test_genie_voice.py` — authentication, validation, controls, mocked transcription and PCM/WAV tests.
+  - `frontend/src/hooks/use-genie-voice.ts` — browser recognition/synthesis, opt-in cloud recording and cloud speech fallback.
+  - `frontend/src/components/customer/portal-personal-genie.tsx` — labeled personal Genie entry for non-customer workspaces.
+  - `frontend/tests/genie-voice.test.mjs` — verifies scoped restaurant Genie and personal delivery Genie entries.
+- **Files Modified:**
+  - `backend/app/main.py` — mounts voice router.
+  - `frontend/src/components/customer/genie-side-panel.tsx` — voice controls, cloud disclosure, and response playback.
+  - `frontend/src/components/restaurant/restaurant-genie-panel.tsx` — voice controls for scoped restaurant Genie; `frontend/src/components/delivery/delivery-portal-shell.tsx` — personal Genie access.
+  - `README.md`, `ARCHITECTURE.md` — voice usage, provider behavior, limitations and catalog.
+  - `AgentLogs.md` — this entry.
+- **Verification:** Backend `.venv/bin/python -m pytest tests` with temporary `TWIGGY_SECRET_KEY` passed 160 tests on latest main (one Starlette deprecation warning). `npm run typecheck` passed; `npm run build` passed. `npm test` fails because Node 24 does not accept the directory argument; `node --test tests/*.test.mjs` passed 7 tests (existing module-type warning). `git diff --check` passed.
+- **Notes / Open Items:** Gemini API calls are mocked; actual provider model access, microphone permissions, browser speech behavior, and live playback were not tested. Browser speech services may process audio remotely. Cloud recording requires explicit selection and is limited to 60 seconds/3 MB. Pre-existing unrelated auth changes remain uncommitted.

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
+import { useGenieVoice } from "@/hooks/use-genie-voice";
 import { useAuth } from "@/hooks/use-auth";
 import type {
   RestaurantGenieCard,
@@ -211,6 +212,7 @@ export function RestaurantGeniePanel({
   const [overview, setOverview] = useState<RestaurantGenieOverview | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
+  const voice = useGenieVoice((text) => setInput((previous) => [previous, text].filter(Boolean).join(" ")), isOpen);
   const [sending, setSending] = useState(false);
   const [providerUsed, setProviderUsed] = useState<string | undefined>(undefined);
   const [fallbackTriggered, setFallbackTriggered] = useState(false);
@@ -471,6 +473,7 @@ export function RestaurantGeniePanel({
                     className={`genie-msg-bubble ${msg.role}${msg.isError ? " is-error" : ""}`}
                   >
                     <div className="genie-msg-text">{msg.content}</div>
+                    {msg.role === "assistant" && <button type="button" onClick={() => voice.speak(msg.content)} aria-label="Read response aloud">🔊</button>}
                     {msg.cards && msg.cards.length > 0 && (
                       <div className="restaurant-genie-card-grid">
                         {msg.cards.map((card, i) => (
@@ -516,7 +519,10 @@ export function RestaurantGeniePanel({
           <div ref={endRef} />
         </div>
 
+        {voice.error && <p role="status">{voice.error}</p>}
+        <button type="button" aria-pressed={voice.cloud} onClick={() => voice.setCloud(!voice.cloud)} disabled={voice.listening}>Cloud voice: {voice.cloud ? "on" : "off"}. Cloud recording sends audio to Gemini; speech playback may send text to Gemini if browser playback fails.</button>
         <form className="genie-composer restaurant-genie-composer" onSubmit={handleSubmit}>
+          <button type="button" onClick={voice.toggleListening} disabled={agentDisabled} aria-label={voice.listening ? "Stop recording" : "Speak message"}>{voice.listening ? "⏹" : "🎤"}</button>
           <input
             ref={inputRef}
             type="text"
