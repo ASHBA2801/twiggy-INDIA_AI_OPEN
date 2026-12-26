@@ -405,3 +405,100 @@ class TwiggyAdminMCPServer(TwiggyMCPServer):
 
 
 admin_mcp_server = TwiggyAdminMCPServer()
+
+
+class _BaseCrmMCPServer(TwiggyMCPServer):
+    server_name: str = ""
+    instructions: str = ""
+
+    def _get_specs_and_exec(self):
+        raise NotImplementedError
+
+    def _handle_single(self, user: Any, message: Any) -> dict[str, Any] | None:
+        if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
+            req_id = message.get("id") if isinstance(message, dict) else None
+            return jsonrpc_error(req_id, ERR_INVALID_REQUEST, "Expected JSON-RPC 2.0 object.")
+
+        method, req_id = message.get("method"), message.get("id")
+        if not isinstance(method, str) or not method:
+            return jsonrpc_error(req_id, ERR_INVALID_REQUEST, "Missing method name.")
+        if method.startswith("notifications/") or "id" not in message:
+            return None
+        params = message.get("params") or {}
+        if not isinstance(params, dict):
+            return jsonrpc_error(req_id, ERR_INVALID_PARAMS, "Params must be a JSON object.")
+
+        if method == "initialize":
+            requested = str(params.get("protocolVersion") or "").strip()
+            negotiated = (
+                requested if requested in SUPPORTED_MCP_PROTOCOL_VERSIONS
+                else DEFAULT_MCP_PROTOCOL_VERSION
+            )
+            return jsonrpc_result(
+                req_id,
+                {
+                    "protocolVersion": negotiated,
+                    "capabilities": {"tools": {"listChanged": False}},
+                    "serverInfo": {"name": self.server_name, "version": MCP_SERVER_VERSION},
+                    "instructions": self.instructions,
+                },
+            )
+        if method == "ping":
+            return jsonrpc_result(req_id, {})
+
+        specs, executor = self._get_specs_and_exec()
+        if method == "tools/list":
+            return jsonrpc_result(req_id, {"tools": [spec.to_mcp_dict() for spec in specs]})
+
+        if method == "tools/call":
+            name, args = params.get("name"), params.get("arguments")
+            if not isinstance(name, str) or not name or (args is not None and not isinstance(args, dict)):
+                return jsonrpc_error(
+                    req_id, ERR_INVALID_PARAMS, "tools/call requires a name and object arguments."
+                )
+            try:
+                data = executor(user, name, args or {})
+                return _restaurant_tool_result(req_id, data, is_error=False)
+            except MCPToolUnauthorizedError as exc:
+                return jsonrpc_error(req_id, ERR_UNAUTHORIZED_TOOL, exc.message)
+            except MCPToolExecutionError as exc:
+                return _restaurant_tool_result(
+                    req_id, {"error": exc.message, "code": exc.code}, is_error=True
+                )
+            except Exception as exc:
+                return jsonrpc_error(
+                    req_id, ERR_INTERNAL, f"Internal MCP server error: {type(exc).__name__}"
+                )
+        return jsonrpc_error(req_id, ERR_METHOD_NOT_FOUND, f"Method '{method}' not found.")
+
+
+class TwiggyCrmAgentMCPServer(_BaseCrmMCPServer):
+    server_name = "twiggy-crm-agent-mcp"
+    instructions = (
+        "Twiggy Customer Relationship Agent MCP Server. Use tools to inspect support queues, "
+        "track missing or cancelled orders, register formal behaviour complaints (confirm=true), "
+        "escalate to the CRM Manager (confirm=true), and resolve conversations (confirm=true)."
+    )
+
+    def _get_specs_and_exec(self):
+        from app.mcp.crm_tools import CRM_AGENT_TOOL_SPECS, execute_crm_agent_tool
+
+        return CRM_AGENT_TOOL_SPECS, execute_crm_agent_tool
+
+
+class TwiggyCrmManagerMCPServer(_BaseCrmMCPServer):
+    server_name = "twiggy-crm-manager-mcp"
+    instructions = (
+        "Twiggy Customer Relationship Manager MCP Server. Oversee all agent queries, manage "
+        "Customer Relationship Agent accounts, reassign queries, search legal counsel options, "
+        "and create legal assistance referrals. Always confirm before passing confirm=true."
+    )
+
+    def _get_specs_and_exec(self):
+        from app.mcp.crm_tools import CRM_MANAGER_TOOL_SPECS, execute_crm_manager_tool
+
+        return CRM_MANAGER_TOOL_SPECS, execute_crm_manager_tool
+
+
+crm_agent_mcp_server = TwiggyCrmAgentMCPServer()
+crm_manager_mcp_server = TwiggyCrmManagerMCPServer()

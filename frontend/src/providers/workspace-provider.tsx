@@ -50,6 +50,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       pathname === "/restaurant" || pathname.startsWith("/restaurant/");
     const isDeliveryPath =
       pathname === "/delivery" || pathname.startsWith("/delivery/");
+    const isSupportAgentPath =
+      pathname === "/support-agent" || pathname.startsWith("/support-agent/");
+    const isSupportManagerPath =
+      pathname === "/support-manager" || pathname.startsWith("/support-manager/");
     const isCustomerPath =
       pathname === "/restaurants" ||
       pathname.startsWith("/restaurants/") ||
@@ -57,15 +61,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       pathname.startsWith("/orders/") ||
       pathname === "/cart" ||
       pathname === "/profile" ||
+      pathname === "/support" ||
       pathname === "/genie";
 
     const fromPath: WorkspaceType | null = isRestaurantPath
       ? "RESTAURANT"
       : isDeliveryPath
         ? "DELIVERY"
-        : isCustomerPath
-          ? "CUSTOMER"
-          : null;
+        : isSupportAgentPath
+          ? "SUPPORT_AGENT"
+          : isSupportManagerPath
+            ? "SUPPORT_MANAGER"
+            : isCustomerPath
+              ? "CUSTOMER"
+              : null;
     if (fromPath && allowedWorkspaces.includes(fromPath)) setActive(fromPath);
   }, [pathname, allowedWorkspaces]);
 

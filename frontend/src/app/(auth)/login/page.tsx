@@ -13,6 +13,8 @@ const DEMO_ACCOUNTS = [
   { role: "Restaurant Owner", email: "owner.dakshin@twiggy.local" },
   { role: "Kitchen Handler", email: "handler.kiran@twiggy.local" },
   { role: "Delivery Partner", email: "partner.karthik@twiggy.local" },
+  { role: "Relationship Manager", email: "crm.manager@twiggy.local" },
+  { role: "Relationship Agent", email: "crm.agent1@twiggy.local" },
   { role: "Platform Admin", email: "admin@twiggy.local" },
 ] as const;
 
@@ -89,6 +91,12 @@ function LoginPageInner() {
       } else if (user.accountType === "DELIVERY_PARTNER") {
         window.localStorage.setItem(`twiggy:last_workspace:${user.id}`, "DELIVERY");
         router.push("/delivery/dashboard");
+      } else if (user.accountType === "CUSTOMER_RELATIONSHIP_AGENT") {
+        window.localStorage.setItem(`twiggy:last_workspace:${user.id}`, "SUPPORT_AGENT");
+        router.push("/support-agent");
+      } else if (user.accountType === "CUSTOMER_RELATIONSHIP_MANAGER") {
+        window.localStorage.setItem(`twiggy:last_workspace:${user.id}`, "SUPPORT_MANAGER");
+        router.push("/support-manager");
       } else {
         window.localStorage.setItem(`twiggy:last_workspace:${user.id}`, "CUSTOMER");
         let isAdmin = false;

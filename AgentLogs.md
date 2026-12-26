@@ -17,6 +17,38 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-26 14:00 IST] Customer Relationship Agent & Manager Roles, AI-First Support Chat, Separate MCP Servers & Built-In Genie Assistants
+
+- **Summary:** Implemented the complete CRM support hierarchy while preserving strict RBAC and deny-by-default invariants (except `DELIVERY_PARTNER` and `CUSTOMER`, no other role has Customer Portal access; no public registration for CRM roles; only Platform Admin creates Managers; both Platform Admin and CRM Manager create/manage Agents):
+  1. **Core RBAC & Permissions:** Added `AccountType.CUSTOMER_RELATIONSHIP_AGENT` and `CUSTOMER_RELATIONSHIP_MANAGER`, `WorkspaceType.SUPPORT_AGENT` and `SUPPORT_MANAGER`, `support_agent:*` / `support_manager:*` permissions, and `require_crm_agent(allow_manager=...)` / `require_crm_manager()` dependencies (mirrored on frontend in `types/{auth,workspace,permissions}.ts`).
+  2. **Database Migration & Seed Data:** Added `backend/migrations/20261226_150000_crm_support_roles.sql` and updated `db.py` (`users.account_type`, `order_support_tickets` formal-complaint categories/resolutions/target columns, `support_ticket_events.actor_type`, plus new `support_conversations`, `support_conversation_messages`, `crm_legal_referrals`, and `crm_mcp_tokens` tables). Seeded `crm.manager@twiggy.local` (`Ananya Rao`), `crm.agent1@twiggy.local` (`Vikram Nair`), `crm.agent2@twiggy.local` (`Meenakshi Iyer`), and sample escalated conversation `CONV-SEED-001`.
+  3. **AI-First Support Chat & CRM Module (`backend/app/modules/crm/`):** Added **Speak with Customer Support** button and `SupportChatDrawer` on `/support`. Conversations start in `AI_ACTIVE`; asking for human/customer support 2+ times (`CUSTOMER_REQUESTED_MULTIPLE_TIMES`) or unintelligible/ambiguous queries (`AI_UNABLE_TO_UNDERSTAND`) auto-escalate to the least-loaded active `CUSTOMER_RELATIONSHIP_AGENT` with internal notes hidden from customers. Built Agent endpoints (queue, claim, reply/internal note, escalate/legal flag, resolve, missing/cancelled/active order investigation, formal complaints against restaurants or delivery partners) and Manager endpoints (overview & agent workload, all-agent query tracking & reassignment, agent CRUD, legal counsel directory & legal referrals).
+  4. **Separate MCP Tokens, Tools & Servers:** Added `crm_tokens.py` (`twg_cra_*` / `twg_crm_*` revocable credentials re-checking live `is_active` and `account_type == role_at_issue`), `crm_tools.py` (8 agent tools, 10 manager tools, confirm-gated mutations), `TwiggyCrmAgentMCPServer` and `TwiggyCrmManagerMCPServer` in `protocol.py`, mounted at `/api/mcp/crm/{agent,manager}` and `/api/mcp/crm/{agent,manager}/connect/{mcp_token}`.
+  5. **Separate Built-In Genie Assistants:** Added `backend/app/agent/crm_router.py` (`/api/crm/{agent,manager}/genie/{overview,chat}`) reusing each role's MCP tools, enforcing confirm gating and the `genie` `503` kill-switch.
+  6. **Frontend Portals & Admin Integration:** Built `/support-agent` (`CrmAgentConsole`), `/support-manager` (`CrmManagerConsole`), shared `CrmGeniePanel`, `CrmMcpConnections`, `crm.module.css`, and `types/crm.ts`. Updated `/login` (routing & demo drawer), `WorkspaceGuard`, `WorkspaceProvider`, and Admin Users UI (`admin-operations.tsx`, `admin-user-dialogs.tsx`) so Admin can filter and create both CRM roles.
+- **Files Created:**
+  - `backend/migrations/20261226_150000_crm_support_roles.sql`
+  - `backend/app/modules/crm/{__init__,schemas,service,router}.py`
+  - `backend/app/mcp/{crm_tokens,crm_tools}.py`
+  - `backend/app/agent/crm_router.py`
+  - `backend/tests/test_crm_support_roles.py`
+  - `frontend/src/types/crm.ts`
+  - `frontend/src/components/customer/support-chat-drawer.tsx`
+  - `frontend/src/components/crm/{crm.module.css,crm-genie-panel.tsx,crm-mcp-connections.tsx,crm-agent-console.tsx,crm-manager-console.tsx}`
+  - `frontend/src/app/(authenticated)/support-agent/page.tsx`
+  - `frontend/src/app/(authenticated)/support-manager/page.tsx`
+- **Files Modified:**
+  - `backend/app/core/{permissions,authorization}.py`, `backend/app/database/{db,seed}.py`, `backend/app/modules/support/service.py`, `backend/app/modules/admin/router.py`, `backend/app/mcp/{protocol,router}.py`, `backend/app/main.py`
+  - `backend/tests/{test_workspace_access,test_permissions,test_mcp_authorization}.py`
+  - `frontend/src/types/{auth,workspace,permissions}.ts`, `frontend/src/providers/workspace-provider.tsx`, `frontend/src/components/workspace/workspace-guard.tsx`, `frontend/src/app/(auth)/login/page.tsx`, `frontend/src/app/(authenticated)/(customer)/support/page.tsx`, `frontend/src/components/admin/{admin-operations,admin-user-dialogs}.tsx`, `frontend/tests/workspace-access.test.mjs`, `ARCHITECTURE.md`
+- **Verification:**
+  - `backend`: `python scripts/db.py migrate; python scripts/db.py seed` → applied `20261226_150000_crm_support_roles.sql` and seeded idempotently (`exit 0`).
+  - `backend`: `$env:PYTHONUTF8="1"; python -m pytest tests/test_crm_support_roles.py tests/test_workspace_access.py tests/test_permissions.py tests/test_mcp_authorization.py tests/test_support_tickets.py tests/test_admin.py -v` → 123 passed, 4 failed (caused by unintended edit inside `create_admin_delivery_partner` in `admin/router.py`). Fixed `admin/router.py` line 888 and re-ran `python -m pytest tests/test_admin.py tests/test_google_auth_sessions_cache.py -v` → **18 passed in 55.53s (`exit 0`)**.
+  - `frontend`: `npm test` → **7 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **0 errors**; `npm run build` → **43/43 static pages generated**, including `/support`, `/support-agent`, and `/support-manager` (`exit 0`).
+- **Notes / Open Items:**
+  - Existing unrelated modifications in `MCP_CONNECT_GUIDE.md` (if present) were left untouched and unstaged.
+  - Note: in `admin/router.py`, `create_admin_user` now skips `customer_profiles` for non-customer/non-delivery roles while `create_admin_delivery_partner` keeps inserting `customer_profiles` as designed.
+
 ## [2026-12-26 13:27 IST] Admin Separate `/admin/orders` Page, Custom Admin MCP Tools & Built-In Admin Genie Assistant
 
 - **Summary:** Implemented all three requested Admin Console upgrades while keeping deny-by-default allowlist authorization (`TWIGGY_ADMIN_USER_IDS` + active session or revocable `twg_amcp_*` token) and the FastAPI modular monolith:

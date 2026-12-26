@@ -304,10 +304,11 @@ def create_admin_user(
                 now,
             ),
         ).fetchone()
-        conn.execute(
-            "INSERT INTO customer_profiles (user_id, updated_at) VALUES (?, ?)",
-            (user_id, now),
-        )
+        if payload.account_type in (AccountType.CUSTOMER, AccountType.DELIVERY_PARTNER):
+            conn.execute(
+                "INSERT INTO customer_profiles (user_id, updated_at) VALUES (?, ?)",
+                (user_id, now),
+            )
 
         if payload.account_type == AccountType.RESTAURANT and restaurant_id:
             default_station = (
@@ -502,6 +503,30 @@ def delete_admin_user(
         )
         conn.execute(
             "UPDATE restaurant_settlement_batches SET initiated_by_user_id = NULL WHERE initiated_by_user_id = ?",
+            (uid,),
+        )
+        conn.execute(
+            "UPDATE order_support_tickets SET filed_by_user_id = NULL WHERE filed_by_user_id = ?",
+            (uid,),
+        )
+        conn.execute(
+            "UPDATE order_support_tickets SET assigned_agent_id = NULL WHERE assigned_agent_id = ?",
+            (uid,),
+        )
+        conn.execute(
+            "UPDATE support_conversations SET assigned_agent_id = NULL WHERE assigned_agent_id = ?",
+            (uid,),
+        )
+        conn.execute(
+            "UPDATE support_conversations SET assigned_manager_id = NULL WHERE assigned_manager_id = ?",
+            (uid,),
+        )
+        conn.execute(
+            "UPDATE support_conversation_messages SET sender_user_id = NULL WHERE sender_user_id = ?",
+            (uid,),
+        )
+        conn.execute(
+            "UPDATE crm_legal_referrals SET created_by_manager_id = NULL WHERE created_by_manager_id = ?",
             (uid,),
         )
         conn.execute("DELETE FROM users WHERE id = ?", (uid,))

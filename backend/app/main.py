@@ -4,6 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.agent.admin_router import router as admin_genie_router
+from app.agent.crm_router import router as crm_genie_router
 from app.agent.router import router as genie_router
 from app.agent.restaurant_router import router as restaurant_genie_router
 from app.agent.voice import router as genie_voice_router
@@ -11,11 +12,16 @@ from app.core.cache import NO_STORE_HEADERS
 from app.core.config import settings
 from app.database.db import init_db
 from app.database.seed import seed_db
+from app.mcp.crm_tokens import (
+    agent_mcp_tokens_router as crm_agent_mcp_tokens_router,
+    manager_mcp_tokens_router as crm_manager_mcp_tokens_router,
+)
 from app.mcp.router import router as mcp_router
 from app.modules.admin.router import router as admin_router
 from app.modules.auth.router import router as auth_router
 from app.modules.cache.router import router as cache_router
 from app.modules.carts.router import router as carts_router
+from app.modules.crm.router import router as crm_router
 from app.modules.customers.router import router as customers_router
 from app.modules.delivery_partners.router import router as delivery_partner_router
 from app.modules.orders.router import router as orders_router
@@ -36,6 +42,7 @@ _NO_STORE_PREFIXES = (
     "/api/customer/genie",
     "/api/customer/mcp",
     "/api/customer/support",
+    "/api/crm/",
     "/api/restaurant/",
     "/api/delivery/",
 )
@@ -85,8 +92,12 @@ def create_app() -> FastAPI:
     app.include_router(orders_router, prefix=settings.api_prefix)
     app.include_router(payments_router, prefix=settings.api_prefix)
     app.include_router(support_router, prefix=settings.api_prefix)
+    app.include_router(crm_router, prefix=settings.api_prefix)
+    app.include_router(crm_agent_mcp_tokens_router, prefix=settings.api_prefix)
+    app.include_router(crm_manager_mcp_tokens_router, prefix=settings.api_prefix)
     app.include_router(genie_router, prefix=settings.api_prefix)
     app.include_router(admin_genie_router, prefix=settings.api_prefix)
+    app.include_router(crm_genie_router, prefix=settings.api_prefix)
     app.include_router(restaurant_genie_router, prefix=settings.api_prefix)
     app.include_router(genie_voice_router, prefix=settings.api_prefix)
     app.include_router(mcp_router, prefix=settings.api_prefix)

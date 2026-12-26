@@ -43,6 +43,13 @@ DEMO_ADMIN_ID = "88888888-8888-4888-8888-888888888888"
 DEMO_ADMIN_EMAIL = "admin@twiggy.local"
 DEMO_ADMIN_PASSWORD = "TwiggyPass123!"
 
+DEMO_CRM_MANAGER_ID = "99999999-9999-4999-8999-999999999901"
+DEMO_CRM_MANAGER_EMAIL = "crm.manager@twiggy.local"
+DEMO_CRM_AGENT_1_ID = "99999999-9999-4999-8999-999999999902"
+DEMO_CRM_AGENT_1_EMAIL = "crm.agent1@twiggy.local"
+DEMO_CRM_AGENT_2_ID = "99999999-9999-4999-8999-999999999903"
+DEMO_CRM_AGENT_2_EMAIL = "crm.agent2@twiggy.local"
+
 SEED_RESTAURANT_ID = "rest-vidyarthi-tiffin"
 
 
@@ -1635,6 +1642,8 @@ def seed_db() -> None:
         _seed_delivery_partner_data(conn, now)
         # Always run idempotent platform admin demo account seeding
         _seed_admin_demo_account(conn, now)
+        # Always run idempotent CRM manager & agent seeding (no customer portals)
+        _seed_crm_accounts_and_conversation(conn, now)
         _sync_picker_demo_passwords(conn, now)
         # Always run idempotent support tickets / complaints seeding for admin & owner portals
         _seed_support_tickets_data(conn, now)
@@ -1643,13 +1652,16 @@ def seed_db() -> None:
 
 
 def _sync_picker_demo_passwords(conn, now_iso: str) -> None:
-    """Reset only the five fixed demo-picker identities to the configured demo password."""
+    """Reset the fixed demo-picker identities (including CRM demo accounts) to the configured demo password."""
     accounts = (
         (DEMO_CUSTOMER_ID, DEMO_CUSTOMER_EMAIL, "CUSTOMER"),
         (DEMO_OWNER_ID, DEMO_OWNER_EMAIL, "RESTAURANT"),
         (DEMO_HANDLER_1_ID, DEMO_HANDLER_1_EMAIL, "RESTAURANT"),
         ("77777777-7777-4777-8777-777777777701", "partner.karthik@twiggy.local", "DELIVERY_PARTNER"),
         (DEMO_ADMIN_ID, DEMO_ADMIN_EMAIL, "CUSTOMER"),
+        (DEMO_CRM_MANAGER_ID, DEMO_CRM_MANAGER_EMAIL, "CUSTOMER_RELATIONSHIP_MANAGER"),
+        (DEMO_CRM_AGENT_1_ID, DEMO_CRM_AGENT_1_EMAIL, "CUSTOMER_RELATIONSHIP_AGENT"),
+        (DEMO_CRM_AGENT_2_ID, DEMO_CRM_AGENT_2_EMAIL, "CUSTOMER_RELATIONSHIP_AGENT"),
     )
     password = get_demo_password()
     for user_id, email, account_type in accounts:
@@ -2083,6 +2095,73 @@ def _seed_admin_demo_account(conn, now_iso: str) -> None:
             """,
             ("addr-demo-admin", DEMO_ADMIN_ID, now_iso),
         )
+
+
+def _seed_crm_accounts_and_conversation(conn, now_iso: str) -> None:
+    """Idempotently seed CRM Manager, two CRM Agents (no customer portals), and one sample escalated chat."""
+    demo_pw = get_demo_password()
+    crm_accounts = [
+        (DEMO_CRM_MANAGER_ID, DEMO_CRM_MANAGER_EMAIL, "Ananya Rao", "+91 98450 88001", "CUSTOMER_RELATIONSHIP_MANAGER"),
+        (DEMO_CRM_AGENT_1_ID, DEMO_CRM_AGENT_1_EMAIL, "Vikram Nair", "+91 98450 88002", "CUSTOMER_RELATIONSHIP_AGENT"),
+        (DEMO_CRM_AGENT_2_ID, DEMO_CRM_AGENT_2_EMAIL, "Meenakshi Iyer", "+91 98450 88003", "CUSTOMER_RELATIONSHIP_AGENT"),
+    ]
+    for uid, email, full_name, phone, acct_type in crm_accounts:
+        existing = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+        if existing is None:
+            conn.execute(
+                """
+                INSERT INTO users (
+                    id, email, full_name, phone, password_hash, account_type,
+                    is_active, auth_provider, avatar_url, email_verified, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 1, 'PASSWORD', '', 1, ?, ?)
+                """,
+                (uid, email, full_name, phone, hash_password(demo_pw), acct_type, now_iso, now_iso),
+            )
+
+    existing_conv = conn.execute(
+        "SELECT id FROM support_conversations WHERE id = 'CONV-SEED-001'"
+    ).fetchone()
+    if existing_conv is None:
+        now_dt = datetime.now(timezone.utc)
+        c_created = (now_dt - timedelta(hours=2)).isoformat()
+        c_esc = (now_dt - timedelta(hours=1, minutes=50)).isoformat()
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO support_conversations (
+                id, customer_user_id, order_id, subject, status, escalation_reason,
+                ai_confusion_count, human_request_count, assigned_agent_id,
+                assigned_manager_id, priority, created_at, updated_at, escalated_at
+            ) VALUES (?, ?, ?, ?, 'AGENT_ACTIVE', 'CUSTOMER_REQUESTED_MULTIPLE_TIMES', 0, 2, ?, ?, 'HIGH', ?, ?, ?)
+            """,
+            (
+                "CONV-SEED-001",
+                DEMO_SEED_CUSTOMER_ID,
+                "TWG-SEED-102",
+                "Late delivery & rude call from rider",
+                DEMO_CRM_AGENT_1_ID,
+                DEMO_CRM_MANAGER_ID,
+                c_created,
+                c_esc,
+                c_esc,
+            ),
+        )
+        msgs = [
+            ("cmsg-seed-001", "CONV-SEED-001", "CUSTOMER", DEMO_SEED_CUSTOMER_ID, "Kavya Subramanian", "My order TWG-SEED-102 was very late and I want to speak to a human support agent.", 0, c_created),
+            ("cmsg-seed-002", "CONV-SEED-001", "AI", None, "Twiggy AI Support", "I can check order TWG-SEED-102 right away. If you'd like a human agent, please ask again and I will connect you.", 0, c_created),
+            ("cmsg-seed-003", "CONV-SEED-001", "CUSTOMER", DEMO_SEED_CUSTOMER_ID, "Kavya Subramanian", "Please connect me to customer support agent now, the delivery partner spoke rudely.", 0, c_esc),
+            ("cmsg-seed-004", "CONV-SEED-001", "SYSTEM", None, "Twiggy Support", "Escalated to Customer Relationship Agent Vikram Nair because the customer requested human support multiple times.", 0, c_esc),
+            ("cmsg-seed-005", "CONV-SEED-001", "AGENT", DEMO_CRM_AGENT_1_ID, "Vikram Nair", "Hello Kavya, I'm sorry about your experience with TWG-SEED-102. I'm reviewing the delivery log and can register a formal complaint right away.", 0, c_esc),
+        ]
+        for mid, cid, stype, suid, slabel, content, internal, created in msgs:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO support_conversation_messages (
+                    id, conversation_id, sender_type, sender_user_id, sender_label,
+                    content, metadata_json, is_internal, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, '{}', ?, ?)
+                """,
+                (mid, cid, stype, suid, slabel, content, internal, created),
+            )
 
 
 def _seed_support_tickets_data(conn, now_iso: str) -> None:

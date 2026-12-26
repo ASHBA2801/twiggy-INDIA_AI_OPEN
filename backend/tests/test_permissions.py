@@ -17,10 +17,10 @@ from app.modules.rbac.service import ensure_mutually_exclusive_roles
 
 @pytest.mark.parametrize("account", list(A))
 def test_customer_permissions_by_account_type(account):
-    if account == A.RESTAURANT:
-        assert not any(has_permission(account, p) for p in CUSTOMER_PERMISSIONS)
-    else:
+    if account in (A.CUSTOMER, A.DELIVERY_PARTNER):
         assert all(has_permission(account, p) for p in CUSTOMER_PERMISSIONS)
+    else:
+        assert not any(has_permission(account, p) for p in CUSTOMER_PERMISSIONS)
 
 
 @pytest.mark.parametrize("account", [A.CUSTOMER, A.RESTAURANT, A.DELIVERY_PARTNER])

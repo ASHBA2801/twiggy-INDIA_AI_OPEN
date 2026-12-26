@@ -66,9 +66,17 @@ from app.mcp.admin_tokens import (
     authenticate_admin_mcp_request,
     authenticate_admin_mcp_url_token,
 )
+from app.mcp.crm_tokens import (
+    authenticate_crm_agent_mcp_request,
+    authenticate_crm_agent_mcp_url_token,
+    authenticate_crm_manager_mcp_request,
+    authenticate_crm_manager_mcp_url_token,
+)
 from app.mcp.protocol import (
     ERR_PARSE,
     admin_mcp_server,
+    crm_agent_mcp_server,
+    crm_manager_mcp_server,
     jsonrpc_error,
     mcp_server,
     restaurant_mcp_server,
@@ -817,5 +825,89 @@ async def admin_mcp_url_post(
 )
 async def admin_mcp_url_other(
     admin_user: AuthenticatedUser = Depends(authenticate_admin_mcp_url_token),
+) -> Response:
+    return Response(status_code=405, headers={**_NO_STORE_HEADERS, "Allow": "POST"})
+
+
+# Separate CRM Agent (`twg_cra_*`) and CRM Manager (`twg_crm_*`) MCP transports.
+async def _crm_mcp_post(request: Request, server: Any, user: AuthenticatedUser) -> Response:
+    try:
+        payload = await request.json()
+    except (json.JSONDecodeError, ValueError):
+        return JSONResponse(
+            status_code=400,
+            content=jsonrpc_error(None, ERR_PARSE, "Invalid JSON request body."),
+            headers=_NO_STORE_HEADERS,
+        )
+    result = await asyncio.to_thread(server.handle_payload, user, payload)
+    if result is None:
+        return Response(status_code=202, headers=_NO_STORE_HEADERS)
+    return JSONResponse(content=result, headers=_NO_STORE_HEADERS)
+
+
+@router.post("/mcp/crm/agent")
+async def crm_agent_mcp_post(
+    request: Request,
+    agent_user: AuthenticatedUser = Depends(authenticate_crm_agent_mcp_request),
+) -> Response:
+    return await _crm_mcp_post(request, crm_agent_mcp_server, agent_user)
+
+
+@router.api_route("/mcp/crm/agent", methods=["GET", "DELETE"], include_in_schema=False)
+async def crm_agent_mcp_other(
+    agent_user: AuthenticatedUser = Depends(authenticate_crm_agent_mcp_request),
+) -> Response:
+    return Response(status_code=405, headers={**_NO_STORE_HEADERS, "Allow": "POST"})
+
+
+@router.post("/mcp/crm/agent/connect/{mcp_token}")
+async def crm_agent_mcp_url_post(
+    request: Request,
+    agent_user: AuthenticatedUser = Depends(authenticate_crm_agent_mcp_url_token),
+) -> Response:
+    return await _crm_mcp_post(request, crm_agent_mcp_server, agent_user)
+
+
+@router.api_route(
+    "/mcp/crm/agent/connect/{mcp_token}",
+    methods=["GET", "DELETE"],
+    include_in_schema=False,
+)
+async def crm_agent_mcp_url_other(
+    agent_user: AuthenticatedUser = Depends(authenticate_crm_agent_mcp_url_token),
+) -> Response:
+    return Response(status_code=405, headers={**_NO_STORE_HEADERS, "Allow": "POST"})
+
+
+@router.post("/mcp/crm/manager")
+async def crm_manager_mcp_post(
+    request: Request,
+    manager_user: AuthenticatedUser = Depends(authenticate_crm_manager_mcp_request),
+) -> Response:
+    return await _crm_mcp_post(request, crm_manager_mcp_server, manager_user)
+
+
+@router.api_route("/mcp/crm/manager", methods=["GET", "DELETE"], include_in_schema=False)
+async def crm_manager_mcp_other(
+    manager_user: AuthenticatedUser = Depends(authenticate_crm_manager_mcp_request),
+) -> Response:
+    return Response(status_code=405, headers={**_NO_STORE_HEADERS, "Allow": "POST"})
+
+
+@router.post("/mcp/crm/manager/connect/{mcp_token}")
+async def crm_manager_mcp_url_post(
+    request: Request,
+    manager_user: AuthenticatedUser = Depends(authenticate_crm_manager_mcp_url_token),
+) -> Response:
+    return await _crm_mcp_post(request, crm_manager_mcp_server, manager_user)
+
+
+@router.api_route(
+    "/mcp/crm/manager/connect/{mcp_token}",
+    methods=["GET", "DELETE"],
+    include_in_schema=False,
+)
+async def crm_manager_mcp_url_other(
+    manager_user: AuthenticatedUser = Depends(authenticate_crm_manager_mcp_url_token),
 ) -> Response:
     return Response(status_code=405, headers={**_NO_STORE_HEADERS, "Allow": "POST"})

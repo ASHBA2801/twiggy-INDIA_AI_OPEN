@@ -12,25 +12,45 @@ from app.database.db import get_connection
 SupportIssueCategory = Literal[
     "FOOD_QUALITY",
     "MISSING_ITEM",
+    "MISSING_ORDER",
+    "CANCELLED_ORDER",
     "DAMAGED_PACKAGING",
     "WRONG_ORDER",
     "LATE_DELIVERY",
+    "RESTAURANT_BEHAVIOUR",
+    "DELIVERY_PARTNER_BEHAVIOUR",
     "OTHER",
 ]
-SupportResolutionType = Literal["REFUND", "REPLACEMENT", "QUALITY_AUDIT"]
+SupportResolutionType = Literal[
+    "REFUND",
+    "REPLACEMENT",
+    "QUALITY_AUDIT",
+    "FORMAL_WARNING",
+    "LEGAL_REVIEW",
+]
 SupportTicketStatus = Literal["OPEN", "IN_REVIEW", "RESOLVED"]
-SupportActorType = Literal["CUSTOMER", "RESTAURANT", "SYSTEM"]
+SupportActorType = Literal["CUSTOMER", "RESTAURANT", "SYSTEM", "AGENT", "MANAGER"]
 SupportEventType = Literal["CREATED", "STATUS_CHANGED", "MESSAGE", "RESOLVED"]
 
 VALID_ISSUE_CATEGORIES: tuple[str, ...] = (
     "FOOD_QUALITY",
     "MISSING_ITEM",
+    "MISSING_ORDER",
+    "CANCELLED_ORDER",
     "DAMAGED_PACKAGING",
     "WRONG_ORDER",
     "LATE_DELIVERY",
+    "RESTAURANT_BEHAVIOUR",
+    "DELIVERY_PARTNER_BEHAVIOUR",
     "OTHER",
 )
-VALID_RESOLUTIONS: tuple[str, ...] = ("REFUND", "REPLACEMENT", "QUALITY_AUDIT")
+VALID_RESOLUTIONS: tuple[str, ...] = (
+    "REFUND",
+    "REPLACEMENT",
+    "QUALITY_AUDIT",
+    "FORMAL_WARNING",
+    "LEGAL_REVIEW",
+)
 VALID_TICKET_STATUSES: tuple[str, ...] = ("OPEN", "IN_REVIEW", "RESOLVED")
 
 

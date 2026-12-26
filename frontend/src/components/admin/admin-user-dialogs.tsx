@@ -209,6 +209,8 @@ export function CreateUserDialog({
               <option value="CUSTOMER">Customer</option>
               <option value="RESTAURANT">Restaurant</option>
               <option value="DELIVERY_PARTNER">Delivery partner</option>
+              <option value="CUSTOMER_RELATIONSHIP_MANAGER">Customer Relationship Manager</option>
+              <option value="CUSTOMER_RELATIONSHIP_AGENT">Customer Relationship Agent</option>
             </select>
           </label>
         </div>

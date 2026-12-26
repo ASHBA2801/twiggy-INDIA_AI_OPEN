@@ -13,12 +13,16 @@ class AccountType(str, Enum):
     CUSTOMER = "CUSTOMER"
     RESTAURANT = "RESTAURANT"
     DELIVERY_PARTNER = "DELIVERY_PARTNER"
+    CUSTOMER_RELATIONSHIP_AGENT = "CUSTOMER_RELATIONSHIP_AGENT"
+    CUSTOMER_RELATIONSHIP_MANAGER = "CUSTOMER_RELATIONSHIP_MANAGER"
 
 
 class WorkspaceType(str, Enum):
     CUSTOMER = "CUSTOMER"
     RESTAURANT = "RESTAURANT"
     DELIVERY = "DELIVERY"
+    SUPPORT_AGENT = "SUPPORT_AGENT"
+    SUPPORT_MANAGER = "SUPPORT_MANAGER"
 
 
 class RestaurantMembershipRole(str, Enum):
@@ -66,6 +70,22 @@ class Permission(str, Enum):
     DELIVERY_COMPLETE_DELIVERY = "delivery:complete_delivery"
     DELIVERY_VIEW_HISTORY = "delivery:view_history"
     DELIVERY_VIEW_EARNINGS = "delivery:view_earnings"
+
+    # Customer Relationship Agent (support_agent:*)
+    SUPPORT_AGENT_VIEW_QUEUE = "support_agent:view_queue"
+    SUPPORT_AGENT_CHAT = "support_agent:chat"
+    SUPPORT_AGENT_TRACK_ORDERS = "support_agent:track_orders"
+    SUPPORT_AGENT_FILE_FORMAL_COMPLAINT = "support_agent:file_formal_complaint"
+    SUPPORT_AGENT_USE_GENIE = "support_agent:use_genie"
+    SUPPORT_AGENT_MANAGE_MCP = "support_agent:manage_mcp"
+
+    # Customer Relationship Manager (support_manager:*)
+    SUPPORT_MANAGER_VIEW_ALL_QUERIES = "support_manager:view_all_queries"
+    SUPPORT_MANAGER_MANAGE_AGENTS = "support_manager:manage_agents"
+    SUPPORT_MANAGER_REASSIGN_QUERIES = "support_manager:reassign_queries"
+    SUPPORT_MANAGER_LEGAL_ASSISTANCE = "support_manager:legal_assistance"
+    SUPPORT_MANAGER_USE_GENIE = "support_manager:use_genie"
+    SUPPORT_MANAGER_MANAGE_MCP = "support_manager:manage_mcp"
 
 
 P = Permission
@@ -133,10 +153,38 @@ DELIVERY_PARTNER_PERMISSIONS: frozenset[Permission] = frozenset(
     }
 )
 
+SUPPORT_AGENT_PERMISSIONS: frozenset[Permission] = frozenset(
+    {
+        P.SUPPORT_AGENT_VIEW_QUEUE,
+        P.SUPPORT_AGENT_CHAT,
+        P.SUPPORT_AGENT_TRACK_ORDERS,
+        P.SUPPORT_AGENT_FILE_FORMAL_COMPLAINT,
+        P.SUPPORT_AGENT_USE_GENIE,
+        P.SUPPORT_AGENT_MANAGE_MCP,
+    }
+)
+
+SUPPORT_MANAGER_ONLY_PERMISSIONS: frozenset[Permission] = frozenset(
+    {
+        P.SUPPORT_MANAGER_VIEW_ALL_QUERIES,
+        P.SUPPORT_MANAGER_MANAGE_AGENTS,
+        P.SUPPORT_MANAGER_REASSIGN_QUERIES,
+        P.SUPPORT_MANAGER_LEGAL_ASSISTANCE,
+        P.SUPPORT_MANAGER_USE_GENIE,
+        P.SUPPORT_MANAGER_MANAGE_MCP,
+    }
+)
+
+SUPPORT_MANAGER_PERMISSIONS: frozenset[Permission] = (
+    SUPPORT_AGENT_PERMISSIONS | SUPPORT_MANAGER_ONLY_PERMISSIONS
+)
+
 WORKSPACE_ACCESS_MATRIX: dict[AccountType, frozenset[WorkspaceType]] = {
     AccountType.CUSTOMER: frozenset({WorkspaceType.CUSTOMER}),
     AccountType.RESTAURANT: frozenset({WorkspaceType.RESTAURANT}),
     AccountType.DELIVERY_PARTNER: frozenset({WorkspaceType.CUSTOMER, WorkspaceType.DELIVERY}),
+    AccountType.CUSTOMER_RELATIONSHIP_AGENT: frozenset({WorkspaceType.SUPPORT_AGENT}),
+    AccountType.CUSTOMER_RELATIONSHIP_MANAGER: frozenset({WorkspaceType.SUPPORT_MANAGER}),
 }
 
 
@@ -176,6 +224,10 @@ def get_account_base_permissions(account_type: AccountType) -> frozenset[Permiss
         return CUSTOMER_PERMISSIONS
     if account_type == AccountType.DELIVERY_PARTNER:
         return CUSTOMER_PERMISSIONS | DELIVERY_PARTNER_PERMISSIONS
+    if account_type == AccountType.CUSTOMER_RELATIONSHIP_AGENT:
+        return SUPPORT_AGENT_PERMISSIONS
+    if account_type == AccountType.CUSTOMER_RELATIONSHIP_MANAGER:
+        return SUPPORT_MANAGER_PERMISSIONS
     return frozenset()
 
 

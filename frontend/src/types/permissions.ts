@@ -49,16 +49,43 @@ export const DELIVERY_PERMISSIONS = [
   "delivery:view_earnings",
 ] as const;
 
+export const SUPPORT_AGENT_PERMISSIONS = [
+  "support_agent:view_queue",
+  "support_agent:chat",
+  "support_agent:track_orders",
+  "support_agent:file_formal_complaint",
+  "support_agent:use_genie",
+  "support_agent:manage_mcp",
+] as const;
+
+export const SUPPORT_MANAGER_ONLY_PERMISSIONS = [
+  "support_manager:view_all_queries",
+  "support_manager:manage_agents",
+  "support_manager:reassign_queries",
+  "support_manager:legal_assistance",
+  "support_manager:use_genie",
+  "support_manager:manage_mcp",
+] as const;
+
+export const SUPPORT_MANAGER_PERMISSIONS = [
+  ...SUPPORT_AGENT_PERMISSIONS,
+  ...SUPPORT_MANAGER_ONLY_PERMISSIONS,
+] as const;
+
 export type Permission =
   | (typeof CUSTOMER_PERMISSIONS)[number]
   | (typeof RESTAURANT_HANDLER_PERMISSIONS)[number]
   | (typeof RESTAURANT_OWNER_ONLY_PERMISSIONS)[number]
-  | (typeof DELIVERY_PERMISSIONS)[number];
+  | (typeof DELIVERY_PERMISSIONS)[number]
+  | (typeof SUPPORT_AGENT_PERMISSIONS)[number]
+  | (typeof SUPPORT_MANAGER_ONLY_PERMISSIONS)[number];
 
 export const WORKSPACE_ACCESS_MATRIX: Record<AccountType, readonly WorkspaceType[]> = {
   CUSTOMER: ["CUSTOMER"],
   RESTAURANT: ["RESTAURANT"],
   DELIVERY_PARTNER: ["CUSTOMER", "DELIVERY"],
+  CUSTOMER_RELATIONSHIP_AGENT: ["SUPPORT_AGENT"],
+  CUSTOMER_RELATIONSHIP_MANAGER: ["SUPPORT_MANAGER"],
 };
 
 export function getAllowedWorkspaces(accountType: AccountType): readonly WorkspaceType[] {
@@ -85,6 +112,19 @@ export function hasPermission(
   }
   if (permission.startsWith("delivery:")) {
     return accountType === "DELIVERY_PARTNER" && (DELIVERY_PERMISSIONS as readonly string[]).includes(permission);
+  }
+  if (permission.startsWith("support_manager:")) {
+    return (
+      accountType === "CUSTOMER_RELATIONSHIP_MANAGER" &&
+      (SUPPORT_MANAGER_ONLY_PERMISSIONS as readonly string[]).includes(permission)
+    );
+  }
+  if (permission.startsWith("support_agent:")) {
+    return (
+      (accountType === "CUSTOMER_RELATIONSHIP_AGENT" ||
+        accountType === "CUSTOMER_RELATIONSHIP_MANAGER") &&
+      (SUPPORT_AGENT_PERMISSIONS as readonly string[]).includes(permission)
+    );
   }
   return (
     (accountType === "CUSTOMER" || accountType === "DELIVERY_PARTNER") &&

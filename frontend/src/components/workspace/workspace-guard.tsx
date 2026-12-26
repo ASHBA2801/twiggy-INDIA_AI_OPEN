@@ -63,6 +63,32 @@ export function WorkspaceGuard({
         </div>
       );
     }
+    if (user.accountType === "CUSTOMER_RELATIONSHIP_AGENT") {
+      return (
+        <div className="notice denied">
+          <h2>Relationship Agent Account</h2>
+          <p className="muted-copy" style={{ marginBottom: 14 }}>
+            Customer Relationship Agents use the Care Desk portal and do not have access to the customer portal.
+          </p>
+          <Link href="/support-agent" className="btn-primary">
+            Go to Care Desk
+          </Link>
+        </div>
+      );
+    }
+    if (user.accountType === "CUSTOMER_RELATIONSHIP_MANAGER") {
+      return (
+        <div className="notice denied">
+          <h2>Relationship Manager Account</h2>
+          <p className="muted-copy" style={{ marginBottom: 14 }}>
+            Customer Relationship Managers use the CRM Oversight Console and do not have access to the customer portal.
+          </p>
+          <Link href="/support-manager" className="btn-primary">
+            Go to CRM Oversight
+          </Link>
+        </div>
+      );
+    }
     return (
       <div className="notice denied">
         <h2>Access denied</h2>

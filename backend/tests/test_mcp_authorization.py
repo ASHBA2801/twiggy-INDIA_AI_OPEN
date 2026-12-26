@@ -18,12 +18,12 @@ def test_exact_mandatory_tools():
 
 @pytest.mark.parametrize("account", list(AccountType))
 def test_customer_tools_by_account_type(account):
-    if account == AccountType.RESTAURANT:
-        assert not any(can_invoke_mcp_tool(account, t) for t in MANDATORY_MCP_TOOLS)
-        assert not any(can_invoke_mcp_tool(account, t) for t in EXTENDED_CUSTOMER_MCP_TOOLS)
-    else:
+    if account in (AccountType.CUSTOMER, AccountType.DELIVERY_PARTNER):
         assert all(can_invoke_mcp_tool(account, t) for t in MANDATORY_MCP_TOOLS)
         assert all(can_invoke_mcp_tool(account, t) for t in EXTENDED_CUSTOMER_MCP_TOOLS)
+    else:
+        assert not any(can_invoke_mcp_tool(account, t) for t in MANDATORY_MCP_TOOLS)
+        assert not any(can_invoke_mcp_tool(account, t) for t in EXTENDED_CUSTOMER_MCP_TOOLS)
 
 
 @pytest.mark.parametrize("account", list(AccountType))

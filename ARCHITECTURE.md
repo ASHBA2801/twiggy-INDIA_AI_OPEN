@@ -17,30 +17,34 @@ The deployed demo uses Vercel for the Next.js frontend, Render for the FastAPI s
 
 ## 1. Account Types & Invariants
 
-Three mutually exclusive account types — every user has exactly one **[Implemented]**:
+Five mutually exclusive account types — every user has exactly one **[Implemented]**:
 
 - `CUSTOMER`
 - `RESTAURANT`
 - `DELIVERY_PARTNER`
+- `CUSTOMER_RELATIONSHIP_AGENT`
+- `CUSTOMER_RELATIONSHIP_MANAGER`
 
 Invariants:
-- `CUSTOMER` and `DELIVERY_PARTNER` inherit **customer** capabilities (browsing, ordering, cart, Genie, personal order tracking/history). **`RESTAURANT` accounts (owners & handlers) do NOT have access to the customer portal** — they are strictly scoped to the Restaurant Portal.
+- **Except `DELIVERY_PARTNER` (and `CUSTOMER`), no other role has a customer portal.** `RESTAURANT`, `CUSTOMER_RELATIONSHIP_AGENT`, and `CUSTOMER_RELATIONSHIP_MANAGER` are strictly denied `/api/customer/*` and customer MCP tools (`403`).
 - `RESTAURANT` and `DELIVERY_PARTNER` privileges can **never** coexist (`rbac.service.ensure_mutually_exclusive_roles` **[Implemented]**; composite DB constraints **[Planned]**).
-- Public customer registration (`POST /api/auth/register`) creates `CUSTOMER` accounts only (`PublicRegisterRequest` uses `extra="forbid"` and omits `account_type`). Dedicated public registration endpoints exist separately for Delivery Partners (`POST /api/auth/register/delivery-partner`) and Restaurant Owners (`POST /api/auth/register/restaurant-owner`).
+- Public customer registration (`POST /api/auth/register`) creates `CUSTOMER` accounts only (`PublicRegisterRequest` uses `extra="forbid"` and omits `account_type`). Dedicated public registration endpoints exist separately for Delivery Partners (`POST /api/auth/register/delivery-partner`) and Restaurant Owners (`POST /api/auth/register/restaurant-owner`). **No public registration exists for CRM roles:** only Platform Admin creates `CUSTOMER_RELATIONSHIP_MANAGER` accounts; both Platform Admin and `CUSTOMER_RELATIONSHIP_MANAGER` can create and manage `CUSTOMER_RELATIONSHIP_AGENT` accounts.
 - Account-type conversion is a separate administrative operation — never a workspace switch.
-- **Customer UI Role Isolation:** In the Customer role/UI and public/auth screens, zero links, tabs, labels, or references to `RESTAURANT` or `DELIVERY_PARTNER` roles/workspaces are rendered. `WorkspaceSwitcher` returns `null` when `allowedWorkspaces.length <= 1`.
+- **Customer UI Role Isolation:** In the Customer role/UI and public/auth screens, zero links, tabs, labels, or references to `RESTAURANT`, `DELIVERY_PARTNER`, or CRM roles/workspaces are rendered. `WorkspaceSwitcher` returns `null` when `allowedWorkspaces.length <= 1`.
 - **Delivery Partner Privacy:** Customer order responses and WebSocket tracking packets serialize **only** `delivery_partner_name: str | None` and `delivery_vehicle: str | None` for the single partner assigned to *that customer's own order* — never `delivery_partner_id`, phone numbers, or any directory/list of other delivery partners.
 
 ## 2. Workspaces & Access Matrix
 
-Three workspaces: `CUSTOMER`, `RESTAURANT`, `DELIVERY` **[Implemented]**.
+Five workspaces: `CUSTOMER`, `RESTAURANT`, `DELIVERY`, `SUPPORT_AGENT`, `SUPPORT_MANAGER` **[Implemented]**.
 Authoritative matrix: `backend/app/core/permissions.py::WORKSPACE_ACCESS_MATRIX` (mirrored for UX only in `frontend/src/types/permissions.ts`).
 
-| Account Type | Customer | Restaurant | Delivery |
-|---|---|---|---|
-| `CUSTOMER` | Allowed | Denied | Denied |
-| `RESTAURANT` | Denied | Allowed | Denied |
-| `DELIVERY_PARTNER` | Allowed | Denied | Allowed |
+| Account Type | Customer | Restaurant | Delivery | Support Agent | Support Manager |
+|---|---|---|---|---|---|
+| `CUSTOMER` | Allowed | Denied | Denied | Denied | Denied |
+| `RESTAURANT` | Denied | Allowed | Denied | Denied | Denied |
+| `DELIVERY_PARTNER` | Allowed | Denied | Allowed | Denied | Denied |
+| `CUSTOMER_RELATIONSHIP_AGENT` | Denied | Denied | Denied | Allowed | Denied |
+| `CUSTOMER_RELATIONSHIP_MANAGER` | Denied | Denied | Denied | Denied | Allowed |
 
 ## 3. Authentication vs. Authorization
 
@@ -93,6 +97,19 @@ Primary runtime database is **PostgreSQL** (`psycopg` 3 + `dict_row`) configured
 - `mcp_access_tokens`: `id PK`, `user_id FK`, `name`, `client_target CHECK('ANY','CLAUDE','GEMINI','OPENAI')`, `token_prefix`, `token_hash UNIQUE` (SHA-256 only; raw `twg_mcp_*` shown once at creation), `created_at`, `expires_at`, `last_used_at`, `revoked_at` + index `idx_mcp_access_tokens_user_id` (**personal revocable MCP tokens strictly scoped to MCP endpoints — never accepted by `get_current_user` / portal routes**)
 - `payment_transactions`: `id PK`, `user_id FK`, `order_id FK NULL`, `gateway`, `mode CHECK('RAZORPAY_TEST','TEST_PORTAL')`, `razorpay_order_id UNIQUE`, `razorpay_payment_id`, `razorpay_signature`, `amount_paise`, `currency`, `payment_method`, `status CHECK('CREATED','PAID','FAILED','CANCELLED')`, `address_id`, `item_allergen_notes_json`, `failure_reason`, `created_at`, `verified_at`, `updated_at` (+ indexes on `user_id`, `order_id`) — added by `backend/migrations/20261225_193000_razorpay_payments.sql`
 - `admin_mcp_tokens`: `id PK`, `user_id FK`, `name`, `token_prefix`, `token_hash UNIQUE`, `created_at`, `expires_at`, `last_used_at`, `revoked_at` (+ index `idx_admin_mcp_tokens_user`, revocable `twg_amcp_*` admin MCP tokens re-checking `is_admin_user_id` & `user.is_active` on every call; isolated from portal JWTs & customer/restaurant MCP links) — added by `backend/migrations/20261226_133000_admin_mcp_tokens.sql`
+- `support_conversations`, `support_conversation_messages`, `crm_legal_referrals`, `crm_mcp_tokens` — added by `backend/migrations/20261226_150000_crm_support_roles.sql` (along with expanded CHECK constraints on `users.account_type`, `order_support_tickets.{issue_category,requested_resolution}`, `support_ticket_events.actor_type`, and formal-complaint linkage columns on `order_support_tickets`: `filed_by_user_id`, `target_type`, `target_partner_id`, `assigned_agent_id`, `conversation_id`).
+
+### CRM Support Hierarchy, Separate MCP Servers & Genie **[Implemented]**
+- **Seeded Demo Accounts (`seed.py`):** `crm.manager@twiggy.local` (`Ananya Rao`, UUID `99999999-9999-4999-8999-999999999901`), `crm.agent1@twiggy.local` (`Vikram Nair`, `...9902`), `crm.agent2@twiggy.local` (`Meenakshi Iyer`, `...9903`), plus sample escalated conversation `CONV-SEED-001`.
+- **AI-First Support Chat (`backend/app/modules/crm/`):** `GET/POST /api/customer/support/conversations`, `GET /api/customer/support/conversations/{id}`, `POST /api/customer/support/conversations/{id}/messages`. Starts in `AI_ACTIVE`; escalates to least-loaded active `CUSTOMER_RELATIONSHIP_AGENT` when the user asks for human/customer support >= 2 times (`CUSTOMER_REQUESTED_MULTIPLE_TIMES`) or AI cannot understand (`AI_UNABLE_TO_UNDERSTAND`). Internal agent/manager notes (`is_internal=true`) are hidden from customers.
+- **Agent Portal (`/api/crm/agent/*` & `/support-agent`):** `require_crm_agent(allow_manager=True)` for queue, claim, reply/internal note, escalate to manager (+ optional legal flag), resolve, missing/cancelled/active order investigation (`/orders/track`, `/orders/{order_id}/track`), and formal complaints (`/complaints`, `POST /complaints/formal` supporting `RESTAURANT_BEHAVIOUR`, `DELIVERY_PARTNER_BEHAVIOUR`, `MISSING_ORDER`, `CANCELLED_ORDER`).
+- **Manager Portal (`/api/crm/manager/*` & `/support-manager`):** `require_crm_manager()` for team overview & agent workload, all-agent query tracking & reassignment, creating/managing `CUSTOMER_RELATIONSHIP_AGENT` accounts (`GET/POST /agents`, `PATCH /agents/{id}`), legal counsel directory (`/legal/directory`), and legal referrals (`GET/POST /legal/referrals`, `PATCH /legal/referrals/{id}`).
+- **Separate MCP Tokens, Tools & Servers (`backend/app/mcp/{crm_tokens,crm_tools}.py`, `protocol.py`, `router.py`):**
+  - Agent: `twg_cra_*` tokens (`/api/crm/agent/mcp/tokens`), `TwiggyCrmAgentMCPServer` (8 tools, confirm-gated mutations), mounted at `/api/mcp/crm/agent` and `/api/mcp/crm/agent/connect/{mcp_token}`.
+  - Manager: `twg_crm_*` tokens (`/api/crm/manager/mcp/tokens`), `TwiggyCrmManagerMCPServer` (10 tools, confirm-gated mutations), mounted at `/api/mcp/crm/manager` and `/api/mcp/crm/manager/connect/{mcp_token}`.
+- **Separate Built-In Genie Assistants (`backend/app/agent/crm_router.py`):** `/api/crm/agent/genie/{overview,chat}` and `/api/crm/manager/genie/{overview,chat}` reusing each role's MCP tools, confirm-gating mutations, and honoring the `genie` `503` kill-switch.
+- **Frontend:** `frontend/src/types/crm.ts`, `frontend/src/components/customer/support-chat-drawer.tsx` (opened by **Speak with Customer Support** button on `/support`), `frontend/src/components/crm/{crm.module.css,crm-genie-panel.tsx,crm-mcp-connections.tsx,crm-agent-console.tsx,crm-manager-console.tsx}`, and routes `/support-agent` and `/support-manager`. Admin Users UI (`admin-operations.tsx`, `admin-user-dialogs.tsx`) supports filtering and creating both CRM roles.
+- **Tests:** `backend/tests/test_crm_support_roles.py`, updated `test_workspace_access.py`, `test_permissions.py`, `test_mcp_authorization.py`, and `frontend/tests/workspace-access.test.mjs`.
 
 Seed data (`seed_db()`, idempotent, using `get_demo_password()` = `TWIGGY_DEMO_PASSWORD` or `TwiggyPass123!` for newly inserted accounts): 7 Bengaluru restaurants, 42+ dishes (each with 7–10 ingredients, macros, and allergen flags), 4 internal delivery partners (`partner.{karthik,rohan,farhan,meera}@twiggy.local`), 1 demo `CUSTOMER` (`arjun@twiggy.local`), **7 restaurant `OWNER` accounts** (one per restaurant: `owner.{dakshin,deccan,hearth,botanical,copper,malabar,saffron}@twiggy.local`), **4 `HANDLER`s** (`handler.kiran@twiggy.local`, `handler.divya@twiggy.local` for `rest-vidyarthi-tiffin`, plus `handler.deccan@twiggy.local` for `rest-deccan-dum` and `handler.hearth@twiggy.local` for `rest-hearth-crust`), **1 demo Platform Admin account** (`admin@twiggy.local`, UUID `88888888-8888-4888-8888-888888888888`, base type `CUSTOMER`, granted admin strictly via `TWIGGY_ADMIN_USER_IDS`), separate seed customer `kavya.seed@twiggy.local` with 12 historical `CREDITED` orders, 2 today `CACHED` delivered orders, 2 live kitchen tickets (including allergen warning/note), 3 seeded support tickets (`TKT-SEED-001..003` with `support_ticket_events` across `OPEN`, `IN_REVIEW`, and `RESOLVED`), and 8 verified customer reviews.
 

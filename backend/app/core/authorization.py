@@ -210,6 +210,35 @@ def require_delivery_assignment(
     return dependency
 
 
+def require_crm_agent(*, allow_manager: bool = False) -> Callable[..., AuthenticatedUser]:
+    allowed = (
+        (
+            AccountType.CUSTOMER_RELATIONSHIP_AGENT,
+            AccountType.CUSTOMER_RELATIONSHIP_MANAGER,
+        )
+        if allow_manager
+        else (AccountType.CUSTOMER_RELATIONSHIP_AGENT,)
+    )
+
+    def dependency(user: AuthenticatedUser = Depends(get_current_user)) -> AuthenticatedUser:
+        _active_user(user)
+        if user.account_type not in allowed:
+            raise _forbidden("Customer relationship agent account required.")
+        return user
+
+    return dependency
+
+
+def require_crm_manager() -> Callable[..., AuthenticatedUser]:
+    def dependency(user: AuthenticatedUser = Depends(get_current_user)) -> AuthenticatedUser:
+        _active_user(user)
+        if user.account_type != AccountType.CUSTOMER_RELATIONSHIP_MANAGER:
+            raise _forbidden("Customer relationship manager account required.")
+        return user
+
+    return dependency
+
+
 def require_resource_ownership(
     resource_type: str,
     owner_id_resolver: Callable[[Request], Any] | None = None,

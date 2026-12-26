@@ -25,6 +25,8 @@ const ACCOUNT_TYPE_FILTERS = [
   ["CUSTOMER", "Customer"],
   ["RESTAURANT", "Restaurant"],
   ["DELIVERY_PARTNER", "Delivery partner"],
+  ["CUSTOMER_RELATIONSHIP_MANAGER", "CRM Manager"],
+  ["CUSTOMER_RELATIONSHIP_AGENT", "CRM Agent"],
 ] as const;
 const REVIEW_FILTERS = [
   ["", "All ratings"], ["5", "5 stars"], ["4", "4 stars"], ["3", "3 stars"], ["2", "2 stars"], ["1", "1 star"],

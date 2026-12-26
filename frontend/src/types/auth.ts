@@ -1,4 +1,9 @@
-export type AccountType = "CUSTOMER" | "RESTAURANT" | "DELIVERY_PARTNER";
+export type AccountType =
+  | "CUSTOMER"
+  | "RESTAURANT"
+  | "DELIVERY_PARTNER"
+  | "CUSTOMER_RELATIONSHIP_AGENT"
+  | "CUSTOMER_RELATIONSHIP_MANAGER";
 
 export type RestaurantMembershipRole = "OWNER" | "HANDLER";
 

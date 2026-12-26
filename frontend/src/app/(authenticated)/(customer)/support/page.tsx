@@ -13,6 +13,7 @@ import type {
   SupportTicket,
 } from "@/types/customer";
 import { CheckIcon, MessageSquareIcon, PlusIcon, SendIcon, SupportIcon } from "@/components/customer/icons";
+import { SupportChatDrawer } from "@/components/customer/support-chat-drawer";
 
 const CATEGORY_OPTIONS: { value: SupportIssueCategory; label: string }[] = [
   { value: "FOOD_QUALITY", label: "Food Quality" },
@@ -74,6 +75,7 @@ function SupportPageInner() {
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "RESOLVED">("ALL");
   const [selectedTicketId, setSelectedTicketId] = useState<string>(initialTicketParam);
   const [showCompose, setShowCompose] = useState(initialCompose);
+  const [chatOpen, setChatOpen] = useState(false);
 
   // Complaint composer state
   const [orderId, setOrderId] = useState(initialOrderParam);
@@ -240,15 +242,26 @@ function SupportPageInner() {
             File a complaint directly and track every order or service request through resolution.
           </p>
         </div>
-        <button
-          type="button"
-          className={showCompose ? "btn-secondary" : "btn-primary"}
-          onClick={() => setShowCompose((prev) => !prev)}
-          data-testid="toggle-new-complaint-btn"
-        >
-          <PlusIcon size={16} />
-          {showCompose ? "Hide Complaint Form" : "File New Complaint"}
-        </button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => setChatOpen(true)}
+            data-testid="speak-with-support-btn"
+          >
+            <SupportIcon size={16} />
+            Speak with Customer Support
+          </button>
+          <button
+            type="button"
+            className={showCompose ? "btn-primary" : "btn-secondary"}
+            onClick={() => setShowCompose((prev) => !prev)}
+            data-testid="toggle-new-complaint-btn"
+          >
+            <PlusIcon size={16} />
+            {showCompose ? "Hide Complaint Form" : "File New Complaint"}
+          </button>
+        </div>
       </div>
 
       {/* Summary Counts */}
@@ -614,6 +627,13 @@ function SupportPageInner() {
           )}
         </div>
       )}
+
+      <SupportChatDrawer
+        open={chatOpen}
+        onClose={() => setChatOpen(false)}
+        orders={orders}
+        initialOrderId={orderId}
+      />
     </div>
   );
 }
