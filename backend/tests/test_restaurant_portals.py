@@ -323,7 +323,8 @@ def test_cached_credit_settlements_max_two_early_claims_and_auto_credit_on_close
         assert client.post(f"/api/restaurant/{SEED_RESTAURANT_ID}/orders/{oid}/complete-delivery-handoff", headers=o_hdr).status_code == 200
         return oid
 
-    # Claim #1 (seeded today cached orders) -> succeeds
+    # Deliver fresh order -> Claim #1 -> succeeds
+    deliver_fresh_order("claim1@example.com")
     c1 = client.post(f"/api/restaurant/{SEED_RESTAURANT_ID}/owner/settlements/claim", headers=o_hdr)
     assert c1.status_code == 200
     assert c1.json()["batch"]["claim_number"] == 1
@@ -360,7 +361,15 @@ def test_eod_auto_settlement_sweeps_prior_day_cached_payments(client):
     owner = _login(client, DEMO_OWNER_EMAIL, DEMO_OWNER_PASSWORD)
     o_hdr = _hdr(owner["access_token"])
 
-    # Backdate a cached payment row to yesterday
+    # Deliver a fresh order so a CACHED payment row exists to backdate
+    oid = _place_customer_order(client, "eod-sweep@example.com")
+    assert client.post(f"/api/restaurant/{SEED_RESTAURANT_ID}/orders/{oid}/status", headers=o_hdr, json={"status": "ORDER_READY"}).status_code == 200
+    with get_connection() as conn:
+        key = conn.execute("SELECT qr_key FROM pickup_qr_keys WHERE order_id = ?", (oid,)).fetchone()["qr_key"]
+    assert client.post(f"/api/restaurant/{SEED_RESTAURANT_ID}/orders/{oid}/verify-pickup-qr", headers=o_hdr, json={"scanned_value": key}).status_code == 200
+    assert client.post(f"/api/restaurant/{SEED_RESTAURANT_ID}/orders/{oid}/complete-delivery-handoff", headers=o_hdr).status_code == 200
+
+    # Backdate the cached payment row to yesterday
     yesterday = (datetime.now(timezone.utc) - timedelta(days=2)).strftime("%Y-%m-%d")
     with get_connection() as conn:
         conn.execute(

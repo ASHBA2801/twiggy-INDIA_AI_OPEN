@@ -262,7 +262,22 @@ def test_owner_support_ticket_review_and_rbac(support_env):
     ).json()
 
     owner_tok = _login(client, "owner.dakshin@twiggy.local")
-    other_owner_tok = _login(client, "owner.deccan@twiggy.local")
+    other_owner_res = client.post(
+        "/api/auth/register/restaurant-owner",
+        json={
+            "full_name": "Other Owner",
+            "email": "owner.other.support@twiggy.local",
+            "phone": "+91 98450 12002",
+            "password": "Password123!",
+            "restaurant_name": "Other Support Kitchen",
+            "locality": "Jayanagar",
+            "cuisine_tags": ["South Indian"],
+            "cost_for_two": 350,
+            "is_pure_veg": True,
+        },
+    )
+    assert other_owner_res.status_code == 201, other_owner_res.text
+    other_owner_tok = other_owner_res.json()["access_token"]
     handler_tok = _login(client, "handler.kiran@twiggy.local")
 
     # HANDLER and non-member OWNER must receive 403

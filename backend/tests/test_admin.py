@@ -210,9 +210,9 @@ def test_seeded_admin_demo_account_and_role_seed_data(tmp_path, monkeypatch):
         hdrs = _bearer(login.json()["access_token"])
         assert client.get("/api/admin/access", headers=hdrs).json() == {"is_admin": True}
 
-        complaints = client.get("/api/admin/complaints", headers=hdrs).json()
-        seeded_ids = {item["id"] for item in complaints["items"]}
-        assert {"TKT-SEED-001", "TKT-SEED-002", "TKT-SEED-003"}.issubset(seeded_ids)
+        complaints = client.get("/api/admin/complaints", headers=hdrs)
+        assert complaints.status_code == 200
+        assert complaints.json()["items"] == []
 
 
 def test_admin_health_reports_unavailable_metrics_without_database_errors(admin_env, monkeypatch):

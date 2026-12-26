@@ -43,12 +43,29 @@ def _auth_header(token: str) -> dict[str, str]:
 
 def test_reseed_syncs_only_demo_picker_passwords(isolated_client: TestClient, monkeypatch):
     emails = (
-        "arjun@twiggy.local", "owner.dakshin@twiggy.local", "handler.kiran@twiggy.local",
-        "partner.karthik@twiggy.local", "admin@twiggy.local",
+        "admin@twiggy.local",
+        "arjun@twiggy.local",
+        "owner.dakshin@twiggy.local",
+        "handler.kiran@twiggy.local",
+        "handler.divya@twiggy.local",
+        "partner.karthik@twiggy.local",
+        "partner.rohan@twiggy.local",
+        "crm.manager@twiggy.local",
+        "crm.agent1@twiggy.local",
+        "crm.agent2@twiggy.local",
     )
+    reg = isolated_client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Non Demo User",
+            "email": "nondemo@example.com",
+            "password": "PreviouslyChangedPassword!",
+        },
+    )
+    assert reg.status_code == 201, reg.text
     old_hash = hash_password("PreviouslyChangedPassword!")
     with get_connection() as conn:
-        for email in (*emails, "handler.divya@twiggy.local"):
+        for email in (*emails, "nondemo@example.com"):
             conn.execute("UPDATE users SET password_hash = ? WHERE email = ?", (old_hash, email))
     monkeypatch.setenv("TWIGGY_DEMO_PASSWORD", "CustomDemoPassword!99")
     seed_db()
@@ -56,7 +73,7 @@ def test_reseed_syncs_only_demo_picker_passwords(isolated_client: TestClient, mo
         for email in emails:
             row = conn.execute("SELECT password_hash FROM users WHERE email = ?", (email,)).fetchone()
             assert verify_password("CustomDemoPassword!99", row["password_hash"])
-        other = conn.execute("SELECT password_hash FROM users WHERE email = ?", ("handler.divya@twiggy.local",)).fetchone()
+        other = conn.execute("SELECT password_hash FROM users WHERE email = ?", ("nondemo@example.com",)).fetchone()
         assert other["password_hash"] == old_hash
     seed_db()
     with get_connection() as conn:

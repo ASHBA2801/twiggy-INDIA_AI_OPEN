@@ -181,7 +181,20 @@ def test_ai_first_escalation_agent_order_track_formal_complaint_and_manager_lega
     cust_view = client.get(f"/api/customer/support/conversations/{cid}", headers=_headers(cust_tok))
     assert all("Internal check" not in m["content"] for m in cust_view.json()["messages"])
 
-    # 4. Agent tracks orders & registers a formal complaint about delivery partner behaviour.
+    # 4. Place an order as customer, then agent tracks orders & registers a formal complaint.
+    addrs = client.get("/api/customer/addresses", headers=_headers(cust_tok)).json()
+    assert client.put(
+        "/api/customer/cart/items",
+        headers=_headers(cust_tok),
+        json={"menu_item_id": "dish-ghee-podi-dosa", "quantity": 1},
+    ).status_code == 200
+    placed = client.post(
+        "/api/customer/orders",
+        headers=_headers(cust_tok),
+        json={"address_id": addrs[0]["id"], "payment_method": "UPI"},
+    )
+    assert placed.status_code == 201, placed.text
+
     orders = client.get("/api/crm/agent/orders/track", headers=_headers(agent_tok))
     assert orders.status_code == 200
     assert len(orders.json()) >= 1

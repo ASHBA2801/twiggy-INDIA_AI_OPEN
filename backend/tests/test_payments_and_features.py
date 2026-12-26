@@ -132,9 +132,20 @@ def test_admin_order_tracking_endpoints(env: TestClient):
     # Unauthenticated -> 401
     assert client.get("/api/admin/orders/tracking").status_code == 401
 
-    # Non-admin customer -> 403
+    # Non-admin customer -> 403, and place an active order for tracking assertions
     cust_headers = _login(client, "arjun@twiggy.local")
     assert client.get("/api/admin/orders/tracking", headers=cust_headers).status_code == 403
+    addrs = client.get("/api/customer/addresses", headers=cust_headers).json()
+    assert client.put(
+        "/api/customer/cart/items",
+        headers=cust_headers,
+        json={"menu_item_id": "dish-ghee-podi-dosa", "quantity": 1},
+    ).status_code == 200
+    assert client.post(
+        "/api/customer/orders",
+        headers=cust_headers,
+        json={"address_id": addrs[0]["id"], "payment_method": "UPI"},
+    ).status_code == 201
 
     # Allowlist admin demo user
     with patch("app.modules.admin.authorization.is_admin_user_id", return_value=True):

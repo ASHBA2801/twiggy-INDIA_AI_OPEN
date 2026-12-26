@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { apiFetch } from "@/lib/api";
@@ -15,22 +15,12 @@ import {
   StarIcon,
 } from "@/components/customer/icons";
 
-const CUISINES = [
-  "All",
-  "South Indian",
-  "Biryani",
-  "Pizza",
-  "Healthy",
-  "North Indian",
-  "Coastal",
-  "Desserts",
-];
-
 function RestaurantsContent() {
   const { token } = useAuth();
   const { selectedAddress, showToast } = useCart();
   const searchParams = useSearchParams();
   const [restaurants, setRestaurants] = useState<RestaurantSummary[]>([]);
+  const [availableCuisines, setAvailableCuisines] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -97,6 +87,17 @@ function RestaurantsContent() {
         },
       );
       setRestaurants(data);
+      if (data.length > 0) {
+        setAvailableCuisines((prev) => {
+          const seen = new Set(prev);
+          for (const rest of data) {
+            for (const tag of rest.cuisine_tags) {
+              if (tag && tag.trim()) seen.add(tag.trim());
+            }
+          }
+          return Array.from(seen);
+        });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load restaurants.");
     } finally {
@@ -127,6 +128,15 @@ function RestaurantsContent() {
       showToast("Could not update favourites");
     }
   };
+
+  const cuisineChips = useMemo(() => {
+    const tags = new Set<string>(["All"]);
+    for (const c of availableCuisines) {
+      if (c && c.trim()) tags.add(c.trim());
+    }
+    if (cuisine && cuisine !== "All") tags.add(cuisine);
+    return Array.from(tags);
+  }, [availableCuisines, cuisine]);
 
   const under350Active = maxCostForTwo === 350;
 
@@ -217,7 +227,7 @@ function RestaurantsContent() {
             Under ₹{maxCostForTwo} ×
           </button>
         )}
-        {CUISINES.map((tag) => (
+        {cuisineChips.map((tag) => (
           <button
             key={tag}
             type="button"

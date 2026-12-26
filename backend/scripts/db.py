@@ -4,7 +4,8 @@ Usage (from backend/ or via root npm scripts):
     python scripts/db.py init       # Create database (if missing) & apply base schema
     python scripts/db.py generate   # Generate SQL migration snapshot in backend/migrations/
     python scripts/db.py migrate    # Apply pending SQL migrations tracked in schema_migrations
-    python scripts/db.py seed       # Idempotently seed restaurants, menus, owners, handlers, orders
+    python scripts/db.py seed       # Idempotently seed the minimal 10-account, 1-restaurant dataset
+    python scripts/db.py reset      # Delete all application data and re-seed the clean dataset
     python scripts/db.py status     # Show connection, table counts, and applied migrations
 """
 
@@ -29,7 +30,7 @@ from app.database.db import (
     resolve_database_url,
     using_postgres,
 )
-from app.database.seed import seed_db
+from app.database.seed import reset_db_data, seed_db
 
 
 def _ensure_postgres_database_exists() -> None:
@@ -114,6 +115,12 @@ def cmd_seed() -> None:
     print("[db:seed] Dataset seeded idempotently.")
 
 
+def cmd_reset() -> None:
+    init_db()
+    reset_db_data()
+    print("[db:reset] Cleared application data and re-seeded clean minimal dataset.")
+
+
 def cmd_status() -> None:
     engine = "PostgreSQL" if using_postgres() else "SQLite"
     with get_connection() as conn:
@@ -123,8 +130,11 @@ def cmd_status() -> None:
             "restaurants",
             "menu_items",
             "restaurant_memberships",
+            "delivery_partner_directory",
             "orders",
             "restaurant_reviews",
+            "order_support_tickets",
+            "support_conversations",
             "schema_migrations",
         ]
         print(f"[db:status] Engine: {engine}")
@@ -141,6 +151,7 @@ def main() -> None:
     gen.add_argument("name", nargs="?", default="schema_snapshot", help="Migration label")
     sub.add_parser("migrate", help="Apply pending SQL migrations")
     sub.add_parser("seed", help="Idempotently seed sample data")
+    sub.add_parser("reset", help="Delete all application data and re-seed clean minimal dataset")
     sub.add_parser("status", help="Show database engine and table counts")
 
     args = parser.parse_args()
@@ -152,6 +163,8 @@ def main() -> None:
         cmd_migrate()
     elif args.command == "seed":
         cmd_seed()
+    elif args.command == "reset":
+        cmd_reset()
     elif args.command == "status":
         cmd_status()
 

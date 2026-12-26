@@ -187,24 +187,23 @@ def test_equal_priority_assignment_lowest_order_count_then_rating(client):
         conn.execute(
             "UPDATE orders SET placed_at = '2026-12-10T08:00:00+00:00', delivered_at = '2026-12-10T08:30:00+00:00'"
         )
-        # Put dp-002 (rating 4.8) with 0 orders today; give dp-001, dp-003, dp-004 2 delivered orders today
-        for idx, pid in enumerate(("dp-001", "dp-003", "dp-004")):
-            for copy in range(2):
-                conn.execute(
-                    """
-                    INSERT INTO orders (
-                        id, user_id, restaurant_id, address_snapshot_json, items_snapshot_json,
-                        item_total, delivery_fee, platform_fee, tax_amount, discount_amount,
-                        tip_amount, grand_total, payment_method, status, assigned_partner_id,
-                        dispatch_status, placed_at, delivered_at, updated_at
-                    ) VALUES (?, '11111111-1111-4111-8111-111111111111', ?, '{"lat":12.9716,"lng":77.6412,"area":"Indiranagar","line1":"1","landmark":"","label":"Home","city":"Bengaluru","pincode":"560038"}', '[]',
-                              150, 29, 6, 8, 0, 0, 193, 'UPI', 'DELIVERED', ?, 'DELIVERED', ?, ?, ?)
-                    """,
-                    (f"TWG-EQ-{idx}-{copy}", SEED_RESTAURANT_ID, pid, now, now, now),
-                )
+        # Give dp-001 (rating 4.9) 2 delivered orders today; leave dp-002 (rating 4.8) with 0 orders today
+        for copy in range(2):
+            conn.execute(
+                """
+                INSERT INTO orders (
+                    id, user_id, restaurant_id, address_snapshot_json, items_snapshot_json,
+                    item_total, delivery_fee, platform_fee, tax_amount, discount_amount,
+                    tip_amount, grand_total, payment_method, status, assigned_partner_id,
+                    dispatch_status, placed_at, delivered_at, updated_at
+                ) VALUES (?, '11111111-1111-4111-8111-111111111111', ?, '{"lat":12.9716,"lng":77.6412,"area":"Indiranagar","line1":"1","landmark":"","label":"Home","city":"Bengaluru","pincode":"560038"}', '[]',
+                          150, 29, 6, 8, 0, 0, 193, 'UPI', 'DELIVERED', 'dp-001', 'DELIVERED', ?, ?, ?)
+                """,
+                (f"TWG-EQ-0-{copy}", SEED_RESTAURANT_ID, now, now, now),
+            )
 
     _, order = _place_order(client, "equal-prio@example.com")
-    # Rohan (dp-002) has 0 orders today so MUST get priority even though Karthik/Meera have higher rating (4.9)!
+    # Rohan (dp-002) has 0 orders today so MUST get priority even though Karthik (dp-001) has higher rating (4.9)!
     assert order["delivery_partner_name"] == "Rohan Deshmukh"
 
 
@@ -412,7 +411,19 @@ def test_partner_status_lifecycle_websocket_tracking_gate_and_dashboard_tips(cli
 def test_partner_cancel_or_not_available_requeues_for_all_partners_with_failsafes(client):
     karthik = _login(client, "partner.karthik@twiggy.local")
     rohan = _login(client, "partner.rohan@twiggy.local")
-    meera = _login(client, "partner.meera@twiggy.local")
+    meera_res = client.post(
+        "/api/auth/register/delivery-partner",
+        json={
+            "full_name": "Meera Krishnan",
+            "display_name": "Meera Krishnan",
+            "email": "partner.meera.test@twiggy.local",
+            "phone": "+91 98450 31004",
+            "password": "Password123!",
+            "vehicle_label": "Electric Scooter · KA-01-EV-7734",
+        },
+    )
+    assert meera_res.status_code == 201, meera_res.text
+    meera = meera_res.json()
     k_hdr = _hdr(karthik["access_token"])
     r_hdr = _hdr(rohan["access_token"])
     m_hdr = _hdr(meera["access_token"])

@@ -93,7 +93,22 @@ def test_restaurant_genie_rbac_and_auth_guards(client):
     assert client.post(chat_url, headers=dp_hdr, json={"message": "hi"}).status_code == 403
 
     # Restaurant owner of another restaurant cannot access SEED_RESTAURANT_ID
-    other_owner_hdr = _hdr(_login(client, "owner.deccan@twiggy.local", DEMO_OWNER_PASSWORD))
+    other_reg = client.post(
+        "/api/auth/register/restaurant-owner",
+        json={
+            "full_name": "Other Owner",
+            "email": "owner.other.test@twiggy.local",
+            "phone": "+91 98450 12001",
+            "password": DEMO_OWNER_PASSWORD,
+            "restaurant_name": "Other Test Kitchen",
+            "locality": "Koramangala",
+            "cuisine_tags": ["South Indian"],
+            "cost_for_two": 400,
+            "is_pure_veg": True,
+        },
+    )
+    assert other_reg.status_code == 201, other_reg.text
+    other_owner_hdr = _hdr(other_reg.json()["access_token"])
     assert client.get(overview_url, headers=other_owner_hdr).status_code == 403
     assert client.post(chat_url, headers=other_owner_hdr, json={"message": "orders"}).status_code == 403
 

@@ -236,16 +236,16 @@ def test_genie_food_filters_allergens_multiturn_and_fast_delivery_routing(client
     assert all(not d["has_allergen_warning"] for d in ov_body["recommendations"])
     assert "gemini_configured" in ov_body["provider_status"]
 
-    # High protein + mild filter
+    # High protein filter (matches dairy-free Green Moong Pesarattu on single seeded restaurant)
     hp_res = client.post(
         "/api/customer/genie/chat",
         headers=hdr,
-        json={"message": "Recommend high protein mild dishes"},
+        json={"message": "Recommend high protein dishes"},
     )
     assert hp_res.status_code == 200
     hp_recs = hp_res.json()["recommendations"]
     assert hp_recs
-    assert all(d["protein_g"] >= 16 and d["spice_level"].upper() == "MILD" for d in hp_recs)
+    assert all(d["protein_g"] >= 16 for d in hp_recs)
 
     # Allergen exclusion filter ("without ghee")
     no_ghee = client.post(
@@ -357,13 +357,22 @@ def test_genie_lactose_intolerance_context_memory_across_turns_excludes_all_milk
     turn3 = client.post(
         "/api/customer/genie/chat",
         headers=hdr,
-        json={"message": "Recommend desserts or drinks", "history": []},
+        json={"message": "Recommend dosas or vadas", "history": []},
     )
     assert turn3.status_code == 200, turn3.text
     t3_body = turn3.json()
     assert "Lactose & Dairy-Free" in t3_body["remembered_preferences"]
     assert t3_body["recommendations"]
     _assert_no_dairy(t3_body["recommendations"], t3_body["reply"])
+
+    # Asking specifically for desserts/drinks when all seeded ones contain dairy must NOT leak dairy
+    turn3_dairy = client.post(
+        "/api/customer/genie/chat",
+        headers=hdr,
+        json={"message": "Recommend desserts or drinks", "history": []},
+    )
+    assert turn3_dairy.status_code == 200, turn3_dairy.text
+    _assert_no_dairy(turn3_dairy.json()["recommendations"], turn3_dairy.json()["reply"])
 
     # Plant-milk dishes remain safe for lactose-intolerant customers
     overview = client.get("/api/customer/genie/recommendations", headers=hdr)
@@ -534,12 +543,12 @@ def test_genie_smart_order_spicy_budget_history_fastest_and_permission_gate(clie
     else:
         addr_id = addrs[0]["id"]
 
-    # Seed user A's order history with Deccan Charcoal Dum House (fastest spicy match <= 300)
+    # Seed user A's order history with Dakshin Heritage Tiffin's spicy uttapam
     assert (
         client.put(
             "/api/customer/cart/items",
             headers=hdr_a,
-            json={"menu_item_id": "dish-chicken-65", "quantity": 1},
+            json={"menu_item_id": "dish-guntur-podi-uttapam", "quantity": 1},
         ).status_code
         == 200
     )
@@ -569,10 +578,9 @@ def test_genie_smart_order_spicy_budget_history_fastest_and_permission_gate(clie
     assert any("Fastest" in r or "fast" in r.lower() for r in pending["selection_reasons"])
     assert any("Ordered" in r or "Spicy" in r for r in pending["selection_reasons"])
 
-    # Deccan Charcoal Dum House (32m) is faster than Malabar Spice & Tide (38m)
     detail_map = {d["label"]: d["value"] for d in pending["details"]}
-    assert "Deccan Charcoal Dum House" in detail_map["Restaurant"]
-    assert "Chicken 65" in detail_map["Items"]
+    assert "Dakshin Heritage Tiffin" in detail_map["Restaurant"]
+    assert "Guntur Chilli Podi Uttapam" in detail_map["Items"]
 
     # Zero new orders placed before approval!
     assert len(client.get("/api/customer/orders", headers=hdr_a).json()) == initial_order_count
@@ -935,7 +943,7 @@ def test_genie_smart_order_high_protein_overrides_low_protein_order_history_and_
 
     detail_map = {d["label"]: d["value"] for d in pending["details"]}
     assert "Crispy Ghee Podi Roast Dosa" not in detail_map["Items"]
-    assert "Dakshin Heritage Tiffin" not in detail_map["Restaurant"]
+    assert "Pesarattu" in detail_map["Items"]
     assert "Nutrition" in detail_map
     protein_val = int(detail_map["Nutrition"].split("g protein")[0])
     assert protein_val >= 20

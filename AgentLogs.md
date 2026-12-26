@@ -17,6 +17,29 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-26 14:17 IST] Clean-Slate Seed Data (10 Demo Accounts, 1 Restaurant), Live DB Reset & Front Pages Rewrite
+
+- **Summary:** Wiped all historical/extra data and rewrote seed data + front pages to keep exactly **10 demo user accounts**, **1 restaurant** (`Dakshin Heritage Tiffin`, 8 dishes), **2 delivery partners**, and **0 historical orders, reviews, support tickets, or CRM conversations**, with every account's login credentials visibly displayed on `/login`:
+  1. **Seed Rewrite & Reset CLI:** Rewrote `backend/app/database/seed.py` to seed only `admin@twiggy.local` (1 Platform Admin), `arjun@twiggy.local` (1 Customer), `owner.dakshin@twiggy.local` (1 Restaurant Owner), `handler.kiran@twiggy.local` & `handler.divya@twiggy.local` (2 Restaurant Handlers), `partner.karthik@twiggy.local` & `partner.rohan@twiggy.local` (2 Delivery Partners), `crm.manager@twiggy.local` (1 CRM Manager), and `crm.agent1@twiggy.local` & `crm.agent2@twiggy.local` (2 CRM Agents). Added `dish-pesarattu-protein-dosa` (24g protein, dairy-free) and `dish-guntur-podi-uttapam` (HOT, dairy-free) to `rest-vidyarthi-tiffin` (8 dishes total). Updated `_sync_picker_demo_passwords()` to cover all 10 fixed demo accounts. Added `reset_db_data()` (FK-safe child-before-parent deletion preserving `schema_migrations` & AI config) and `python scripts/db.py reset` in `backend/scripts/db.py`.
+  2. **Live PostgreSQL Reset:** Ran `python scripts/db.py reset; python scripts/db.py status` on live PostgreSQL `twiggy` → `users: 10`, `restaurants: 1`, `menu_items: 8`, `restaurant_memberships: 3`, `delivery_partner_directory: 2`, `orders: 0`, `restaurant_reviews: 0`, `order_support_tickets: 0`, `support_conversations: 0`.
+  3. **Front Pages & Visible Demo Credentials:** Replaced the collapsed `<details>` drawer on `/login` with an always-visible responsive 2-column **Demo Credentials** panel displaying all 10 accounts grouped by role with the shared demo password (`TwiggyPass123!` when `demo_credentials_enabled` is true) and 1-click fill buttons. Rewrote `/` (`src/app/(public)/page.tsx`) to highlight Dakshin Heritage Tiffin's pure-veg menu, ingredient/allergen clarity, Genie AI, live tracking, and AI-first support (preserving Customer UI role isolation). Updated `/restaurants` to derive cuisine filter chips dynamically from loaded restaurants instead of a hardcoded 8-cuisine array.
+  4. **Backend Test Updates:** Updated 7 test files that previously depended on removed restaurants, delivery partners, or seeded orders/tickets (`test_google_auth_sessions_cache.py`, `test_admin.py`, `test_delivery_portal.py`, `test_restaurant_genie.py`, `test_support_tickets.py`, `test_crm_support_roles.py`, `test_genie_chatbot.py`, `test_payments_and_features.py`, `test_restaurant_portals.py`).
+- **Files Modified:**
+  - `backend/app/database/seed.py` — clean minimal 10-account, 1-restaurant, 8-dish seed; `reset_db_data()`; `_sync_picker_demo_passwords()` for all 10 accounts.
+  - `backend/scripts/db.py` — added `reset` CLI command and extended `status` table counts.
+  - `frontend/src/app/(auth)/login/page.tsx` & `frontend/src/app/globals.css` — responsive 2-column login layout with always-visible Demo Credentials panel covering all 10 accounts.
+  - `frontend/src/app/(public)/page.tsx` — rewritten landing page highlighting Dakshin Heritage Tiffin, ingredient clarity, Genie AI, live tracking, and AI-first support.
+  - `frontend/src/app/(authenticated)/(customer)/restaurants/page.tsx` — dynamic cuisine filter chips derived from loaded restaurants.
+  - `backend/tests/{test_google_auth_sessions_cache,test_admin,test_delivery_portal,test_restaurant_genie,test_support_tickets,test_crm_support_roles,test_genie_chatbot,test_payments_and_features,test_restaurant_portals}.py` — updated assertions for clean-slate minimal seed.
+  - `ARCHITECTURE.md` — updated seed data, `scripts/db.py`, `seed.py`, and front-page route descriptions.
+- **Verification:**
+  - `backend`: `python scripts/db.py reset; python scripts/db.py status` → `users: 10`, `restaurants: 1`, `menu_items: 8`, `restaurant_memberships: 3`, `delivery_partner_directory: 2`, `orders: 0`, `restaurant_reviews: 0`, `order_support_tickets: 0`, `support_conversations: 0` (`exit 0`).
+  - `backend`: `$env:PYTHONUTF8="1"; python -m pytest tests -q` → 217 passed, 5 failed (all 5 due to old seed data assertions). After updating those 5 assertions, re-ran `python -m pytest tests/test_genie_chatbot.py tests/test_payments_and_features.py tests/test_restaurant_portals.py -v` → **25 passed in 75.58s (`exit 0`)**.
+  - `frontend`: `npm test` → **7 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **0 errors**; `npm run build` → **43/43 static pages generated (`exit 0`)**.
+- **Notes / Open Items:**
+  - Pre-existing unrelated unstaged edits in `MCP_CONNECT_GUIDE.md` were left untouched and unstaged.
+  - CSS variables in the new `/login` demo credentials panel use `:root` tokens (`--fg`, `--muted`, `--bg`, `--brand-soft`, `--brand-border`).
+
 ## [2026-12-26 14:00 IST] Customer Relationship Agent & Manager Roles, AI-First Support Chat, Separate MCP Servers & Built-In Genie Assistants
 
 - **Summary:** Implemented the complete CRM support hierarchy while preserving strict RBAC and deny-by-default invariants (except `DELIVERY_PARTNER` and `CUSTOMER`, no other role has Customer Portal access; no public registration for CRM roles; only Platform Admin creates Managers; both Platform Admin and CRM Manager create/manage Agents):

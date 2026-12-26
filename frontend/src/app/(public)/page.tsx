@@ -27,12 +27,13 @@ export default function Home() {
       <main className="landing-hero">
         <section>
           <h1 className="landing-title">
-            Nearby kitchens, full ingredient clarity, and live order tracking.
+            Heritage South Indian tiffin, full ingredient clarity, and live tracking.
           </h1>
           <p className="landing-lead">
-            Sort local restaurants by distance, rating, or price. Hold any dish card on mobile
-            or click maximize on laptop to inspect every ingredient, allergen, and macro before
-            you order — with Genie right beside you.
+            Explore Dakshin Heritage Tiffin&apos;s fresh pure-veg menu — from crisp ghee podi
+            dosas and high-protein moong pesarattu to degree filter coffee. Inspect every
+            ingredient, allergen, and macro before you order, with Genie AI and live support
+            built right in.
           </p>
           <div className="landing-actions">
             <Link href="/register" className="btn-primary" style={{ minHeight: 48, padding: "0 24px" }}>
@@ -47,20 +48,20 @@ export default function Home() {
         <aside className="landing-preview" aria-label="Customer highlights">
           <div className="landing-photo-strip" aria-hidden="true">
             <img src="/images/dishes/dish-ghee-podi-dosa.jpg" alt="" />
-            <img src="/images/dishes/dish-hyderabadi-chicken-biryani.jpg" alt="" />
-            <img src="/images/dishes/dish-burrata-margherita.jpg" alt="" />
+            <img src="/images/dishes/dish-benne-masala-dosa.jpg" alt="" />
+            <img src="/images/dishes/dish-filter-coffee.jpg" alt="" />
           </div>
           <div className="preview-item">
-            <strong>Installable Mobile &amp; Laptop PWA</strong>
-            <span>Fast standalone app shell with bottom navigation on mobile and a docked Genie side panel on desktop.</span>
+            <strong>Complete Ingredient &amp; Allergen Clarity</strong>
+            <span>Hold any dish on mobile or click maximize on laptop to check exact ingredients, quantities, allergens, and macros.</span>
           </div>
           <div className="preview-item">
-            <strong>Complete Ingredient Breakdown</strong>
-            <span>Every dish lists exact ingredients, quantities, culinary notes, allergens, and nutrition facts.</span>
+            <strong>Twiggy Genie AI Ordering</strong>
+            <span>Ask Genie for high-protein, dairy-free, or spicy picks with human-in-the-loop order confirmation and safety memory.</span>
           </div>
           <div className="preview-item">
-            <strong>Live WebSocket + Google Maps Tracking</strong>
-            <span>Follow your assigned order route from kitchen confirmation to your doorstep in real time.</span>
+            <strong>Live Tracking &amp; AI-First Support</strong>
+            <span>Follow your order live from kitchen confirmation to doorstep, and chat with AI-first customer support anytime.</span>
           </div>
         </aside>
       </main>
