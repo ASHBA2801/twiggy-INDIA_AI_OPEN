@@ -7650,3 +7650,29 @@ textarea:focus-visible {
     padding: 0 9px;
   }
 }
+
+.admin-genie-card-btn {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
+.admin-genie-card-btn:hover {
+  border-color: var(--brand);
+}
+
+.admin-genie-link-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--brand);
+  font-weight: 700;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.admin-genie-voice-note {
+  margin: 0 14px 6px;
+  font-size: 12px;
+  color: var(--danger);
+}

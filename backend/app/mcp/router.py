@@ -62,7 +62,17 @@ from app.mcp.clients.openai_client import (
     build_openai_actions_openapi_schema,
     get_openai_provider_status,
 )
-from app.mcp.protocol import ERR_PARSE, jsonrpc_error, mcp_server, restaurant_mcp_server
+from app.mcp.admin_tokens import (
+    authenticate_admin_mcp_request,
+    authenticate_admin_mcp_url_token,
+)
+from app.mcp.protocol import (
+    ERR_PARSE,
+    admin_mcp_server,
+    jsonrpc_error,
+    mcp_server,
+    restaurant_mcp_server,
+)
 from app.mcp.restaurant_tokens import (
     RestaurantMcpPrincipal,
     authenticate_restaurant_mcp_request,
@@ -755,5 +765,57 @@ async def restaurant_mcp_url_post(
 )
 async def restaurant_mcp_url_other(
     principal: RestaurantMcpPrincipal = Depends(authenticate_restaurant_mcp_url_token),
+) -> Response:
+    return Response(status_code=405, headers={**_NO_STORE_HEADERS, "Allow": "POST"})
+
+
+# Admin MCP tokens (`twg_amcp_*`) are isolated from customer/restaurant tokens and portal JWTs.
+async def _admin_mcp_post(request: Request, admin_user: AuthenticatedUser) -> Response:
+    try:
+        payload = await request.json()
+    except (json.JSONDecodeError, ValueError):
+        return JSONResponse(
+            status_code=400,
+            content=jsonrpc_error(None, ERR_PARSE, "Invalid JSON request body."),
+            headers=_NO_STORE_HEADERS,
+        )
+    result = await asyncio.to_thread(
+        admin_mcp_server.handle_payload, admin_user, payload
+    )
+    if result is None:
+        return Response(status_code=202, headers=_NO_STORE_HEADERS)
+    return JSONResponse(content=result, headers=_NO_STORE_HEADERS)
+
+
+@router.post("/mcp/admin")
+async def admin_mcp_post(
+    request: Request,
+    admin_user: AuthenticatedUser = Depends(authenticate_admin_mcp_request),
+) -> Response:
+    return await _admin_mcp_post(request, admin_user)
+
+
+@router.api_route("/mcp/admin", methods=["GET", "DELETE"], include_in_schema=False)
+async def admin_mcp_other(
+    admin_user: AuthenticatedUser = Depends(authenticate_admin_mcp_request),
+) -> Response:
+    return Response(status_code=405, headers={**_NO_STORE_HEADERS, "Allow": "POST"})
+
+
+@router.post("/mcp/admin/connect/{mcp_token}")
+async def admin_mcp_url_post(
+    request: Request,
+    admin_user: AuthenticatedUser = Depends(authenticate_admin_mcp_url_token),
+) -> Response:
+    return await _admin_mcp_post(request, admin_user)
+
+
+@router.api_route(
+    "/mcp/admin/connect/{mcp_token}",
+    methods=["GET", "DELETE"],
+    include_in_schema=False,
+)
+async def admin_mcp_url_other(
+    admin_user: AuthenticatedUser = Depends(authenticate_admin_mcp_url_token),
 ) -> Response:
     return Response(status_code=405, headers={**_NO_STORE_HEADERS, "Allow": "POST"})

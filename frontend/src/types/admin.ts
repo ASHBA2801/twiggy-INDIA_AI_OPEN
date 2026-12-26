@@ -808,3 +808,116 @@ export interface AdminOrderTrackingResponse {
   summary: AdminOrderTrackingSummary;
   orders: AdminTrackedOrder[];
 }
+
+export interface AdminMcpToken {
+  id: string;
+  name: string;
+  token_prefix: string;
+  created_at: string;
+  expires_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  is_active: boolean;
+}
+
+export interface AdminMcpTokenCreated extends AdminMcpToken {
+  token: string;
+}
+
+export type AdminGenieCard =
+  | { type: "metric"; label: string; value: string; sub?: string }
+  | {
+      type: "tracking";
+      order_id: string;
+      status: string;
+      sla_status: string;
+      restaurant_name: string;
+      customer_name: string;
+      partner_name?: string | null;
+      eta_minutes?: number | null;
+      progress_pct: number;
+    }
+  | {
+      type: "order";
+      order_id: string;
+      invoice_number: string;
+      status: string;
+      restaurant_name: string;
+      customer_name: string;
+      grand_total: number;
+      payment_method: string;
+    }
+  | {
+      type: "restaurant";
+      id: string;
+      name: string;
+      locality: string;
+      is_open: boolean;
+      owners_count: number;
+      handlers_count: number;
+    }
+  | {
+      type: "partner";
+      partner_id: string;
+      name: string;
+      vehicle: string;
+      availability_status: string;
+      active_orders_count: number;
+      today_transfer_due: number;
+    }
+  | {
+      type: "user";
+      id: string;
+      full_name: string;
+      email: string;
+      account_type: string;
+      is_active: boolean;
+    }
+  | {
+      type: "complaint";
+      id: string;
+      order_id?: string | null;
+      subject: string;
+      status: string;
+      restaurant_name?: string | null;
+    }
+  | {
+      type: "ai_control";
+      kind: "agent" | "provider";
+      name: string;
+      enabled: boolean;
+      detail: string;
+    };
+
+export interface AdminGenieOverview {
+  genie_enabled: boolean;
+  llm_status: {
+    active_mode: string;
+    primary_provider: string | null;
+    failsafe_provider: string | null;
+    gemini_configured: boolean;
+    openrouter_configured: boolean;
+  };
+  live_snapshot: {
+    active_orders: number;
+    ready_orders: number;
+    open_complaints: number;
+    restaurants_open: number;
+    restaurants_total: number;
+    partners_available: number;
+    today_orders: number;
+    today_gmv: number;
+  };
+  quick_prompts: string[];
+}
+
+export interface AdminGenieChatResponse {
+  reply: string;
+  tool_used: string | null;
+  provider_used: string;
+  model_used: string | null;
+  fallback_triggered: boolean;
+  cards: AdminGenieCard[];
+  follow_ups: string[];
+  action_performed: boolean;
+}

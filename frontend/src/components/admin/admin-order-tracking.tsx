@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { OrderTrackingMap } from "@/components/customer/order-tracking-map";
 import {
   BikeIcon,
   ClockIcon,
+  ExternalLinkIcon,
   HomeIcon,
   MapPinIcon,
   RotateCcwIcon,
@@ -72,7 +74,13 @@ function toTrackingPacket(order: AdminTrackedOrder): TrackingPacket {
   };
 }
 
-export function AdminOrderTracking({ token }: { token: string }) {
+export function AdminOrderTracking({
+  token,
+  standalone = false,
+}: {
+  token: string;
+  standalone?: boolean;
+}) {
   const [search, setSearch] = useState("");
   const [stage, setStage] = useState<string>("ALL_ACTIVE");
   const [slaOnly, setSlaOnly] = useState(false);
@@ -126,6 +134,11 @@ export function AdminOrderTracking({ token }: { token: string }) {
           <button type="button" className={styles.secondary} disabled={pending} onClick={reload}>
             <RotateCcwIcon size={15} /> Refresh
           </button>
+          {!standalone && (
+            <Link href="/admin/orders" className={styles.secondary}>
+              <ExternalLinkIcon size={15} /> Separate page
+            </Link>
+          )}
         </div>
       </div>
 

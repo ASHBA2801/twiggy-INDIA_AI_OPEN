@@ -335,3 +335,73 @@ class TwiggyRestaurantMCPServer(TwiggyMCPServer):
 
 
 restaurant_mcp_server = TwiggyRestaurantMCPServer()
+
+
+class TwiggyAdminMCPServer(TwiggyMCPServer):
+    """Stateless platform admin MCP server scoped strictly to allowlisted admins."""
+
+    def _handle_single(self, user: Any, message: Any) -> dict[str, Any] | None:
+        from app.mcp.admin_tools import ADMIN_TOOL_SPECS, execute_admin_tool
+
+        if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
+            req_id = message.get("id") if isinstance(message, dict) else None
+            return jsonrpc_error(req_id, ERR_INVALID_REQUEST, "Expected JSON-RPC 2.0 object.")
+
+        method, req_id = message.get("method"), message.get("id")
+        if not isinstance(method, str) or not method:
+            return jsonrpc_error(req_id, ERR_INVALID_REQUEST, "Missing method name.")
+        if method.startswith("notifications/") or "id" not in message:
+            return None
+        params = message.get("params") or {}
+        if not isinstance(params, dict):
+            return jsonrpc_error(req_id, ERR_INVALID_PARAMS, "Params must be a JSON object.")
+
+        if method == "initialize":
+            requested = str(params.get("protocolVersion") or "").strip()
+            negotiated = (
+                requested if requested in SUPPORTED_MCP_PROTOCOL_VERSIONS
+                else DEFAULT_MCP_PROTOCOL_VERSION
+            )
+            return jsonrpc_result(
+                req_id,
+                {
+                    "protocolVersion": negotiated,
+                    "capabilities": {"tools": {"listChanged": False}},
+                    "serverInfo": {"name": "twiggy-admin-mcp", "version": MCP_SERVER_VERSION},
+                    "instructions": (
+                        "Tools operate on the Twiggy Platform Admin Console. Always confirm "
+                        "with the administrator before passing confirm=true to mutating tools "
+                        "(cancel_admin_order, toggle_user_active_status, update_admin_complaint, "
+                        "set_ai_agent_status)."
+                    ),
+                },
+            )
+        if method == "ping":
+            return jsonrpc_result(req_id, {})
+
+        if method == "tools/list":
+            return jsonrpc_result(req_id, {"tools": [spec.to_mcp_dict() for spec in ADMIN_TOOL_SPECS]})
+
+        if method == "tools/call":
+            name, args = params.get("name"), params.get("arguments")
+            if not isinstance(name, str) or not name or (args is not None and not isinstance(args, dict)):
+                return jsonrpc_error(
+                    req_id, ERR_INVALID_PARAMS, "tools/call requires a name and object arguments."
+                )
+            try:
+                data = execute_admin_tool(user, name, args or {})
+                return _restaurant_tool_result(req_id, data, is_error=False)
+            except MCPToolUnauthorizedError as exc:
+                return jsonrpc_error(req_id, ERR_UNAUTHORIZED_TOOL, exc.message)
+            except MCPToolExecutionError as exc:
+                return _restaurant_tool_result(
+                    req_id, {"error": exc.message, "code": exc.code}, is_error=True
+                )
+            except Exception as exc:
+                return jsonrpc_error(
+                    req_id, ERR_INTERNAL, f"Internal MCP server error: {type(exc).__name__}"
+                )
+        return jsonrpc_error(req_id, ERR_METHOD_NOT_FOUND, f"Method '{method}' not found.")
+
+
+admin_mcp_server = TwiggyAdminMCPServer()

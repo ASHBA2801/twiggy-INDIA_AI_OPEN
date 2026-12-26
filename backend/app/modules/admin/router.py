@@ -17,6 +17,7 @@ from app.core.cache import invalidate_catalog_cache, invalidate_user_cache
 from app.core.permissions import AccountType, RestaurantMembershipRole
 from app.core.security import AuthenticatedUser, hash_password
 from app.database.db import get_connection
+from app.mcp.admin_tokens import router as admin_mcp_tokens_router
 from app.modules.admin.ai import router as ai_router
 from app.modules.admin.authorization import (
     is_admin_user_id,
@@ -1222,3 +1223,4 @@ router.include_router(finance_router)
 router.include_router(orders_router)
 router.include_router(protected)
 router.include_router(ai_router)
+router.include_router(admin_mcp_tokens_router)

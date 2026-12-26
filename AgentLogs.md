@@ -17,6 +17,33 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-26 13:27 IST] Admin Separate `/admin/orders` Page, Custom Admin MCP Tools & Built-In Admin Genie Assistant
+
+- **Summary:** Implemented all three requested Admin Console upgrades while keeping deny-by-default allowlist authorization (`TWIGGY_ADMIN_USER_IDS` + active session or revocable `twg_amcp_*` token) and the FastAPI modular monolith:
+  1. **Separate `/admin/orders` Tracking Page:** Added Next.js App Router route `/admin/orders` rendering `AdminConsole` with `initialSection="order-tracking"` and `standaloneOrders`, plus a **Separate page** link inside `AdminOrderTracking`.
+  2. **Custom Admin MCP Tools & Tokens:** Added `admin_mcp_tokens` migration and schema (`twg_amcp_*` prefix, SHA-256 hashed, re-checking `is_admin_user_id` & `user.is_active` on every call; isolated from portal JWTs and customer/restaurant MCP links), `GET`/`POST /api/admin/mcp/tokens` and `DELETE /api/admin/mcp/tokens/{token_id}`, 14 custom admin MCP tools (confirm-gated mutating tools) in `TwiggyAdminMCPServer`, `POST /api/mcp/admin` (Bearer) and `POST /api/mcp/admin/connect/{mcp_token}` (zero-header Streamable HTTP), and the `AdminMcpConnections` UI tab (`Connect AI (MCP)`).
+  3. **Built-In Admin Genie AI Assistant:** Added `GET /api/admin/genie/overview` and `POST /api/admin/genie/chat` reusing the 14 custom admin MCP tools with Gemini/OpenRouter + deterministic routing, explicit confirmation gating for mutations, and the `genie` `503` kill-switch. Mounted `AdminGeniePanel` (desktop docked drawer + mobile bottom sheet, live snapshot bar, typed navigation cards, browser voice input) inside `AdminConsole` with a topbar **Genie** toggle.
+- **Files Created:**
+  - `backend/migrations/20261226_133000_admin_mcp_tokens.sql` — creates `admin_mcp_tokens` table and index.
+  - `backend/app/mcp/admin_tokens.py` — revocable `twg_amcp_*` token lifecycle and Bearer/URL auth dependencies.
+  - `backend/app/mcp/admin_tools.py` — `ADMIN_TOOL_SPECS` (14 tools) and `execute_admin_tool` with confirm gates.
+  - `backend/app/agent/admin_router.py` — `/api/admin/genie/{overview,chat}` backend router.
+  - `backend/tests/test_admin_mcp_and_genie.py` — 3 test functions covering token lifecycle/isolation/allowlist revocation, 14-tool execution & confirm gates, and Admin Genie RBAC/routing/confirmation/kill-switch.
+  - `frontend/src/app/(authenticated)/admin/orders/page.tsx` — dedicated `/admin/orders` tracking page.
+  - `frontend/src/components/admin/admin-mcp-connections.tsx` — Admin MCP connection manager and tool catalog.
+  - `frontend/src/components/admin/admin-genie-panel.tsx` — built-in Admin Genie docked panel / mobile bottom sheet.
+- **Files Modified:**
+  - `backend/app/database/db.py`, `backend/app/mcp/protocol.py`, `backend/app/mcp/router.py`, `backend/app/modules/admin/router.py`, `backend/app/main.py`
+  - `frontend/src/types/admin.ts`, `frontend/src/components/admin/admin-console.tsx`, `frontend/src/components/admin/admin-order-tracking.tsx`, `frontend/src/components/admin/admin.module.css`, `frontend/src/app/globals.css`
+  - `ARCHITECTURE.md`
+- **Verification:**
+  - `backend`: `python scripts/db.py migrate` → applied `20261226_133000_admin_mcp_tokens.sql` on PostgreSQL `twiggy`.
+  - `backend`: `$env:PYTHONUTF8="1"; python -m pytest tests/test_admin_mcp_and_genie.py tests/test_admin.py tests/test_admin_ai.py -v` → **16 passed in 47.11s (`exit 0`)**.
+  - `frontend`: `npm test` → **7 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **0 errors**; `npm run build` → **41/41 static pages generated**, including `/admin` and `/admin/orders` (`exit 0`).
+- **Notes / Open Items:**
+  - Admin Genie uses browser speech recognition via `useGenieVoice((text) => setInput(text), open)` (fixed initial object-arg mismatch caught by `tsc --noEmit`).
+  - Existing unrelated modifications in `MCP_CONNECT_GUIDE.md` were left untouched.
+
 ## [2026-12-25 19:33 IST] Admin Order Tracking Menu, Remove Restaurant Customer Portal, Separate Partner/Owner Registration & Razorpay Test Payments Portal
 
 - **Summary:** Implemented all four requested platform features end-to-end with backend RBAC enforcement, database migration, UI flows, and automated test coverage:

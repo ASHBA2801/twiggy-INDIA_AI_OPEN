@@ -4,14 +4,16 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeftIcon, BagIcon, BarChartIcon, BikeIcon, BoltIcon, CloseIcon, FileTextIcon, HomeIcon,
-  MenuIcon, MessageSquareIcon, NavigationIcon, PrinterIcon, RotateCcwIcon, ShieldCheckIcon, StarIcon, UserIcon,
+  LinkIcon, MenuIcon, MessageSquareIcon, NavigationIcon, PrinterIcon, RotateCcwIcon, ShieldCheckIcon, SparkleIcon, StarIcon, UserIcon,
 } from "@/components/customer/icons";
 import { useAdminAccess } from "@/hooks/use-admin-access";
 import { useAuth } from "@/hooks/use-auth";
 import type { AdminHealth } from "@/types/admin";
 import { AdminAudit } from "./admin-audit";
 import { AdminDeliveryPartners } from "./admin-delivery-partners";
+import { AdminGeniePanel } from "./admin-genie-panel";
 import { AdminGstFiling } from "./admin-gst-filing";
+import { AdminMcpConnections } from "./admin-mcp-connections";
 import { AdminComplaints, AdminReviews, AdminUsers } from "./admin-operations";
 import { AdminOrders } from "./admin-orders";
 import { AdminOrderTracking } from "./admin-order-tracking";
@@ -34,7 +36,10 @@ const SECTIONS = [
   { id: "reviews", label: "Reviews", icon: StarIcon },
   { id: "complaints", label: "Complaints", icon: MessageSquareIcon },
   { id: "ai", label: "AI settings", icon: ShieldCheckIcon },
+  { id: "mcp", label: "Connect AI (MCP)", icon: LinkIcon },
 ] as const;
+
+export type AdminSectionId = (typeof SECTIONS)[number]["id"];
 
 const METRICS = [
   { label: "Users", fields: [["Total users", "users_total"], ["Active users", "users_active"], ["Active sessions", "sessions_active"]] },
@@ -110,12 +115,25 @@ const PRIMARY_MOBILE_SECTIONS = [
 
 const PRIMARY_MOBILE_IDS = new Set<string>(PRIMARY_MOBILE_SECTIONS.map((s) => s.id));
 
-function Dashboard({ token }: { token: string }) {
-  const [section, setSection] = useState<(typeof SECTIONS)[number]["id"]>("overview");
+function Dashboard({
+  token,
+  initialSection = "overview",
+  standaloneOrders = false,
+}: {
+  token: string;
+  initialSection?: AdminSectionId;
+  standaloneOrders?: boolean;
+}) {
+  const [section, setSection] = useState<AdminSectionId>(initialSection);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [genieOpen, setGenieOpen] = useState(false);
   const { user } = useAuth();
   const activeSection = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
   const moreIsActive = mobileMenuOpen || !PRIMARY_MOBILE_IDS.has(section);
+
+  useEffect(() => {
+    setSection(initialSection);
+  }, [initialSection]);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -126,7 +144,7 @@ function Dashboard({ token }: { token: string }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [mobileMenuOpen]);
 
-  function selectSection(nextId: (typeof SECTIONS)[number]["id"]) {
+  function selectSection(nextId: AdminSectionId) {
     setSection(nextId);
     setMobileMenuOpen(false);
     if (typeof window !== "undefined") {
@@ -135,15 +153,25 @@ function Dashboard({ token }: { token: string }) {
   }
 
   return (
-    <div className={styles.frame}>
+    <div className={`${styles.frame} ${genieOpen ? styles.frameGenieOpen : ""}`}>
       <header className={styles.topbar}>
         <div className={styles.topbarInner}>
-          <Link href="/restaurants" className={styles.brandLink}>
+          <Link href="/admin" className={styles.brandLink}>
             <span className={styles.brandIcon}><ShieldCheckIcon size={22} /></span>
             <span>Twiggy</span>
             <span className={styles.brandTag}>Admin</span>
           </Link>
           <div className={styles.topbarActions}>
+            <button
+              type="button"
+              className={styles.genieToggle}
+              aria-expanded={genieOpen}
+              data-testid="admin-genie-toggle"
+              onClick={() => setGenieOpen((prev) => !prev)}
+            >
+              <SparkleIcon size={16} />
+              <span>Genie</span>
+            </button>
             <button
               type="button"
               className={styles.mobileSectionBtn}
@@ -180,7 +208,9 @@ function Dashboard({ token }: { token: string }) {
             {section === "overview" && <Overview token={token} />}
             {section === "statistics" && <AdminStatistics token={token} />}
             {section === "orders" && <AdminOrders token={token} />}
-            {section === "order-tracking" && <AdminOrderTracking token={token} />}
+            {section === "order-tracking" && (
+              <AdminOrderTracking token={token} standalone={standaloneOrders} />
+            )}
             {section === "restaurants" && <AdminRestaurants token={token} currentUserId={user?.id} />}
             {section === "delivery-partners" && <AdminDeliveryPartners token={token} currentUserId={user?.id} />}
             {section === "users" && <AdminUsers token={token} currentUserId={user?.id} />}
@@ -189,9 +219,18 @@ function Dashboard({ token }: { token: string }) {
             {section === "reviews" && <AdminReviews token={token} />}
             {section === "complaints" && <AdminComplaints token={token} />}
             {section === "ai" && <AdminAi token={token} />}
+            {section === "mcp" && <AdminMcpConnections token={token} />}
           </div>
         </div>
       </main>
+
+      <AdminGeniePanel
+        token={token}
+        open={genieOpen}
+        onClose={() => setGenieOpen(false)}
+        onOpenMcp={() => selectSection("mcp")}
+        onNavigateSection={(next) => selectSection(next)}
+      />
 
       <nav className={`${styles.mobileBottomNav} ${styles.noPrint}`} aria-label="Admin quick navigation">
         {PRIMARY_MOBILE_SECTIONS.map(({ id, label, icon: Icon }) => (
@@ -264,9 +303,24 @@ function Dashboard({ token }: { token: string }) {
   );
 }
 
-export function AdminConsole() {
+export function AdminConsole({
+  initialSection = "overview",
+  standaloneOrders = false,
+}: {
+  initialSection?: AdminSectionId;
+  standaloneOrders?: boolean;
+}) {
   const { access, token, retry } = useAdminAccess();
-  if (access === "allowed" && token) return <Dashboard key={token} token={token} />;
+  if (access === "allowed" && token) {
+    return (
+      <Dashboard
+        key={token}
+        token={token}
+        initialSection={initialSection}
+        standaloneOrders={standaloneOrders}
+      />
+    );
+  }
 
   return (
     <main className={styles.guard}>
