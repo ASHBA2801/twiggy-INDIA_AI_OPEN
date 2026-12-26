@@ -17,6 +17,37 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-26 19:22 IST] CRM Temporary Password Field, Mobile-Responsive CRM Portals & Unified Bottom-Left Round Genie FAB (All Roles)
+
+- **Summary:** Completed three requested UI/UX upgrades across all user roles while preserving strict RBAC and deny-by-default invariants:
+  1. **Unified Bottom-Left Round Genie Chat Icon (`GenieFab`):** Created shared `frontend/src/components/common/genie-fab.tsx` (round Spiced Vermilion chat icon with sparkle badge, `position: fixed; left: 22px; bottom: 22px` on web, cleared above bottom nav & cart bar on mobile/tablet). Clicking it maximizes the Genie panel on web (`500×760px` bottom-left overlay with backdrop) and full-screen (`100dvh`) on mobile. Removed topbar Genie buttons and desktop right-gutter padding shifts across **all** roles: Customer (`customer-shell.tsx`, `genie-provider.tsx`, `genie-side-panel.tsx`), Delivery Partner (`portal-personal-genie.tsx`), Restaurant Owner (`owner-portal-shell.tsx`), Kitchen Handler (`handler-portal-shell.tsx`), Platform Admin (`admin-console.tsx`, `admin.module.css`), CRM Agent (`crm-agent-console.tsx`), and CRM Manager (`crm-manager-console.tsx`). Replaced the Customer mobile nav `Genie` slot with `Support` (`Explore`, `Cart`, `Support`, `Orders`, `Profile`) and returned Kitchen Handler mobile nav to 4 balanced slots (`Queue`, `QR & Pickup`, `Stock`, `Connect AI`). Updated `CrmGeniePanel` and `GenieSidePanel` with sibling backdrop, `Escape` dismissal, and mobile body scroll lock.
+  2. **CRM Manager Separate Temporary Password Field:** Added a dedicated **Temporary password** field inside the **Create Customer Relationship Agent** form in `CrmManagerConsole` with a **Generate** button (12-char `Twg@...` password via `crypto.getRandomValues`), client-side min-8-char validation (blank auto-generates on backend), and an upgraded post-creation credential banner with **Copy** and **Dismiss** buttons.
+  3. **Mobile Responsiveness for Newly Created CRM Roles (`/support-manager` & `/support-agent`):** Fixed horizontal overflow in `crm.module.css` (`overflow-x: clip`, `min-width: 0`, `box-sizing: border-box` inputs), made mobile topbar wrap cleanly with non-overlapping role pills and `Sign out` pinned right, forced single-column `.formGrid` and 2-column `.kpiGrid` on `<=640px`, converted all 6 CRM tables into stacked card layouts (`data-label`) on `<=720px`, added `.filterBar` / `.replyForm` / `.fieldLabel` / `.passwordFieldRow` / `.credentialBanner` styles, and increased mobile bottom-nav clearance.
+- **Files Created:**
+  - `frontend/src/components/common/genie-fab.tsx` — shared `GenieFab` round bottom-left chat icon.
+- **Files Modified:**
+  - `frontend/src/app/globals.css` — added `.genie-fab` styles, converted `.genie-panel` / `.genie-shell` / `.restaurant-genie-panel` to bottom-left maximized web overlay and `100dvh` full-screen mobile overlay, removed desktop right-gutter shifts, restored 4-column `.handler-bottom-nav`, added `@media print` hide rules.
+  - `frontend/src/providers/genie-provider.tsx` — defaulted `isPanelOpen` to `false` on both web and mobile.
+  - `frontend/src/components/customer/customer-shell.tsx` — removed topbar Genie button, replaced mobile nav `Genie` button with `Support` link, mounted `GenieFab`.
+  - `frontend/src/components/customer/genie-side-panel.tsx` — added `Escape` dismissal and mobile body scroll lock.
+  - `frontend/src/components/customer/portal-personal-genie.tsx` — replaced inline button with `GenieFab`.
+  - `frontend/src/components/restaurant/owner-portal-shell.tsx` — removed topbar Genie button, mounted `GenieFab`.
+  - `frontend/src/components/restaurant/handler-portal-shell.tsx` — removed topbar & mobile-nav Genie buttons, mounted `GenieFab`.
+  - `frontend/src/components/admin/admin-console.tsx` & `admin.module.css` — removed topbar Genie button, unused `SparkleIcon` import, and `.frameGenieOpen` right-padding shift; mounted `GenieFab`.
+  - `frontend/src/components/crm/crm-genie-panel.tsx` — sibling backdrop, `Escape` dismissal, mobile body scroll lock, unified header/composer markup.
+  - `frontend/src/components/crm/crm.module.css` — overflow fixes, mobile topbar wrapping, `.fieldLabel`, `.passwordFieldRow`, `.filterBar`, `.replyForm`, `.credentialBanner`, single-col forms, 2-col KPIs, stacked `data-label` mobile table cards.
+  - `frontend/src/components/crm/crm-manager-console.tsx` — dedicated Temporary Password field + Generate button, Copy/Dismiss banner, `GenieFab`, `data-label` attributes on all 3 tables, responsive topbar/filter/reply markup.
+  - `frontend/src/components/crm/crm-agent-console.tsx` — `GenieFab`, responsive topbar/filter/labels, `data-label` attributes on both tables.
+  - `frontend/src/components/crm/crm-mcp-connections.tsx` — `data-label` attributes on credentials table.
+  - `frontend/e2e/customer-workflow.spec.ts` — updated Genie assertions to verify bottom-left FAB visibility and click to maximize on both laptop and mobile.
+  - `ARCHITECTURE.md` — documented `GenieFab`, updated Genie shell/panel descriptions, and CRM temporary password + mobile-responsive UI.
+- **Verification:**
+  - `backend`: `$env:PYTHONUTF8="1"; python -m pytest tests/test_crm_support_roles.py -v` → **3 passed in 8.67s (`exit 0`)**.
+  - `frontend`: `npm test` → **7 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **0 errors**; `npm run build` → **43/43 static pages generated (`EXIT test=0 typecheck=0 build=0`)**.
+- **Notes / Open Items:**
+  - Pre-existing unrelated unstaged edits in `MCP_CONNECT_GUIDE.md` were left untouched and unstaged.
+  - Playwright E2E spec was updated to match the new collapsed bottom-left Genie FAB UX; full browser E2E run was not executed in this turn.
+
 ## [2026-12-26 14:17 IST] Clean-Slate Seed Data (10 Demo Accounts, 1 Restaurant), Live DB Reset & Front Pages Rewrite
 
 - **Summary:** Wiped all historical/extra data and rewrote seed data + front pages to keep exactly **10 demo user accounts**, **1 restaurant** (`Dakshin Heritage Tiffin`, 8 dishes), **2 delivery partners**, and **0 historical orders, reviews, support tickets, or CRM conversations**, with every account's login credentials visibly displayed on `/login`:

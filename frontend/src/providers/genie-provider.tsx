@@ -148,13 +148,6 @@ export function GenieProvider({ children }: { children: ReactNode }) {
     [activeFilterKeys],
   );
 
-  // Keep Genie docked open on desktop/laptop, closed by default on mobile drawer viewports.
-  useEffect(() => {
-    if (typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches) {
-      setPanelOpen(true);
-    }
-  }, []);
-
   const loadRecommendations = useCallback(async (authToken: string) => {
     const res = await apiFetch<GenieRecommendationsOverview>("/api/customer/genie/recommendations", {
       token: authToken,

@@ -720,7 +720,7 @@ textarea:focus-visible {
 
 @media (min-width: 1024px) {
   .customer-workspace-body.has-genie-widget .customer-main {
-    padding-right: calc(var(--genie-w) + 40px);
+    padding-right: 24px;
   }
 }
 
@@ -745,22 +745,80 @@ textarea:focus-visible {
   letter-spacing: -0.03em;
 }
 
-/* Persistent Floating Genie Side Widget (desktop) / Drawer (mobile) */
+/* Unified Bottom-Left Round Floating Genie Chat Icon (All Roles) */
+.genie-fab {
+  position: fixed;
+  left: 22px;
+  bottom: 22px;
+  width: 56px;
+  height: 56px;
+  border-radius: 9999px;
+  border: 0;
+  padding: 0;
+  background: linear-gradient(135deg, var(--brand) 0%, #b12e16 100%);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  z-index: 100;
+  box-shadow: 0 10px 28px rgba(209, 59, 31, 0.36), 0 2px 8px rgba(36, 24, 20, 0.16);
+  transition: transform 160ms ease, box-shadow 160ms ease;
+}
+.genie-fab:hover {
+  transform: translateY(-2px) scale(1.04);
+  box-shadow: 0 14px 32px rgba(209, 59, 31, 0.44), 0 4px 12px rgba(36, 24, 20, 0.18);
+}
+.genie-fab:active {
+  transform: scale(0.96);
+}
+.genie-fab:focus-visible {
+  outline: 3px solid rgba(209, 59, 31, 0.45);
+  outline-offset: 3px;
+}
+.genie-fab-sparkle {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #fff9f5;
+  color: var(--brand);
+  border: 1.5px solid var(--brand);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 2px 6px rgba(36, 24, 20, 0.14);
+}
+@media (max-width: 1023px) {
+  .genie-fab {
+    left: 16px;
+    bottom: calc(74px + env(safe-area-inset-bottom));
+    width: 54px;
+    height: 54px;
+  }
+  .genie-fab.has-cart-bar {
+    bottom: calc(130px + env(safe-area-inset-bottom));
+  }
+}
+
+/* Persistent Floating Genie Widget — Bottom-Left Maximized Overlay (Web) / Full-Screen (Mobile) */
 .genie-panel {
   position: fixed;
-  right: 20px;
+  left: 20px;
+  right: auto;
   bottom: 20px;
-  width: var(--genie-w);
-  height: min(560px, calc(100vh - var(--topbar-h) - 40px));
-  max-height: calc(100vh - var(--topbar-h) - 36px);
+  top: auto;
+  width: min(500px, calc(100vw - 40px));
+  height: min(760px, calc(100dvh - 40px));
+  max-height: calc(100dvh - 40px);
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
+  border-radius: 20px;
+  box-shadow: 0 24px 60px rgba(28, 18, 14, 0.24);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  z-index: 45;
+  z-index: 120;
 }
 
 .genie-header {
@@ -867,7 +925,12 @@ textarea:focus-visible {
 }
 
 .genie-backdrop {
-  display: none;
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 115;
+  background: rgba(25, 24, 21, 0.32);
+  backdrop-filter: blur(2px);
 }
 
 .genie-provider-pill {
@@ -3389,25 +3452,24 @@ textarea:focus-visible {
   }
   .genie-panel {
     position: fixed;
-    right: 0;
-    top: 0;
-    bottom: 0;
-    height: 100dvh;
-    max-height: 100dvh;
-    width: min(92vw, 390px);
-    border-radius: 0;
-    border-right: 0;
-    border-top: 0;
-    border-bottom: 0;
-    z-index: 70;
-    box-shadow: var(--shadow-md);
+    left: 20px;
+    right: auto;
+    top: auto;
+    bottom: 20px;
+    width: min(500px, calc(100vw - 40px));
+    height: min(760px, calc(100dvh - 40px));
+    max-height: calc(100dvh - 40px);
+    border-radius: 20px;
+    z-index: 120;
+    box-shadow: 0 24px 60px rgba(28, 18, 14, 0.24);
   }
   .genie-backdrop {
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 65;
-    background: rgba(25, 24, 21, 0.45);
+    z-index: 115;
+    background: rgba(25, 24, 21, 0.32);
+    backdrop-filter: blur(2px);
   }
   .customer-main {
     padding-bottom: calc(152px + env(safe-area-inset-bottom));
@@ -4641,22 +4703,24 @@ textarea:focus-visible {
   flex-wrap: wrap;
 }
 
-/* Redesigned Genie Concierge UI (Docked Widget, Mobile Sheet & Studio Page) */
+/* Redesigned Genie Concierge UI (Bottom-Left Maximized Overlay & Studio Page) */
 .genie-shell {
   position: fixed;
-  right: 20px;
+  left: 20px;
+  right: auto;
   bottom: 20px;
-  width: var(--genie-w);
-  height: min(610px, calc(100vh - var(--topbar-h) - 44px));
-  max-height: calc(100vh - var(--topbar-h) - 36px);
+  top: auto;
+  width: min(500px, calc(100vw - 40px));
+  height: min(760px, calc(100dvh - 40px));
+  max-height: calc(100dvh - 40px);
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 18px;
-  box-shadow: 0 18px 42px rgba(25, 24, 21, 0.12);
+  border-radius: 20px;
+  box-shadow: 0 24px 60px rgba(28, 18, 14, 0.24);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  z-index: 45;
+  z-index: 120;
 }
 .genie-shell.genie-shell-page {
   position: relative;
@@ -5564,20 +5628,17 @@ textarea:focus-visible {
 @media (max-width: 1023px) {
   .genie-shell {
     position: fixed;
-    left: 0;
-    right: 0;
+    left: 20px;
+    right: auto;
     top: auto;
-    bottom: 0;
-    width: 100%;
-    height: min(88dvh, calc(100dvh - 44px));
-    max-height: calc(100dvh - 24px);
-    border-radius: 22px 22px 0 0;
-    border-left: 0;
-    border-right: 0;
-    border-bottom: 0;
-    border-top: 1px solid var(--border);
-    z-index: 70;
-    box-shadow: 0 -14px 40px rgba(31, 22, 20, 0.22);
+    bottom: 20px;
+    width: min(500px, calc(100vw - 40px));
+    height: min(760px, calc(100dvh - 40px));
+    max-height: calc(100dvh - 40px);
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    z-index: 120;
+    box-shadow: 0 24px 60px rgba(28, 18, 14, 0.24);
   }
   .genie-shell .genie-composer-bar {
     padding-bottom: calc(12px + env(safe-area-inset-bottom));
@@ -7201,7 +7262,7 @@ textarea:focus-visible {
   }
 
   .restaurant-bottom-nav.handler-bottom-nav {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .restaurant-bottom-nav-item {
@@ -7600,6 +7661,9 @@ textarea:focus-visible {
   .restaurant-bottom-nav,
   .restaurant-more-backdrop,
   .restaurant-genie-panel,
+  .genie-fab,
+  .genie-panel,
+  .genie-shell:not(.genie-shell-page),
   .genie-backdrop {
     display: none !important;
   }
@@ -7615,8 +7679,7 @@ textarea:focus-visible {
 
 @media (min-width: 1024px) {
   .restaurant-workspace-body.has-genie-widget .portal-main {
-    padding-right: 432px;
-    max-width: 1680px;
+    padding-right: 24px;
   }
 }
 
@@ -7757,38 +7820,51 @@ textarea:focus-visible {
 }
 
 @media (max-width: 680px) {
+  .genie-panel,
+  .genie-shell:not(.genie-shell-page),
+  .restaurant-genie-panel {
+    position: fixed;
+    inset: 0;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: 0;
+    z-index: 120;
+    box-shadow: none;
+  }
+
+  .genie-panel .genie-head,
+  .genie-shell:not(.genie-shell-page) .genie-head,
+  .restaurant-genie-panel .genie-head {
+    padding-top: calc(12px + env(safe-area-inset-top));
+  }
+
+  .genie-panel .genie-composer,
+  .restaurant-genie-composer {
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  }
+
+  .genie-panel .genie-composer-input,
   .restaurant-genie-composer input {
     font-size: 16px;
   }
 
-  .restaurant-genie-panel {
-    inset: auto 0 0 0;
-    width: 100%;
-    height: min(88dvh, 700px);
-    max-height: 88dvh;
-    border-radius: 20px 20px 0 0;
-    border-left: 0;
-    border-right: 0;
-    border-bottom: 0;
-  }
-
   .restaurant-genie-grab {
-    display: block;
-    width: 40px;
-    height: 4px;
-    border-radius: 999px;
-    background: var(--border-strong);
-    margin: 8px auto 2px;
-    flex-shrink: 0;
+    display: none;
   }
 }
 
 .restaurant-genie-backdrop {
-  z-index: 105;
+  z-index: 115;
 }
 
 .restaurant-genie-panel {
-  z-index: 110;
+  z-index: 120;
 }
 
 .restaurant-genie-grab {

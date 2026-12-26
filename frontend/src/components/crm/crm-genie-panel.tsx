@@ -51,6 +51,25 @@ export function CrmGeniePanel({
   }, [open, loadOverview]);
 
   useEffect(() => {
+    if (!open || typeof window === "undefined") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    const isMobile = window.matchMedia("(max-width: 680px)").matches;
+    const prevOverflow = document.body.style.overflow;
+    if (isMobile) {
+      document.body.style.overflow = "hidden";
+    }
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      if (isMobile) {
+        document.body.style.overflow = prevOverflow;
+      }
+    };
+  }, [open, onClose]);
+
+  useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [turns.length]);
 
@@ -96,39 +115,58 @@ export function CrmGeniePanel({
   if (!open) return null;
 
   return (
-    <div
-      className="genie-backdrop"
-      style={{ zIndex: 105 }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
+    <>
+      <div
+        className="genie-backdrop no-print"
+        aria-hidden="true"
+        onClick={onClose}
+      />
       <aside
-        className="genie-panel"
-        style={{ zIndex: 110 }}
+        className="genie-panel no-print"
         aria-label={title}
         data-testid={`crm-${role.toLowerCase()}-genie-panel`}
       >
         <div className="genie-head">
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <div className="genie-avatar-badge">
+          <div className="genie-head-identity">
+            <div className="genie-avatar-badge" aria-hidden="true">
               <SparkleIcon size={16} />
             </div>
-            <div>
-              <strong style={{ display: "block", fontSize: 14 }}>{title}</strong>
-              <span className="genie-model-pill">
-                {overview?.genie_enabled === false
-                  ? "Disabled"
-                  : overview?.llm_status?.active_provider || "MCP Tools"}
-              </span>
+            <div className="genie-head-copy">
+              <div className="genie-head-title-row">
+                <strong style={{ fontSize: 15 }}>{title}</strong>
+                <span className="genie-model-pill">
+                  {overview?.genie_enabled === false
+                    ? "Disabled"
+                    : overview?.llm_status?.active_provider || "MCP Tools"}
+                </span>
+              </div>
+              <p>Dedicated CRM assistant</p>
             </div>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close Genie">
-            <CloseIcon size={18} />
-          </button>
+          <div className="genie-head-actions">
+            <button
+              type="button"
+              className="genie-head-icon-btn"
+              onClick={onClose}
+              aria-label="Close Genie"
+            >
+              <CloseIcon size={18} />
+            </button>
+          </div>
         </div>
 
-        <div className="genie-body" style={{ padding: 14, flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 10 }}>
+        <div
+          className="genie-body"
+          style={{
+            padding: 14,
+            flex: 1,
+            overflowY: "auto",
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+            background: "var(--bg)",
+          }}
+        >
           {error && <div className="error-banner" role="alert">{error}</div>}
           {turns.length === 0 && (
             <div className="genie-welcome-stage">
@@ -185,7 +223,9 @@ export function CrmGeniePanel({
                             </span>
                           )}
                         </div>
-                        {c.subtitle && <div className="muted-copy" style={{ fontSize: 11.5 }}>{c.subtitle}</div>}
+                        {c.subtitle && (
+                          <div className="muted-copy" style={{ fontSize: 11.5 }}>{c.subtitle}</div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -221,6 +261,6 @@ export function CrmGeniePanel({
           </button>
         </form>
       </aside>
-    </div>
+    </>
   );
 }

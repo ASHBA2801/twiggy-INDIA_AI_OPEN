@@ -8,6 +8,7 @@ import { apiFetch } from "@/lib/api";
 import { AdminNavLink } from "@/components/admin/admin-nav-link";
 import { MorningStockModal } from "@/components/restaurant/morning-stock-modal";
 import { RestaurantGeniePanel } from "@/components/restaurant/restaurant-genie-panel";
+import { GenieFab } from "@/components/common/genie-fab";
 import {
   BagIcon,
   BarChartIcon,
@@ -198,17 +199,6 @@ export function OwnerPortalShell({ children }: { children: ReactNode }) {
           <AdminNavLink />
           <button
             type="button"
-            className={`genie-toggle-btn restaurant-genie-toggle${genieOpen ? " active" : ""}`}
-            data-testid="restaurant-genie-toggle"
-            aria-pressed={genieOpen}
-            aria-label="Toggle Twiggy Genie assistant"
-            onClick={() => setGenieOpen((prev) => !prev)}
-          >
-            <SparkleIcon size={15} />
-            <span>Genie</span>
-          </button>
-          <button
-            type="button"
             className="btn-ghost restaurant-signout-btn"
             onClick={() => {
               void logout().finally(() => router.push("/login?reason=signed_out"));
@@ -243,6 +233,13 @@ export function OwnerPortalShell({ children }: { children: ReactNode }) {
           onClose={() => setGenieOpen(false)}
         />
       </div>
+
+      <GenieFab
+        open={genieOpen}
+        onClick={() => setGenieOpen(true)}
+        label="Open Twiggy Genie assistant"
+        testId="restaurant-genie-toggle"
+      />
 
       <nav
         className="restaurant-bottom-nav owner-bottom-nav no-print"

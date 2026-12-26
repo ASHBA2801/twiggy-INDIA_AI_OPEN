@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/hooks/use-auth";
 import {
-  BagIcon, LinkIcon, MessageSquareIcon, RotateCcwIcon, ShieldCheckIcon, SparkleIcon,
+  BagIcon, LinkIcon, MessageSquareIcon, RotateCcwIcon, ShieldCheckIcon,
 } from "@/components/customer/icons";
+import { GenieFab } from "@/components/common/genie-fab";
 import type {
   CrmAgentOverview,
   CrmFormalComplaint,
@@ -259,8 +260,8 @@ export function CrmAgentConsole() {
       <header className={styles.topbar}>
         <div className={styles.brandGroup}>
           <div className={styles.brandMark}>T</div>
-          <div>
-            <strong style={{ fontSize: 15, display: "block" }}>Twiggy Care Desk</strong>
+          <div className={styles.brandMeta}>
+            <strong className={styles.brandTitle}>Twiggy Care Desk</strong>
             <span className={styles.muted}>{user.fullName || user.email}</span>
           </div>
           <span className={styles.rolePill}>Relationship Agent</span>
@@ -268,13 +269,9 @@ export function CrmAgentConsole() {
         <div className={styles.topbarActions}>
           <button
             type="button"
-            className={styles.secondaryBtn}
-            onClick={() => setGenieOpen(true)}
-            data-testid="agent-genie-toggle"
+            className={`${styles.secondaryBtn} ${styles.signOutBtn}`}
+            onClick={() => void logout()}
           >
-            <SparkleIcon size={15} /> Genie
-          </button>
-          <button type="button" className={styles.secondaryBtn} onClick={() => void logout()}>
             Sign out
           </button>
         </div>
@@ -443,10 +440,9 @@ export function CrmAgentConsole() {
             <div className={styles.card}>
               <div className={styles.row}>
                 <h2 style={{ margin: 0, fontSize: 18 }}>Track Missing, Cancelled &amp; Active Orders</h2>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <div className={styles.filterBar}>
                   <input
-                    className={styles.input}
-                    style={{ width: 220 }}
+                    className={`${styles.input} ${styles.searchInput}`}
                     placeholder="Order ID, restaurant, partner…"
                     value={orderQuery}
                     onChange={(e) => setOrderQuery(e.target.value)}
@@ -481,12 +477,12 @@ export function CrmAgentConsole() {
                   <tbody>
                     {orders.map((o) => (
                       <tr key={o.order_id}>
-                        <td className={styles.mono}>{o.order_id}</td>
-                        <td><span className={`${styles.badge} ${o.is_missing_or_cancelled ? styles.badgeWarn : ""}`}>{o.status}</span></td>
-                        <td>{o.restaurant_name}</td>
-                        <td>{o.delivery_partner_name || "Unassigned"}</td>
-                        <td>₹{o.grand_total}</td>
-                        <td>
+                        <td data-label="Order" className={styles.mono}>{o.order_id}</td>
+                        <td data-label="Status"><span className={`${styles.badge} ${o.is_missing_or_cancelled ? styles.badgeWarn : ""}`}>{o.status}</span></td>
+                        <td data-label="Restaurant">{o.restaurant_name}</td>
+                        <td data-label="Partner">{o.delivery_partner_name || "Unassigned"}</td>
+                        <td data-label="Total">₹{o.grand_total}</td>
+                        <td data-label="Action" data-actions="true">
                           <button
                             type="button"
                             className={styles.secondaryBtn}
@@ -527,15 +523,15 @@ export function CrmAgentConsole() {
                   File a formal complaint about a restaurant or delivery partner&apos;s behaviour, missing order, or unexpected cancellation.
                 </p>
                 <div className={styles.formGrid}>
-                  <label>
+                  <label className={styles.fieldLabel}>
                     Order ID
                     <input className={styles.input} value={cOrderId} onChange={(e) => setCOrderId(e.target.value)} placeholder="TWG-..." />
                   </label>
-                  <label>
+                  <label className={styles.fieldLabel}>
                     Conversation ID (optional)
                     <input className={styles.input} value={cConvId} onChange={(e) => setCConvId(e.target.value)} placeholder="CONV-..." />
                   </label>
-                  <label>
+                  <label className={styles.fieldLabel}>
                     Complaint Target
                     <select className={styles.select} value={cTarget} onChange={(e) => setCTarget(e.target.value as "DELIVERY_PARTNER" | "RESTAURANT" | "ORDER")}>
                       <option value="DELIVERY_PARTNER">Delivery Partner</option>
@@ -543,7 +539,7 @@ export function CrmAgentConsole() {
                       <option value="ORDER">Order / Dispatch</option>
                     </select>
                   </label>
-                  <label>
+                  <label className={styles.fieldLabel}>
                     Category
                     <select className={styles.select} value={cCategory} onChange={(e) => setCCategory(e.target.value)}>
                       <option value="DELIVERY_PARTNER_BEHAVIOUR">Delivery Partner Behaviour</option>
@@ -554,7 +550,7 @@ export function CrmAgentConsole() {
                       <option value="LATE_DELIVERY">Late Delivery</option>
                     </select>
                   </label>
-                  <label>
+                  <label className={styles.fieldLabel}>
                     Requested Action
                     <select className={styles.select} value={cResolution} onChange={(e) => setCResolution(e.target.value)}>
                       <option value="FORMAL_WARNING">Formal Warning</option>
@@ -563,12 +559,12 @@ export function CrmAgentConsole() {
                       <option value="QUALITY_AUDIT">Quality Audit</option>
                     </select>
                   </label>
-                  <label>
+                  <label className={styles.fieldLabel}>
                     Subject
                     <input className={styles.input} value={cSubject} onChange={(e) => setCSubject(e.target.value)} placeholder="Summary title" />
                   </label>
                 </div>
-                <label>
+                <label className={styles.fieldLabel}>
                   Detailed description
                   <textarea
                     className={styles.textarea}
@@ -602,12 +598,12 @@ export function CrmAgentConsole() {
                     <tbody>
                       {complaints.map((t) => (
                         <tr key={t.id}>
-                          <td className={styles.mono}>{t.id}</td>
-                          <td>{t.target_type}</td>
-                          <td>{t.issue_category.replaceAll("_", " ")}</td>
-                          <td className={styles.mono}>{t.order_id || "—"}</td>
-                          <td><span className={styles.badge}>{t.status}</span></td>
-                          <td>{t.filed_by_name || "Customer"}</td>
+                          <td data-label="Ticket" className={styles.mono}>{t.id}</td>
+                          <td data-label="Target">{t.target_type}</td>
+                          <td data-label="Category">{t.issue_category.replaceAll("_", " ")}</td>
+                          <td data-label="Order" className={styles.mono}>{t.order_id || "—"}</td>
+                          <td data-label="Status"><span className={styles.badge}>{t.status}</span></td>
+                          <td data-label="Filed By">{t.filed_by_name || "Customer"}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -637,6 +633,13 @@ export function CrmAgentConsole() {
           );
         })}
       </nav>
+
+      <GenieFab
+        open={genieOpen}
+        onClick={() => setGenieOpen(true)}
+        label="Open Agent Genie assistant"
+        testId="agent-genie-toggle"
+      />
 
       <CrmGeniePanel role="AGENT" token={token} open={genieOpen} onClose={() => setGenieOpen(false)} />
     </div>

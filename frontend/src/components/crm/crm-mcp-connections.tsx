@@ -187,15 +187,15 @@ export function CrmMcpConnections({
               <tbody>
                 {tokens.map((t) => (
                   <tr key={t.id}>
-                    <td>{t.name}</td>
-                    <td className={styles.mono}>{t.token_prefix}…</td>
-                    <td>
+                    <td data-label="Name">{t.name}</td>
+                    <td data-label="Prefix" className={styles.mono}>{t.token_prefix}…</td>
+                    <td data-label="Status">
                       <span className={`${styles.badge} ${t.is_active ? styles.badgeBrand : ""}`}>
                         {t.is_active ? "Active" : "Revoked"}
                       </span>
                     </td>
-                    <td>{new Date(t.created_at).toLocaleDateString()}</td>
-                    <td>
+                    <td data-label="Created">{new Date(t.created_at).toLocaleDateString()}</td>
+                    <td data-label="Action" data-actions="true">
                       {t.is_active && (
                         <button
                           type="button"

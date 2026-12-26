@@ -345,6 +345,25 @@ export function GenieSidePanel({ variant = "docked" }: { variant?: "docked" | "p
     }
   }, [messages.length, isSending, isConversationActive]);
 
+  useEffect(() => {
+    if (variant !== "docked" || !isPanelOpen || typeof window === "undefined") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPanelOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    const isMobile = window.matchMedia("(max-width: 680px)").matches;
+    const prevOverflow = document.body.style.overflow;
+    if (isMobile) {
+      document.body.style.overflow = "hidden";
+    }
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      if (isMobile) {
+        document.body.style.overflow = prevOverflow;
+      }
+    };
+  }, [variant, isPanelOpen, setPanelOpen]);
+
   if (variant === "docked" && !isPanelOpen) {
     return null;
   }

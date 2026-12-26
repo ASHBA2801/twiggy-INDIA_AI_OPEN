@@ -7,6 +7,7 @@ import { useCart } from "@/providers/cart-provider";
 import { useGenie } from "@/providers/genie-provider";
 import { usePwa } from "@/providers/pwa-provider";
 import { GenieSidePanel } from "@/components/customer/genie-side-panel";
+import { GenieFab } from "@/components/common/genie-fab";
 import { AdminNavLink } from "@/components/admin/admin-nav-link";
 import { WorkspaceSwitcher } from "@/components/workspace/workspace-switcher";
 import {
@@ -16,7 +17,6 @@ import {
   HomeIcon,
   MapPinIcon,
   SettingsIcon,
-  SparkleIcon,
   SupportIcon,
   UserIcon,
 } from "@/components/customer/icons";
@@ -177,18 +177,6 @@ export function CustomerShell({ children }: { children: ReactNode }) {
               Install App
             </button>
           )}
-          {!isGeniePage && (
-            <button
-              type="button"
-              className={`genie-toggle-btn${isPanelOpen ? " active" : ""}`}
-              data-testid="genie-toggle-btn"
-              onClick={togglePanel}
-              aria-pressed={isPanelOpen}
-            >
-              <SparkleIcon size={15} />
-              <span>Genie</span>
-            </button>
-          )}
         </div>
       </header>
 
@@ -196,6 +184,16 @@ export function CustomerShell({ children }: { children: ReactNode }) {
         <main className="customer-main">{children}</main>
         {!isGeniePage && <GenieSidePanel variant="docked" />}
       </div>
+
+      {!isGeniePage && (
+        <GenieFab
+          open={isPanelOpen}
+          onClick={togglePanel}
+          label="Open Genie assistant"
+          testId="genie-toggle-btn"
+          hasMobileCartBar={cart.item_count > 0 && pathname !== "/cart"}
+        />
+      )}
 
       {cart.item_count > 0 && pathname !== "/cart" && (
         <Link href="/cart" className="mobile-cart-bar" data-testid="mobile-cart-bar">
@@ -218,15 +216,10 @@ export function CustomerShell({ children }: { children: ReactNode }) {
           <CartIcon size={20} />
           <span>Cart{cart.item_count > 0 ? ` (${cart.item_count})` : ""}</span>
         </Link>
-        <button
-          type="button"
-          className={isPanelOpen && !isGeniePage ? "active" : ""}
-          onClick={togglePanel}
-          aria-label="Open Genie assistant"
-        >
-          <SparkleIcon size={20} />
-          <span>Genie</span>
-        </button>
+        <Link href="/support" className={pathname.startsWith("/support") ? "active" : ""}>
+          <SupportIcon size={20} />
+          <span>Support</span>
+        </Link>
         <Link href="/orders" className={pathname.startsWith("/orders") ? "active" : ""}>
           <BagIcon size={20} />
           <span>Orders</span>

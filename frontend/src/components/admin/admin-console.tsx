@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeftIcon, BagIcon, BarChartIcon, BikeIcon, BoltIcon, CloseIcon, FileTextIcon, HomeIcon,
-  LinkIcon, MenuIcon, MessageSquareIcon, NavigationIcon, PrinterIcon, RotateCcwIcon, ShieldCheckIcon, SparkleIcon, StarIcon, UserIcon,
+  LinkIcon, MenuIcon, MessageSquareIcon, NavigationIcon, PrinterIcon, RotateCcwIcon, ShieldCheckIcon, StarIcon, UserIcon,
 } from "@/components/customer/icons";
 import { useAdminAccess } from "@/hooks/use-admin-access";
 import { useAuth } from "@/hooks/use-auth";
@@ -12,6 +12,7 @@ import type { AdminHealth } from "@/types/admin";
 import { AdminAudit } from "./admin-audit";
 import { AdminDeliveryPartners } from "./admin-delivery-partners";
 import { AdminGeniePanel } from "./admin-genie-panel";
+import { GenieFab } from "@/components/common/genie-fab";
 import { AdminGstFiling } from "./admin-gst-filing";
 import { AdminMcpConnections } from "./admin-mcp-connections";
 import { AdminComplaints, AdminReviews, AdminUsers } from "./admin-operations";
@@ -164,16 +165,6 @@ function Dashboard({
           <div className={styles.topbarActions}>
             <button
               type="button"
-              className={styles.genieToggle}
-              aria-expanded={genieOpen}
-              data-testid="admin-genie-toggle"
-              onClick={() => setGenieOpen((prev) => !prev)}
-            >
-              <SparkleIcon size={16} />
-              <span>Genie</span>
-            </button>
-            <button
-              type="button"
               className={styles.mobileSectionBtn}
               aria-expanded={mobileMenuOpen}
               aria-controls="admin-mobile-sheet"
@@ -230,6 +221,13 @@ function Dashboard({
         onClose={() => setGenieOpen(false)}
         onOpenMcp={() => selectSection("mcp")}
         onNavigateSection={(next) => selectSection(next)}
+      />
+
+      <GenieFab
+        open={genieOpen}
+        onClick={() => setGenieOpen(true)}
+        label="Open Admin Genie assistant"
+        testId="admin-genie-toggle"
       />
 
       <nav className={`${styles.mobileBottomNav} ${styles.noPrint}`} aria-label="Admin quick navigation">

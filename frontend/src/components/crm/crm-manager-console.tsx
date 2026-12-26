@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/hooks/use-auth";
 import {
-  BarChartIcon, LinkIcon, MessageSquareIcon, RotateCcwIcon, ShieldCheckIcon, SparkleIcon, UserIcon,
+  BarChartIcon, CheckIcon, CloseIcon, CopyIcon, LinkIcon, MessageSquareIcon, RotateCcwIcon, ShieldCheckIcon, UserIcon,
 } from "@/components/customer/icons";
+import { GenieFab } from "@/components/common/genie-fab";
 import type {
   CrmAgentSummary,
   CrmManagerOverview,
@@ -29,6 +30,23 @@ const NAV_ITEMS: Array<{ id: ManagerSection; label: string; icon: typeof BarChar
   { id: "mcp", label: "Connect AI (MCP)", icon: LinkIcon },
 ];
 
+function generateTempPassword(): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+  let suffix = "";
+  if (typeof window !== "undefined" && window.crypto?.getRandomValues) {
+    const bytes = new Uint8Array(8);
+    window.crypto.getRandomValues(bytes);
+    for (let i = 0; i < bytes.length; i += 1) {
+      suffix += chars[bytes[i] % chars.length];
+    }
+  } else {
+    for (let i = 0; i < 8; i += 1) {
+      suffix += chars[Math.floor(Math.random() * chars.length)];
+    }
+  }
+  return `Twg@${suffix}`;
+}
+
 export function CrmManagerConsole() {
   const { user, token, logout, isLoading } = useAuth();
   const router = useRouter();
@@ -46,6 +64,8 @@ export function CrmManagerConsole() {
   const [aName, setAName] = useState("");
   const [aEmail, setAEmail] = useState("");
   const [aPhone, setAPhone] = useState("");
+  const [aTempPassword, setATempPassword] = useState("");
+  const [copiedTempPw, setCopiedTempPw] = useState(false);
   const [tempCred, setTempCred] = useState<{ email: string; password: string } | null>(null);
 
   // Legal assistance state
@@ -118,24 +138,54 @@ export function CrmManagerConsole() {
   const handleCreateAgent = async (e: FormEvent) => {
     e.preventDefault();
     if (!token || !aName.trim() || !aEmail.trim()) return;
+    const trimmedTempPw = aTempPassword.trim();
+    if (trimmedTempPw && trimmedTempPw.length < 8) {
+      setError("Temporary password must be at least 8 characters, or leave blank to auto-generate.");
+      return;
+    }
     setError(null);
     setTempCred(null);
+    setCopiedTempPw(false);
     try {
+      const payload: {
+        full_name: string;
+        email: string;
+        phone: string;
+        temporary_password?: string;
+      } = {
+        full_name: aName.trim(),
+        email: aEmail.trim(),
+        phone: aPhone.trim(),
+      };
+      if (trimmedTempPw) {
+        payload.temporary_password = trimmedTempPw;
+      }
       const res = await apiFetch<{ agent: CrmAgentSummary; temporary_password: string }>(
         "/api/crm/manager/agents",
         {
           method: "POST",
           token,
-          body: JSON.stringify({ full_name: aName.trim(), email: aEmail.trim(), phone: aPhone.trim() }),
+          body: JSON.stringify(payload),
         },
       );
       setTempCred({ email: res.agent.email, password: res.temporary_password });
       setAName("");
       setAEmail("");
       setAPhone("");
+      setATempPassword("");
       await loadOverview();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create agent.");
+    }
+  };
+
+  const handleCopyTempPassword = async (password: string) => {
+    try {
+      await navigator.clipboard.writeText(password);
+      setCopiedTempPw(true);
+      window.setTimeout(() => setCopiedTempPw(false), 2000);
+    } catch {
+      setCopiedTempPw(false);
     }
   };
 
@@ -229,8 +279,8 @@ export function CrmManagerConsole() {
       <header className={styles.topbar}>
         <div className={styles.brandGroup}>
           <div className={styles.brandMark}>T</div>
-          <div>
-            <strong style={{ fontSize: 15, display: "block" }}>Twiggy CRM Oversight</strong>
+          <div className={styles.brandMeta}>
+            <strong className={styles.brandTitle}>Twiggy CRM Oversight</strong>
             <span className={styles.muted}>{user.fullName || user.email}</span>
           </div>
           <span className={styles.rolePill}>Relationship Manager</span>
@@ -238,13 +288,9 @@ export function CrmManagerConsole() {
         <div className={styles.topbarActions}>
           <button
             type="button"
-            className={styles.secondaryBtn}
-            onClick={() => setGenieOpen(true)}
-            data-testid="manager-genie-toggle"
+            className={`${styles.secondaryBtn} ${styles.signOutBtn}`}
+            onClick={() => void logout()}
           >
-            <SparkleIcon size={15} /> Genie
-          </button>
-          <button type="button" className={styles.secondaryBtn} onClick={() => void logout()}>
             Sign out
           </button>
         </div>
@@ -302,12 +348,12 @@ export function CrmManagerConsole() {
                     <tbody>
                       {overview.agents.map((a) => (
                         <tr key={a.id}>
-                          <td><strong>{a.full_name}</strong></td>
-                          <td>{a.email}</td>
-                          <td><span className={`${styles.badge} ${a.is_active ? styles.badgeBrand : ""}`}>{a.is_active ? "Active" : "Disabled"}</span></td>
-                          <td>{a.active_queries_count}</td>
-                          <td>{a.resolved_queries_count}</td>
-                          <td>{a.formal_complaints_filed}</td>
+                          <td data-label="Agent"><strong>{a.full_name}</strong></td>
+                          <td data-label="Email">{a.email}</td>
+                          <td data-label="Status"><span className={`${styles.badge} ${a.is_active ? styles.badgeBrand : ""}`}>{a.is_active ? "Active" : "Disabled"}</span></td>
+                          <td data-label="Active Queries">{a.active_queries_count}</td>
+                          <td data-label="Resolved">{a.resolved_queries_count}</td>
+                          <td data-label="Formal Complaints">{a.formal_complaints_filed}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -366,10 +412,10 @@ export function CrmManagerConsole() {
                           {selectedQuery.id} · {selectedQuery.customer_name} · Legal: {selectedQuery.legal_case_status}
                         </span>
                       </div>
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <div className={styles.filterBar}>
                         <select
                           className={styles.select}
-                          style={{ width: "auto" }}
+                          style={{ width: "auto", flex: "1 1 160px" }}
                           value={reassignAgentId}
                           onChange={(e) => setReassignAgentId(e.target.value)}
                         >
@@ -415,7 +461,7 @@ export function CrmManagerConsole() {
                     </div>
 
                     <form
-                      style={{ display: "flex", gap: 8 }}
+                      className={styles.replyForm}
                       onSubmit={async (e) => {
                         e.preventDefault();
                         if (!replyText.trim()) return;
@@ -453,17 +499,89 @@ export function CrmManagerConsole() {
                   Agents have no public registration portal and no customer portal. Share the generated temporary password securely.
                 </p>
                 <div className={styles.formGrid}>
-                  <input className={styles.input} required placeholder="Full name" value={aName} onChange={(e) => setAName(e.target.value)} />
-                  <input className={styles.input} type="email" required placeholder="Email address" value={aEmail} onChange={(e) => setAEmail(e.target.value)} />
-                  <input className={styles.input} placeholder="Phone (optional)" value={aPhone} onChange={(e) => setAPhone(e.target.value)} />
+                  <label className={styles.fieldLabel}>
+                    Full name
+                    <input
+                      className={styles.input}
+                      required
+                      placeholder="e.g. Rohan Kulkarni"
+                      value={aName}
+                      onChange={(e) => setAName(e.target.value)}
+                    />
+                  </label>
+                  <label className={styles.fieldLabel}>
+                    Email address
+                    <input
+                      className={styles.input}
+                      type="email"
+                      required
+                      placeholder="agent@twiggy.local"
+                      value={aEmail}
+                      onChange={(e) => setAEmail(e.target.value)}
+                    />
+                  </label>
+                  <label className={styles.fieldLabel}>
+                    Phone (optional)
+                    <input
+                      className={styles.input}
+                      placeholder="+91 98765 43210"
+                      value={aPhone}
+                      onChange={(e) => setAPhone(e.target.value)}
+                    />
+                  </label>
+                  <label className={styles.fieldLabel}>
+                    Temporary password
+                    <div className={styles.passwordFieldRow}>
+                      <input
+                        className={styles.input}
+                        type="text"
+                        autoComplete="new-password"
+                        placeholder="Min 8 chars (or auto-generate)"
+                        value={aTempPassword}
+                        onChange={(e) => setATempPassword(e.target.value)}
+                        data-testid="crm-agent-temp-password-input"
+                      />
+                      <button
+                        type="button"
+                        className={styles.secondaryBtn}
+                        onClick={() => setATempPassword(generateTempPassword())}
+                        data-testid="crm-agent-generate-password-btn"
+                      >
+                        Generate
+                      </button>
+                    </div>
+                  </label>
                 </div>
                 <div>
                   <button type="submit" className={styles.primaryBtn}>Create Agent</button>
                 </div>
                 {tempCred && (
-                  <div className={styles.notice}>
-                    Created <strong>{tempCred.email}</strong>. Temporary password (shown once):{" "}
-                    <code className={styles.mono}>{tempCred.password}</code>
+                  <div className={styles.credentialBanner} role="status" data-testid="crm-agent-temp-password-banner">
+                    <div className={styles.credentialBannerRow}>
+                      <span>
+                        Created <strong>{tempCred.email}</strong>. Share this temporary password securely (shown once):
+                      </span>
+                      <button
+                        type="button"
+                        className={styles.secondaryBtn}
+                        onClick={() => setTempCred(null)}
+                        aria-label="Dismiss temporary password notice"
+                        style={{ minHeight: 34, padding: "4px 8px" }}
+                      >
+                        <CloseIcon size={14} /> Dismiss
+                      </button>
+                    </div>
+                    <div className={styles.credentialBannerRow}>
+                      <code className={styles.credentialCode}>{tempCred.password}</code>
+                      <button
+                        type="button"
+                        className={styles.secondaryBtn}
+                        onClick={() => void handleCopyTempPassword(tempCred.password)}
+                      >
+                        {copiedTempPw ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+                        {copiedTempPw ? "Copied" : "Copy"}
+                      </button>
+                    </div>
                   </div>
                 )}
               </form>
@@ -484,11 +602,11 @@ export function CrmManagerConsole() {
                     <tbody>
                       {agents.map((a) => (
                         <tr key={a.id}>
-                          <td>{a.full_name}</td>
-                          <td>{a.email}</td>
-                          <td>{a.active_queries_count}</td>
-                          <td><span className={`${styles.badge} ${a.is_active ? styles.badgeBrand : ""}`}>{a.is_active ? "Active" : "Disabled"}</span></td>
-                          <td>
+                          <td data-label="Name"><strong>{a.full_name}</strong></td>
+                          <td data-label="Email">{a.email}</td>
+                          <td data-label="Active Chats">{a.active_queries_count}</td>
+                          <td data-label="Status"><span className={`${styles.badge} ${a.is_active ? styles.badgeBrand : ""}`}>{a.is_active ? "Active" : "Disabled"}</span></td>
+                          <td data-label="Action" data-actions="true">
                             <button type="button" className={styles.secondaryBtn} onClick={() => void handleToggleAgent(a)}>
                               {a.is_active ? "Deactivate" : "Activate"}
                             </button>
@@ -582,12 +700,12 @@ export function CrmManagerConsole() {
                     <tbody>
                       {referrals.map((r) => (
                         <tr key={r.id}>
-                          <td className={styles.mono}>{r.id}</td>
-                          <td>{r.category.replaceAll("_", " ")}</td>
-                          <td><span className={`${styles.badge} ${styles.badgeBrand}`}>{r.severity}</span></td>
-                          <td>{r.counsel_firm}</td>
-                          <td className={styles.mono}>{r.conversation_id || "—"}</td>
-                          <td><span className={styles.badge}>{r.status}</span></td>
+                          <td data-label="ID" className={styles.mono}>{r.id}</td>
+                          <td data-label="Category">{r.category.replaceAll("_", " ")}</td>
+                          <td data-label="Severity"><span className={`${styles.badge} ${styles.badgeBrand}`}>{r.severity}</span></td>
+                          <td data-label="Counsel Firm">{r.counsel_firm}</td>
+                          <td data-label="Conversation" className={styles.mono}>{r.conversation_id || "—"}</td>
+                          <td data-label="Status"><span className={styles.badge}>{r.status}</span></td>
                         </tr>
                       ))}
                     </tbody>
@@ -617,6 +735,13 @@ export function CrmManagerConsole() {
           );
         })}
       </nav>
+
+      <GenieFab
+        open={genieOpen}
+        onClick={() => setGenieOpen(true)}
+        label="Open Manager Genie assistant"
+        testId="manager-genie-toggle"
+      />
 
       <CrmGeniePanel role="MANAGER" token={token} open={genieOpen} onClose={() => setGenieOpen(false)} />
     </div>

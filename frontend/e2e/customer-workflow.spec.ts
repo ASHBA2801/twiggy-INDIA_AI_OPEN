@@ -65,20 +65,14 @@ test.describe("Twiggy Customer PWA Workflow & UI Audit", () => {
     const ariaTree = await page.locator("header.customer-topbar").ariaSnapshot();
     expect(ariaTree).toContain("Twiggy");
 
-    // On desktop, Genie stays persistently visible as a compact floating widget while scrolling
-    if (!isMobile) {
-      const genieWidget = page.getByTestId("genie-side-panel");
-      await expect(genieWidget).toBeVisible();
-      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-      await page.waitForTimeout(150);
-      const box = await genieWidget.boundingBox();
-      const vp = page.viewportSize()!;
-      expect(box).not.toBeNull();
-      expect(box!.y).toBeGreaterThanOrEqual(0);
-      expect(box!.y + box!.height).toBeLessThanOrEqual(vp.height + 1);
-      expect(box!.height).toBeLessThan(vp.height - 100);
-      await page.evaluate(() => window.scrollTo(0, 0));
-    }
+    // Genie starts collapsed as a round bottom-left chat icon on both laptop and mobile
+    const genieFab = page.getByTestId("genie-toggle-btn");
+    await expect(genieFab).toBeVisible();
+    const fabBox = await genieFab.boundingBox();
+    const vp = page.viewportSize()!;
+    expect(fabBox).not.toBeNull();
+    expect(fabBox!.x).toBeLessThan(100);
+    expect(fabBox!.y + fabBox!.height).toBeGreaterThan(vp.height - 200);
 
     // 4. Verify sorting reorders restaurants (distance -> rating -> price_low)
     const sortSelect = page.getByTestId("restaurant-sort-select");
@@ -183,18 +177,14 @@ test.describe("Twiggy Customer PWA Workflow & UI Audit", () => {
       await expect(page.getByTestId("waiting-partner-card")).toBeVisible();
     }
 
-    // 9. Genie side panel interaction (docked on laptop, opened via button on mobile)
-    if (isMobile) {
-      await page.getByRole("button", { name: "Open Genie assistant" }).click();
-    }
+    // 9. Genie bottom-left round chat icon opens maximized panel on both laptop & mobile
+    await page.getByTestId("genie-toggle-btn").click();
     const genie = page.getByTestId("genie-side-panel");
     await expect(genie).toBeVisible();
     await genie.locator("input").fill("Track my order");
     await genie.getByRole("button", { name: "Send message to Genie" }).click();
     await expect(genie).toContainText("tool: track_order", { timeout: 10000 });
-    if (isMobile) {
-      await genie.getByRole("button", { name: "Close Genie panel" }).click();
-    }
+    await genie.getByRole("button", { name: "Close Genie panel" }).click();
 
     // 10. Profile tabs & zero overflow
     await page.goto("/profile");

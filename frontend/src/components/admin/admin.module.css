@@ -1868,13 +1868,7 @@
 }
 
 .frameGenieOpen {
-  padding-right: 400px;
-}
-
-@media (max-width: 1023px) {
-  .frameGenieOpen {
-    padding-right: 0;
-  }
+  padding-right: 0;
 }
 
 .genieToggle {
