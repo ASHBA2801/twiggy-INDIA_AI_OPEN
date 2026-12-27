@@ -520,9 +520,14 @@ export function RestaurantGeniePanel({
         </div>
 
         {voice.error && <p role="status">{voice.error}</p>}
-        <button type="button" aria-pressed={voice.cloud} onClick={() => voice.setCloud(!voice.cloud)} disabled={voice.listening}>Cloud voice: {voice.cloud ? "on" : "off"}. Cloud recording sends audio to Gemini; speech playback may send text to Gemini if browser playback fails.</button>
+        <button type="button" aria-pressed={voice.cloud} onClick={() => voice.setCloud(!voice.cloud)} disabled={voice.listening}>Cloud voice: {voice.cloud ? "on" : "off"}. Cloud voice sends audio and text to Gemini. Browser playback may send text to Gemini if it fails.</button>
         <form className="genie-composer restaurant-genie-composer" onSubmit={handleSubmit}>
-          <button type="button" onClick={voice.toggleListening} disabled={agentDisabled} aria-label={voice.listening ? "Stop recording" : "Speak message"}>{voice.listening ? "⏹" : "🎤"}</button>
+          <button type="button" style={{ minWidth: 44, minHeight: 44, display: 'grid', placeItems: 'center' }} onClick={voice.toggleListening} disabled={agentDisabled} aria-label={voice.listening ? "Stop recording" : "Speak message"}><svg aria-hidden='true' width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='2' strokeLinecap='round'>
+            {voice.listening ? <rect x='5' y='5' width='14' height='14' rx='3' fill='currentColor' /> : <>
+              <rect x='9' y='2' width='6' height='13' rx='3' />
+              <path d='M5 11a7 7 0 0 0 14 0M12 18v4' />
+            </>}
+          </svg></button>
           <input
             ref={inputRef}
             type="text"

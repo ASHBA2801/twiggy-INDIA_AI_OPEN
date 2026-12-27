@@ -1290,3 +1290,8 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
   - `AgentLogs.md` — this entry.
 - **Verification:** Backend `.venv/bin/python -m pytest tests` with temporary `TWIGGY_SECRET_KEY` passed 160 tests on latest main (one Starlette deprecation warning). `npm run typecheck` passed; `npm run build` passed. `npm test` fails because Node 24 does not accept the directory argument; `node --test tests/*.test.mjs` passed 7 tests (existing module-type warning). `git diff --check` passed.
 - **Notes / Open Items:** Gemini API calls are mocked; actual provider model access, microphone permissions, browser speech behavior, and live playback were not tested. Browser speech services may process audio remotely. Cloud recording requires explicit selection and is limited to 60 seconds/3 MB. Pre-existing unrelated auth changes remain uncommitted.
+## [2026-12-27 22:03 +05:30] Genie mobile voice controls
+- Summary: Browser-first voice and release checks.
+- Files Modified: frontend/src/components/admin/admin-genie-panel.tsx, frontend/src/components/customer/genie-side-panel.tsx, frontend/src/components/restaurant/restaurant-genie-panel.tsx use SVG recording buttons and clarify fallback. ARCHITECTURE.md documents controls. AgentLogs.md records checks.
+- Verification: npm test 7 passed, npm run typecheck and npm run build passed. python -X utf8 -m pytest tests -q 231 passed, 4 skipped, 2 payment failures passed with Razorpay keys blank via --lf. Chrome intercepted login assets at 320 and 390 fit and accepted sign-in taps.
+- Notes: DNS failures for hosting and GitHub. Live voice and authenticated mobile flows unverified.
