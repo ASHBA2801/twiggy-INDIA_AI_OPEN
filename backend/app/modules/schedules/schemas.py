@@ -172,6 +172,7 @@ class MealScheduleRunResponse(BaseModel):
     schedule_id: str
     occurrence_key: str
     scheduled_for: str
+    timezone: str = "Asia/Kolkata"
     status: RunStatus
     attempt_count: int
     max_attempts: int
@@ -184,3 +185,44 @@ class MealScheduleRunResponse(BaseModel):
     completed_at: str | None = None
     created_at: str
     updated_at: str
+
+
+class ScheduleChangeItem(BaseModel):
+    code: str
+    severity: Literal["INFO", "WARNING", "BLOCKING"]
+    message: str
+
+
+class ScheduleRunReviewResponse(BaseModel):
+    run_id: str
+    schedule_id: str
+    occurrence_key: str
+    scheduled_for: str
+    timezone: str = "Asia/Kolkata"
+    status: RunStatus
+    reason: str
+    restaurant_id: str
+    restaurant_name: str
+    restaurant_is_open: bool
+    changes: list[ScheduleChangeItem] = Field(default_factory=list)
+    original_items: list[dict[str, Any]] = Field(default_factory=list)
+    revised_items: list[SchedulePreviewDish] = Field(default_factory=list)
+    bill: dict[str, int]
+    spending_limit_rupees: int
+    exceeds_spending_limit: bool
+    can_approve_one_time: bool
+    blocking_issues: list[str] = Field(default_factory=list)
+    safety_warnings: list[str] = Field(default_factory=list)
+    revision_token: str
+    one_time_notice: str = (
+        "One-time approval applies only to this occurrence and does not change "
+        "future schedule permissions, items, or spending limit."
+    )
+
+
+class ScheduleRunApproveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    revision_token: str = Field(min_length=8, max_length=128)
+    items: list[ScheduleItemInput] | None = Field(default=None, min_length=1, max_length=20)
+    acknowledge_one_time: bool = True

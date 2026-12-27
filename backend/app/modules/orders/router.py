@@ -127,6 +127,7 @@ class CustomerOrderResponse(BaseModel):
     is_simulated_payment: bool = True
     placed_at: str
     updated_at: str
+    tracking: dict[str, object] | None = None
 
 
 class PlaceOrderRequest(BaseModel):
@@ -364,6 +365,8 @@ def place_order_from_snapshot(
             # Handle race against unique index for payment_transaction_id / scheduled_run_id
             msg = str(exc).lower()
             if "unique" in msg or "duplicate" in msg:
+                # PostgreSQL aborts the transaction block on UniqueViolation; rollback before reading
+                conn.rollback()
                 if payment_transaction_id:
                     existing_pay = conn.execute(
                         "SELECT id FROM orders WHERE payment_transaction_id = ?",
@@ -585,6 +588,7 @@ def _tracking_packet(
         "delivery_partner_name": order.delivery_partner_name,
         "delivery_vehicle": order.delivery_vehicle,
         "timeline": timeline,
+        "updated_at": order.updated_at,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -643,7 +647,14 @@ def get_order(
         raise HTTPException(status_code=404, detail="Order not found.")
     if row["user_id"] != str(user.id):
         raise HTTPException(status_code=403, detail="You do not own this order.")
-    return _serialize_order(row)
+    order = _serialize_order(row)
+    order.tracking = _tracking_packet(
+        order,
+        order.status,
+        partner_lat=row["partner_current_lat"],
+        partner_lng=row["partner_current_lng"],
+    )
+    return order
 
 
 @router.post("/{order_id}/cancel", response_model=CustomerOrderResponse)

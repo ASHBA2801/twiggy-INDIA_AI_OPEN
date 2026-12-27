@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 from datetime import datetime, timedelta, timezone
@@ -80,7 +81,49 @@ def recover_interrupted_runs(now: datetime | None = None) -> dict[str, int]:
 
 
 def run_due_schedules_once(now: datetime | None = None) -> dict[str, Any]:
-    """Sweep due ACTIVE schedules and RETRYING runs once."""
+    """Sweep due ACTIVE schedules and RETRYING runs once.
+
+    On PostgreSQL, coordinates with safe demo reset via a non-blocking session
+    advisory lock so old jobs cannot execute during a reset window.
+    """
+    from app.database.db import using_postgres
+
+    lock_conn = None
+    lock_id = 77441122
+    if using_postgres():
+        import psycopg
+        from psycopg.rows import dict_row
+        from app.database.db import resolve_database_url
+
+        try:
+            lock_conn = psycopg.connect(resolve_database_url(), autocommit=True, row_factory=dict_row)
+            got = lock_conn.execute("SELECT pg_try_advisory_lock(%s) AS locked", (lock_id,)).fetchone()
+            if not got or not got["locked"]:
+                lock_conn.close()
+                return {"due_processed": 0, "retried": 0, "skipped_reason": "reset_in_progress", "details": []}
+        except Exception:
+            if lock_conn is not None:
+                try:
+                    lock_conn.close()
+                except Exception:
+                    pass
+                lock_conn = None
+
+    try:
+        return _run_due_schedules_once_locked(now=now)
+    finally:
+        if lock_conn is not None:
+            try:
+                lock_conn.execute("SELECT pg_advisory_unlock(%s)", (lock_id,))
+            except Exception:
+                pass
+            try:
+                lock_conn.close()
+            except Exception:
+                pass
+
+
+def _run_due_schedules_once_locked(now: datetime | None = None) -> dict[str, Any]:
     ref_dt = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     now_iso = ref_dt.isoformat()
     processed: list[dict[str, Any]] = []
@@ -129,32 +172,113 @@ def run_due_schedules_once(now: datetime | None = None) -> dict[str, Any]:
                 )
             continue
         with get_connection() as conn:
-            conn.execute(
-                "UPDATE meal_schedule_runs SET status = 'RUNNING', attempt_count = ?, updated_at = ? WHERE id = ?",
+            cur = conn.execute(
+                "UPDATE meal_schedule_runs SET status = 'RUNNING', attempt_count = ?, updated_at = ? WHERE id = ? AND status = 'RETRYING'",
                 (attempts, now_iso, run_id),
             )
+            if cur.rowcount == 0:
+                continue
         retried += 1
-        # Mark FAILED if still unresolved after retry attempt (prevents infinite loops)
+        # Check if an order already exists for this run before re-attempting placement
         with get_connection() as conn:
             order_row = conn.execute(
                 "SELECT id FROM orders WHERE scheduled_run_id = ?", (run_id,)
             ).fetchone()
             if order_row is not None:
                 conn.execute(
-                    "UPDATE meal_schedule_runs SET status = 'ORDERED', order_id = ?, completed_at = ?, updated_at = ? WHERE id = ?",
+                    "UPDATE meal_schedule_runs SET status = 'ORDERED', order_id = ?, reason = 'Recovered existing order on retry.', completed_at = ?, updated_at = ? WHERE id = ?",
                     (str(order_row["id"]), now_iso, now_iso, run_id),
                 )
-            elif attempts >= max_attempts:
+                continue
+            sched_row = conn.execute(
+                "SELECT * FROM meal_schedules WHERE id = ?", (str(r["schedule_id"]),)
+            ).fetchone()
+            if sched_row is None or str(sched_row["status"]) != "ACTIVE":
                 conn.execute(
-                    "UPDATE meal_schedule_runs SET status = 'FAILED', reason = 'Retry attempts exhausted.', completed_at = ?, updated_at = ? WHERE id = ?",
+                    "UPDATE meal_schedule_runs SET status = 'SKIPPED', reason = 'Schedule is no longer active during retry.', completed_at = ?, updated_at = ? WHERE id = ?",
                     (now_iso, now_iso, run_id),
                 )
-            else:
-                next_retry = (ref_dt + timedelta(minutes=2)).isoformat()
-                conn.execute(
-                    "UPDATE meal_schedule_runs SET status = 'RETRYING', next_retry_at = ?, updated_at = ? WHERE id = ?",
-                    (next_retry, now_iso, run_id),
+                continue
+            run_row = conn.execute(
+                "SELECT * FROM meal_schedule_runs WHERE id = ?", (run_id,)
+            ).fetchone()
+            snap = json.loads((run_row["snapshot_json"] if run_row else None) or "{}")
+
+        # Re-evaluate live safety/stock/limit and retry order placement only if unattended auto
+        placed = False
+        err_msg = ""
+        if str(sched_row["execution_mode"]) == "UNATTENDED_AUTO" and snap.get("items"):
+            from app.modules.carts.router import CartBillResponse
+            from app.modules.orders.router import place_order_from_snapshot
+            from app.modules.schedules.service import _evaluate_schedule_cart_and_safety
+
+            try:
+                with get_connection() as conn:
+                    eval_res = _evaluate_schedule_cart_and_safety(
+                        conn,
+                        user_id=str(sched_row["user_id"]),
+                        restaurant_id=str(sched_row["restaurant_id"]),
+                        items_input=json.loads(sched_row["items_json"] or "[]"),
+                        address_id=str(sched_row["address_id"]),
+                        dietary_constraints=json.loads(sched_row["dietary_constraints_json"] or "{}"),
+                        permitted_substitutions=json.loads(sched_row["permitted_substitutions_json"] or "[]"),
+                        spending_limit_rupees=int(sched_row["spending_limit_rupees"]),
+                        execution_mode=str(sched_row["execution_mode"]),
+                        payment_method=str(sched_row["payment_method"]),
+                        expires_at=str(sched_row["expires_at"]) if sched_row["expires_at"] else None,
+                        allow_substitution=True,
+                    )
+                if eval_res["blocking_issues"]:
+                    with get_connection() as conn:
+                        conn.execute(
+                            "UPDATE meal_schedule_runs SET status = 'PAUSED_CONDITION', reason = ?, completed_at = ?, updated_at = ? WHERE id = ?",
+                            ("; ".join(eval_res["blocking_issues"])[:300], now_iso, now_iso, run_id),
+                        )
+                    continue
+                bill = eval_res["bill"]
+                if not isinstance(bill, CartBillResponse):
+                    bill = CartBillResponse(**bill)
+                order = place_order_from_snapshot(
+                    user_id=str(sched_row["user_id"]),
+                    restaurant_id=str(sched_row["restaurant_id"]),
+                    address_id=str(sched_row["address_id"]),
+                    items_snapshot=eval_res["snapshot_items"],
+                    bill=bill,
+                    payment_method=str(sched_row["payment_method"]).strip().upper(),
+                    scheduled_run_id=run_id,
+                    is_simulated_payment=True,
+                    clear_cart_mode="NONE",
                 )
+                with get_connection() as conn:
+                    conn.execute(
+                        "UPDATE meal_schedule_runs SET status = 'ORDERED', order_id = ?, reason = ?, completed_at = ?, updated_at = ? WHERE id = ?",
+                        (order.id, f"Order {order.id} placed on retry attempt {attempts}.", now_iso, now_iso, run_id),
+                    )
+                placed = True
+            except Exception as exc:
+                err_msg = str(getattr(exc, "detail", exc))[:240]
+
+        if not placed:
+            with get_connection() as conn:
+                existing_order = conn.execute(
+                    "SELECT id FROM orders WHERE scheduled_run_id = ?", (run_id,)
+                ).fetchone()
+                if existing_order is not None:
+                    conn.execute(
+                        "UPDATE meal_schedule_runs SET status = 'ORDERED', order_id = ?, completed_at = ?, updated_at = ? WHERE id = ?",
+                        (str(existing_order["id"]), now_iso, now_iso, run_id),
+                    )
+                elif attempts >= max_attempts:
+                    conn.execute(
+                        "UPDATE meal_schedule_runs SET status = 'FAILED', reason = ?, completed_at = ?, updated_at = ? WHERE id = ?",
+                        (err_msg or "Retry attempts exhausted.", now_iso, now_iso, run_id),
+                    )
+                else:
+                    next_retry = (ref_dt + timedelta(minutes=2)).isoformat()
+                    conn.execute(
+                        "UPDATE meal_schedule_runs SET status = 'RETRYING', next_retry_at = ?, reason = ?, updated_at = ? WHERE id = ?",
+                        (next_retry, err_msg or "Scheduled for bounded retry.", now_iso, run_id),
+                    )
 
     return {"due_processed": len(processed), "retried": retried, "details": processed}
 

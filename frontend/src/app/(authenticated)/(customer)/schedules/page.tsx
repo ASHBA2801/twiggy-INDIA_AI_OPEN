@@ -13,8 +13,24 @@ import type {
   RestaurantSummary,
   ScheduleExecutionMode,
   ScheduleKind,
+  ScheduleRunReview,
   ScheduleTimeSemantics,
 } from "@/types/customer";
+
+const RUN_STATUS_META: Record<string, { label: string; bg: string; color: string }> = {
+  ORDERED: { label: "Successful", bg: "#e6f6ec", color: "#156d38" },
+  AWAITING_APPROVAL: { label: "Pending Approval", bg: "#fff5e0", color: "#9a5c00" },
+  CHECKOUT_REQUIRED: { label: "Checkout Required", bg: "#fff5e0", color: "#9a5c00" },
+  PAUSED_CONDITION: { label: "Paused (Needs Review)", bg: "#fdecec", color: "#a52116" },
+  SKIPPED: { label: "Skipped", bg: "#f1f0ee", color: "#57534e" },
+  RETRYING: { label: "Retrying", bg: "#e8f2ff", color: "#1d4f91" },
+  FAILED: { label: "Failed", bg: "#fdecec", color: "#a52116" },
+  RUNNING: { label: "Running", bg: "#e8f2ff", color: "#1d4f91" },
+};
+
+function getRunStatusMeta(status: string) {
+  return RUN_STATUS_META[status] ?? { label: status, bg: "#f1f0ee", color: "#3f3a36" };
+}
 
 export default function SchedulesPage() {
   const { token } = useAuth();
@@ -50,6 +66,11 @@ export default function SchedulesPage() {
   const [editTime, setEditTime] = useState("08:00");
   const [editLimit, setEditLimit] = useState(250);
 
+  // Review changes modal state
+  const [reviewing, setReviewing] = useState<ScheduleRunReview | null>(null);
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewError, setReviewError] = useState("");
+
   const loadAll = useCallback(async () => {
     if (!token) return;
     setLoading(true);
@@ -65,6 +86,27 @@ export default function SchedulesPage() {
       setAddresses(addrRes);
       if (!restaurantId && restRes[0]) setRestaurantId(restRes[0].id);
       if (!addressId && addrRes[0]) setAddressId(addrRes[0].id);
+      // Auto-load persisted run history so refreshes and restarts show outcomes immediately
+      if (schedRes.length > 0) {
+        const entries = await Promise.all(
+          schedRes.slice(0, 12).map(async (s) => {
+            try {
+              const runs = await apiFetch<MealScheduleRun[]>(
+                `/api/customer/schedules/${s.id}/runs`,
+                { token, bypassCache: true },
+              );
+              return [s.id, runs] as const;
+            } catch {
+              return [s.id, [] as MealScheduleRun[]] as const;
+            }
+          }),
+        );
+        setSelectedRuns((prev) => {
+          const next = { ...prev };
+          for (const [id, runs] of entries) next[id] = runs;
+          return next;
+        });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load meal schedules.");
     } finally {
@@ -198,6 +240,73 @@ export default function SchedulesPage() {
       setSelectedRuns((prev) => ({ ...prev, [id]: runs }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load run history.");
+    }
+  };
+
+  const openReviewModal = async (scheduleId: string, runId: string) => {
+    if (!token) return;
+    setReviewError("");
+    setReviewBusy(true);
+    try {
+      const review = await apiFetch<ScheduleRunReview>(
+        `/api/customer/schedules/${scheduleId}/runs/${runId}/review`,
+        { token, bypassCache: true },
+      );
+      setReviewing(review);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load change review.");
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
+  const approveReviewedRun = async () => {
+    if (!token || !reviewing) return;
+    setReviewBusy(true);
+    setReviewError("");
+    try {
+      const res = await apiFetch<{
+        run: MealScheduleRun;
+        order_id: string;
+        duplicate_prevented: boolean;
+      }>(`/api/customer/schedules/${reviewing.schedule_id}/runs/${reviewing.run_id}/approve`, {
+        method: "POST",
+        token,
+        body: JSON.stringify({
+          revision_token: reviewing.revision_token,
+          acknowledge_one_time: true,
+        }),
+      });
+      setNotice(
+        res.duplicate_prevented
+          ? `Order ${res.order_id} was already created for this occurrence (duplicate prevented).`
+          : `One-time order ${res.order_id} placed. Future schedule permissions remain unchanged.`,
+      );
+      setReviewing(null);
+      await loadAll();
+    } catch (err) {
+      setReviewError(err instanceof Error ? err.message : "Could not approve occurrence.");
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
+  const skipReviewedRun = async (scheduleId: string, runId: string) => {
+    if (!token) return;
+    setReviewBusy(true);
+    setReviewError("");
+    try {
+      await apiFetch<MealScheduleRun>(
+        `/api/customer/schedules/${scheduleId}/runs/${runId}/skip`,
+        { method: "POST", token },
+      );
+      setNotice(`Occurrence skipped. Future schedule remains unchanged.`);
+      setReviewing(null);
+      await loadAll();
+    } catch (err) {
+      setReviewError(err instanceof Error ? err.message : "Could not skip occurrence.");
+    } finally {
+      setReviewBusy(false);
     }
   };
 
@@ -506,11 +615,42 @@ export default function SchedulesPage() {
                       Next run: {s.next_run_at ? new Date(s.next_run_at).toLocaleString() : "—"}
                       {s.skip_next_occurrence && <strong style={{ color: "var(--brand)", marginLeft: 8 }}>Next occurrence will be skipped</strong>}
                     </p>
-                    {s.last_run && (
-                      <p style={{ margin: "4px 0 0", fontSize: 12.5 }}>
-                        Last run: <strong>{s.last_run.status}</strong> ({s.last_run.occurrence_key}) — {s.last_run.reason}
-                      </p>
-                    )}
+                    {s.last_run && (() => {
+                      const meta = getRunStatusMeta(s.last_run.status);
+                      return (
+                        <div style={{ margin: "6px 0 0", fontSize: 12.5, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+                          <span>Last attempt:</span>
+                          <span
+                            className="status-pill"
+                            style={{ background: meta.bg, color: meta.color, fontWeight: 700, padding: "2px 8px", borderRadius: 999 }}
+                            data-testid={`schedule-last-status-${s.id}`}
+                          >
+                            {meta.label}
+                          </span>
+                          <span>
+                            ({new Date(s.last_run.updated_at).toLocaleString()} · scheduled{" "}
+                            {new Date(s.last_run.scheduled_for).toLocaleString()} {s.last_run.timezone ?? s.timezone})
+                          </span>
+                          {s.last_run.order_id && (
+                            <Link href={`/orders/${s.last_run.order_id}`} style={{ fontWeight: 700, color: "var(--brand)" }}>
+                              View order {s.last_run.order_id}
+                            </Link>
+                          )}
+                          {s.last_run.reason && <span className="muted-copy">— {s.last_run.reason}</span>}
+                          {["PAUSED_CONDITION", "AWAITING_APPROVAL", "CHECKOUT_REQUIRED"].includes(s.last_run.status) && (
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              style={{ minHeight: 28, padding: "2px 10px", fontSize: 12 }}
+                              onClick={() => void openReviewModal(s.id, s.last_run!.id)}
+                              data-testid={`review-run-${s.last_run.id}`}
+                            >
+                              Review changes
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                     {s.status === "ACTIVE" && (
@@ -584,14 +724,41 @@ export default function SchedulesPage() {
                 {selectedRuns[s.id] && selectedRuns[s.id].length > 0 && (
                   <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border)", fontSize: 12.5 }}>
                     <strong>Execution history</strong>
-                    <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
-                      {selectedRuns[s.id].map((r) => (
-                        <li key={r.id}>
-                          <code>{r.occurrence_key}</code> — <strong>{r.status}</strong> (attempt {r.attempt_count}/{r.max_attempts})
-                          {r.order_id && <> · Order <Link href={`/orders/${r.order_id}`}>{r.order_id}</Link></>}
-                          {r.reason && <> · {r.reason}</>}
-                        </li>
-                      ))}
+                    <ul style={{ margin: "6px 0 0", paddingLeft: 18, display: "grid", gap: 6 }}>
+                      {selectedRuns[s.id].map((r) => {
+                        const meta = getRunStatusMeta(r.status);
+                        const canReview = ["PAUSED_CONDITION", "AWAITING_APPROVAL", "CHECKOUT_REQUIRED"].includes(r.status);
+                        return (
+                          <li key={r.id} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+                            <code>{r.occurrence_key}</code>
+                            <span
+                              style={{ background: meta.bg, color: meta.color, fontWeight: 700, padding: "1px 8px", borderRadius: 999, fontSize: 11.5 }}
+                            >
+                              {meta.label}
+                            </span>
+                            <span>
+                              (attempt {r.attempt_count}/{r.max_attempts} · {r.timezone ?? s.timezone})
+                            </span>
+                            {r.order_id && (
+                              <Link href={`/orders/${r.order_id}`} style={{ fontWeight: 700, color: "var(--brand)" }}>
+                                Order {r.order_id}
+                              </Link>
+                            )}
+                            {r.reason && <span className="muted-copy">· {r.reason}</span>}
+                            {canReview && (
+                              <button
+                                type="button"
+                                className="btn-ghost"
+                                style={{ minHeight: 26, padding: "2px 8px", fontSize: 11.5 }}
+                                onClick={() => void openReviewModal(s.id, r.id)}
+                                data-testid={`history-review-${r.id}`}
+                              >
+                                Review changes
+                              </button>
+                            )}
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 )}
@@ -600,6 +767,96 @@ export default function SchedulesPage() {
           </div>
         )}
       </section>
+
+      {reviewing && (
+        <div
+          className="restaurant-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Review scheduled meal changes"
+          data-testid="review-changes-modal"
+        >
+          <div className="surface-card restaurant-modal-panel" style={{ padding: 20, maxWidth: 520, width: "100%", maxHeight: "88dvh", overflowY: "auto" }}>
+            <h3 style={{ margin: "0 0 6px", fontSize: 18 }}>Review Changes</h3>
+            <p className="muted-copy" style={{ margin: "0 0 10px", fontSize: 12.5 }}>
+              Occurrence <code>{reviewing.occurrence_key}</code> · Scheduled{" "}
+              {new Date(reviewing.scheduled_for).toLocaleString()} ({reviewing.timezone}) · {reviewing.restaurant_name}
+            </p>
+            {reviewError && <div className="error-banner" style={{ marginBottom: 10 }}>{reviewError}</div>}
+
+            {reviewing.changes.length > 0 && (
+              <div style={{ marginBottom: 12, padding: 10, borderRadius: 10, background: "#fff5e0", fontSize: 13 }}>
+                <strong>What changed:</strong>
+                <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                  {reviewing.changes.map((c, idx) => (
+                    <li key={`${c.code}-${idx}`} style={{ color: c.severity === "BLOCKING" ? "#a52116" : "#5c3b00" }}>
+                      {c.message}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div style={{ marginBottom: 12 }}>
+              <strong style={{ fontSize: 13.5 }}>Revised items & pricing</strong>
+              <ul style={{ margin: "6px 0", paddingLeft: 18, fontSize: 13 }}>
+                {reviewing.revised_items.map((it) => (
+                  <li key={it.menu_item_id}>
+                    {it.quantity}× {it.name} — ₹{it.unit_price} each (₹{it.line_total})
+                    {!it.is_available && <strong style={{ color: "#a52116" }}> · Unavailable</strong>}
+                    {it.matched_allergens.length > 0 && (
+                      <strong style={{ color: "#a52116" }}> · Allergen: {it.matched_allergens.join(", ")}</strong>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <p style={{ fontSize: 13, margin: "6px 0" }}>
+                Subtotal ₹{reviewing.bill.item_total} · Delivery ₹{reviewing.bill.delivery_fee} · Platform ₹{reviewing.bill.platform_fee} · Tax ₹{reviewing.bill.tax_amount} ·{" "}
+                <strong>Total ₹{reviewing.bill.grand_total}</strong>{" "}
+                <span className="muted-copy">(Limit ₹{reviewing.spending_limit_rupees})</span>
+              </p>
+              {reviewing.exceeds_spending_limit && (
+                <div className="error-banner" style={{ marginTop: 6 }}>
+                  Revised total exceeds your authorized spending limit and cannot be silently approved.
+                </div>
+              )}
+            </div>
+
+            <p className="muted-copy" style={{ fontSize: 12, margin: "8px 0 14px", padding: "8px 10px", background: "var(--bg)", borderRadius: 8 }}>
+              {reviewing.one_time_notice}
+            </p>
+
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setReviewing(null)}
+                disabled={reviewBusy}
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => void skipReviewedRun(reviewing.schedule_id, reviewing.run_id)}
+                disabled={reviewBusy}
+                data-testid="skip-run-btn"
+              >
+                Skip occurrence
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => void approveReviewedRun()}
+                disabled={!reviewing.can_approve_one_time || reviewBusy}
+                data-testid="approve-run-revision-btn"
+              >
+                {reviewBusy ? "Processing…" : "Approve one-time order"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {editing && (
         <div className="restaurant-modal-backdrop" role="dialog" aria-modal="true" aria-label="Edit schedule">

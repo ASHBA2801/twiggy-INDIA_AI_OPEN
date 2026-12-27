@@ -160,6 +160,7 @@ export interface CustomerOrder {
   delivery_vehicle: string | null;
   placed_at: string;
   updated_at: string;
+  tracking?: TrackingPacket | null;
 }
 
 export interface TrackingTimelineStep {
@@ -187,8 +188,18 @@ export interface TrackingPacket {
   delivery_partner_name: string | null;
   delivery_vehicle: string | null;
   timeline: TrackingTimelineStep[];
+  updated_at?: string;
   timestamp: string;
 }
+
+export type TrackingConnectionState =
+  | "connecting"
+  | "live"
+  | "reconnecting"
+  | "polling"
+  | "stale"
+  | "unauthorized"
+  | "terminal";
 
 export interface GenieActionCard {
   type: string;
@@ -477,6 +488,7 @@ export interface MealScheduleRun {
   schedule_id: string;
   occurrence_key: string;
   scheduled_for: string;
+  timezone?: string;
   status: string;
   attempt_count: number;
   max_attempts: number;
@@ -489,6 +501,49 @@ export interface MealScheduleRun {
   completed_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface ScheduleChangeItem {
+  code: string;
+  severity: "INFO" | "WARNING" | "BLOCKING";
+  message: string;
+}
+
+export interface ScheduleRunReview {
+  run_id: string;
+  schedule_id: string;
+  occurrence_key: string;
+  scheduled_for: string;
+  timezone: string;
+  status: string;
+  reason: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  restaurant_is_open: boolean;
+  changes: ScheduleChangeItem[];
+  original_items: Array<{ menu_item_id: string; quantity: number; allergen_note?: string }>;
+  revised_items: Array<{
+    menu_item_id: string;
+    name: string;
+    quantity: number;
+    unit_price: number;
+    line_total: number;
+    is_veg: boolean;
+    protein_g: number;
+    calories: number;
+    is_available: boolean;
+    ingredient_data_complete: boolean;
+    matched_allergens: string[];
+    safety_warnings: string[];
+  }>;
+  bill: Record<string, number>;
+  spending_limit_rupees: number;
+  exceeds_spending_limit: boolean;
+  can_approve_one_time: boolean;
+  blocking_issues: string[];
+  safety_warnings: string[];
+  revision_token: string;
+  one_time_notice: string;
 }
 
 export interface MealSchedule {

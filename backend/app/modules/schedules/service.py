@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from datetime import datetime, timedelta, timezone, tzinfo
@@ -26,7 +27,10 @@ from app.modules.schedules.schemas import (
     MealScheduleResponse,
     MealScheduleRunResponse,
     MealScheduleUpdateRequest,
+    ScheduleChangeItem,
     SchedulePreviewDish,
+    ScheduleRunApproveRequest,
+    ScheduleRunReviewResponse,
 )
 
 _IST = timezone(timedelta(hours=5, minutes=30), name="Asia/Kolkata")
@@ -404,7 +408,11 @@ def _row_to_schedule_response(conn: Any, row: Any) -> MealScheduleResponse:
         """,
         (str(row["id"]),),
     ).fetchone()
-    last_run = _row_to_run_response(last_run_row).model_dump() if last_run_row else None
+    last_run = (
+        _row_to_run_response(last_run_row, tz_name=str(row["timezone"])).model_dump()
+        if last_run_row
+        else None
+    )
     rest_row = conn.execute("SELECT name FROM restaurants WHERE id = ?", (str(row["restaurant_id"]),)).fetchone()
     addr_row = conn.execute("SELECT * FROM customer_addresses WHERE id = ?", (str(row["address_id"]),)).fetchone()
     return MealScheduleResponse(
@@ -437,12 +445,13 @@ def _row_to_schedule_response(conn: Any, row: Any) -> MealScheduleResponse:
     )
 
 
-def _row_to_run_response(row: Any) -> MealScheduleRunResponse:
+def _row_to_run_response(row: Any, tz_name: str = "Asia/Kolkata") -> MealScheduleRunResponse:
     return MealScheduleRunResponse(
         id=str(row["id"]),
         schedule_id=str(row["schedule_id"]),
         occurrence_key=str(row["occurrence_key"]),
         scheduled_for=str(row["scheduled_for"]),
+        timezone=tz_name or "Asia/Kolkata",
         status=str(row["status"]),  # type: ignore[arg-type]
         attempt_count=int(row["attempt_count"] or 0),
         max_attempts=int(row["max_attempts"] or 3),
@@ -682,12 +691,485 @@ def skip_next_schedule_occurrence(user_id: str, schedule_id: str) -> MealSchedul
 
 def list_schedule_runs(user_id: str, schedule_id: str) -> list[MealScheduleRunResponse]:
     with get_connection() as conn:
-        _get_owned_schedule_row(conn, user_id, schedule_id)
+        sched = _get_owned_schedule_row(conn, user_id, schedule_id)
+        tz_name = str(sched["timezone"] or "Asia/Kolkata")
         rows = conn.execute(
             "SELECT * FROM meal_schedule_runs WHERE schedule_id = ? ORDER BY created_at DESC, id DESC LIMIT 50",
             (schedule_id,),
         ).fetchall()
-        return [_row_to_run_response(r) for r in rows]
+        return [_row_to_run_response(r, tz_name=tz_name) for r in rows]
+
+
+def _build_revision_token(
+    *,
+    schedule_id: str,
+    run_id: str,
+    run_status: str,
+    restaurant_is_open: bool,
+    revised_dishes: list[SchedulePreviewDish],
+    grand_total: int,
+    spending_limit_rupees: int,
+    combined_allergens: list[str],
+    blocking_issues: list[str],
+) -> str:
+    canonical = {
+        "schedule_id": schedule_id,
+        "run_id": run_id,
+        "run_status": run_status,
+        "restaurant_is_open": restaurant_is_open,
+        "items": [
+            {
+                "menu_item_id": d.menu_item_id,
+                "quantity": d.quantity,
+                "unit_price": d.unit_price,
+                "is_available": d.is_available,
+                "matched_allergens": sorted(d.matched_allergens),
+            }
+            for d in revised_dishes
+        ],
+        "grand_total": grand_total,
+        "spending_limit_rupees": spending_limit_rupees,
+        "combined_allergens": sorted(combined_allergens),
+        "blocking_issues": list(blocking_issues),
+    }
+    raw = json.dumps(canonical, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+
+
+def _compute_schedule_changes(
+    *,
+    original_items: list[dict[str, Any]],
+    eval_res: dict[str, Any],
+    spending_limit_rupees: int,
+    prev_snapshot: dict[str, Any],
+) -> list[ScheduleChangeItem]:
+    changes: list[ScheduleChangeItem] = []
+    if not eval_res["restaurant_is_open"]:
+        changes.append(
+            ScheduleChangeItem(
+                code="RESTAURANT_CLOSED",
+                severity="BLOCKING",
+                message=f"{eval_res['restaurant_name']} is currently closed.",
+            )
+        )
+    for sub_note in eval_res["substitutions_used"]:
+        changes.append(
+            ScheduleChangeItem(
+                code="SUBSTITUTION",
+                severity="INFO",
+                message=f"Proposed permitted substitution: {sub_note}",
+            )
+        )
+    prev_items_by_id = {
+        str(i.get("menu_item_id")): i for i in (prev_snapshot.get("items") or []) if isinstance(i, dict)
+    }
+    for dish in eval_res["preview_dishes"]:
+        prev = prev_items_by_id.get(dish.menu_item_id)
+        if prev and int(prev.get("unit_price", prev.get("price", dish.unit_price))) != dish.unit_price:
+            old_p = int(prev.get("unit_price", prev.get("price", dish.unit_price)))
+            changes.append(
+                ScheduleChangeItem(
+                    code="PRICE_CHANGED",
+                    severity="WARNING",
+                    message=f"{dish.name} price changed from ₹{old_p} to ₹{dish.unit_price}.",
+                )
+            )
+        if not dish.is_available:
+            changes.append(
+                ScheduleChangeItem(
+                    code="OUT_OF_STOCK",
+                    severity="BLOCKING",
+                    message=f"{dish.name} is unavailable or out of stock for quantity {dish.quantity}.",
+                )
+            )
+        if dish.matched_allergens:
+            changes.append(
+                ScheduleChangeItem(
+                    code="ALLERGEN_CONFLICT",
+                    severity="BLOCKING",
+                    message=f"{dish.name} conflicts with your allergens: {', '.join(dish.matched_allergens)}.",
+                )
+            )
+        if not dish.ingredient_data_complete:
+            changes.append(
+                ScheduleChangeItem(
+                    code="INCOMPLETE_INGREDIENTS",
+                    severity="WARNING",
+                    message=f"{dish.name} has incomplete ingredient data and cannot be guaranteed allergy-safe.",
+                )
+            )
+    if eval_res["bill"].grand_total > int(spending_limit_rupees):
+        changes.append(
+            ScheduleChangeItem(
+                code="SPENDING_LIMIT_EXCEEDED",
+                severity="BLOCKING",
+                message=(
+                    f"Revised total ₹{eval_res['bill'].grand_total} exceeds your "
+                    f"authorized spending limit of ₹{spending_limit_rupees}."
+                ),
+            )
+        )
+    existing_msgs = {c.message for c in changes}
+    for issue in eval_res["blocking_issues"]:
+        if issue not in existing_msgs:
+            changes.append(ScheduleChangeItem(code="BLOCKING_ISSUE", severity="BLOCKING", message=issue))
+    return changes
+
+
+def review_schedule_run(
+    user_id: str,
+    schedule_id: str,
+    run_id: str,
+    *,
+    override_items: list[dict[str, Any]] | None = None,
+) -> ScheduleRunReviewResponse:
+    """Re-evaluate a scheduled run against live menu prices, stock, allergens & limit."""
+    with get_connection() as conn:
+        sched = _get_owned_schedule_row(conn, user_id, schedule_id)
+        run = conn.execute(
+            "SELECT * FROM meal_schedule_runs WHERE id = ? AND schedule_id = ?",
+            (run_id, schedule_id),
+        ).fetchone()
+        if run is None:
+            raise HTTPException(status_code=404, detail="Schedule run not found.")
+
+        orig_items = json.loads(sched["items_json"] or "[]")
+        eval_items = override_items if override_items is not None else orig_items
+        dietary = json.loads(sched["dietary_constraints_json"] or "{}")
+        subs = json.loads(sched["permitted_substitutions_json"] or "[]")
+        spending_limit = int(sched["spending_limit_rupees"])
+        user_allergens, user_custom_ings = get_user_allergen_profile(conn, user_id)
+        combined_allergens = normalize_string_list(
+            user_allergens + normalize_string_list(dietary.get("exclude_allergens") or [])
+        )
+        prev_snapshot = json.loads(run["snapshot_json"] or "{}")
+        eval_res = _evaluate_schedule_cart_and_safety(
+            conn,
+            user_id=user_id,
+            restaurant_id=str(sched["restaurant_id"]),
+            items_input=eval_items,
+            address_id=str(sched["address_id"]),
+            dietary_constraints=dietary,
+            permitted_substitutions=subs,
+            spending_limit_rupees=spending_limit,
+            execution_mode=str(sched["execution_mode"]),
+            payment_method=str(sched["payment_method"]),
+            expires_at=str(sched["expires_at"]) if sched["expires_at"] else None,
+            allow_substitution=(override_items is None),
+        )
+        # Re-check incomplete ingredients if customer has allergens (even in CART_APPROVAL)
+        safety_warnings = list(eval_res["safety_warnings"])
+        blocking = list(eval_res["blocking_issues"])
+        if (combined_allergens or user_custom_ings) and any(
+            not d.ingredient_data_complete for d in eval_res["preview_dishes"]
+        ):
+            safety_warnings.append(
+                "One or more items have incomplete ingredient records; verify before approving."
+            )
+
+        changes = _compute_schedule_changes(
+            original_items=orig_items,
+            eval_res=eval_res,
+            spending_limit_rupees=spending_limit,
+            prev_snapshot=prev_snapshot,
+        )
+        exceeds_limit = eval_res["bill"].grand_total > spending_limit
+        run_status = str(run["status"])
+        actionable_status = run_status in ("AWAITING_APPROVAL", "PAUSED_CONDITION", "CHECKOUT_REQUIRED")
+        can_approve = actionable_status and len(blocking) == 0 and not exceeds_limit and not run["order_id"]
+
+        rev_token = _build_revision_token(
+            schedule_id=schedule_id,
+            run_id=run_id,
+            run_status=run_status,
+            restaurant_is_open=eval_res["restaurant_is_open"],
+            revised_dishes=eval_res["preview_dishes"],
+            grand_total=eval_res["bill"].grand_total,
+            spending_limit_rupees=spending_limit,
+            combined_allergens=combined_allergens,
+            blocking_issues=blocking,
+        )
+        return ScheduleRunReviewResponse(
+            run_id=run_id,
+            schedule_id=schedule_id,
+            occurrence_key=str(run["occurrence_key"]),
+            scheduled_for=str(run["scheduled_for"]),
+            timezone=str(sched["timezone"] or "Asia/Kolkata"),
+            status=run_status,  # type: ignore[arg-type]
+            reason=str(run["reason"] or ""),
+            restaurant_id=str(sched["restaurant_id"]),
+            restaurant_name=eval_res["restaurant_name"],
+            restaurant_is_open=eval_res["restaurant_is_open"],
+            changes=changes,
+            original_items=orig_items,
+            revised_items=eval_res["preview_dishes"],
+            bill=eval_res["bill"].model_dump(),
+            spending_limit_rupees=spending_limit,
+            exceeds_spending_limit=exceeds_limit,
+            can_approve_one_time=can_approve,
+            blocking_issues=blocking,
+            safety_warnings=safety_warnings,
+            revision_token=rev_token,
+        )
+
+
+def approve_schedule_run_revision(
+    user_id: str,
+    schedule_id: str,
+    run_id: str,
+    payload: ScheduleRunApproveRequest,
+) -> dict[str, Any]:
+    """Approve an eligible one-time revision without altering future schedule settings.
+
+    Revalidates ownership, live permissions, allergen/dietary safety, spending limit,
+    and revision freshness token. Uses atomic conditional UPDATE so concurrent retries
+    and repeated approvals produce at most one order per occurrence.
+    """
+    override_items = [i.model_dump() for i in payload.items] if payload.items is not None else None
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    with get_connection() as conn:
+        user_row = conn.execute(
+            "SELECT id, account_type, is_active FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+        if user_row is None or not bool(user_row["is_active"]):
+            raise HTTPException(status_code=403, detail="Account is inactive.")
+        try:
+            if not has_permission(AccountType(str(user_row["account_type"])), Permission.CUSTOMER_PLACE_ORDER):
+                raise HTTPException(status_code=403, detail="Not authorized to place orders.")
+        except ValueError:
+            raise HTTPException(status_code=403, detail="Invalid account role.")
+
+        sched = _get_owned_schedule_row(conn, user_id, schedule_id)
+        tz_name = str(sched["timezone"] or "Asia/Kolkata")
+        run = conn.execute(
+            "SELECT * FROM meal_schedule_runs WHERE id = ? AND schedule_id = ?",
+            (run_id, schedule_id),
+        ).fetchone()
+        if run is None:
+            raise HTTPException(status_code=404, detail="Schedule run not found.")
+
+        # Idempotent replay if order already created for this occurrence
+        if run["order_id"]:
+            return {
+                "run": _row_to_run_response(run, tz_name=tz_name).model_dump(),
+                "duplicate_prevented": True,
+                "order_id": str(run["order_id"]),
+            }
+
+        prev_status = str(run["status"])
+        if prev_status == "SKIPPED":
+            raise HTTPException(status_code=409, detail="This occurrence was already skipped.")
+        if prev_status == "ORDERED":
+            return {
+                "run": _row_to_run_response(run, tz_name=tz_name).model_dump(),
+                "duplicate_prevented": True,
+                "order_id": str(run["order_id"] or ""),
+            }
+        if prev_status not in ("AWAITING_APPROVAL", "PAUSED_CONDITION", "CHECKOUT_REQUIRED"):
+            raise HTTPException(
+                status_code=409,
+                detail=f"This occurrence is currently {prev_status} and cannot be approved right now.",
+            )
+
+        # Re-evaluate live menu, allergens, dietary constraints, and spending limit
+        orig_items = json.loads(sched["items_json"] or "[]")
+        eval_items = override_items if override_items is not None else orig_items
+        dietary = json.loads(sched["dietary_constraints_json"] or "{}")
+        subs = json.loads(sched["permitted_substitutions_json"] or "[]")
+        spending_limit = int(sched["spending_limit_rupees"])
+        user_allergens, _ = get_user_allergen_profile(conn, user_id)
+        combined_allergens = normalize_string_list(
+            user_allergens + normalize_string_list(dietary.get("exclude_allergens") or [])
+        )
+        eval_res = _evaluate_schedule_cart_and_safety(
+            conn,
+            user_id=user_id,
+            restaurant_id=str(sched["restaurant_id"]),
+            items_input=eval_items,
+            address_id=str(sched["address_id"]),
+            dietary_constraints=dietary,
+            permitted_substitutions=subs,
+            spending_limit_rupees=spending_limit,
+            execution_mode=str(sched["execution_mode"]),
+            payment_method=str(sched["payment_method"]),
+            expires_at=str(sched["expires_at"]) if sched["expires_at"] else None,
+            allow_substitution=(override_items is None),
+        )
+        blocking = list(eval_res["blocking_issues"])
+        live_token = _build_revision_token(
+            schedule_id=schedule_id,
+            run_id=run_id,
+            run_status=prev_status,
+            restaurant_is_open=eval_res["restaurant_is_open"],
+            revised_dishes=eval_res["preview_dishes"],
+            grand_total=eval_res["bill"].grand_total,
+            spending_limit_rupees=spending_limit,
+            combined_allergens=combined_allergens,
+            blocking_issues=blocking,
+        )
+        if payload.revision_token != live_token:
+            raise HTTPException(
+                status_code=409,
+                detail="Menu prices, stock, or safety conditions changed since you opened review. Please review the latest changes.",
+            )
+        if blocking:
+            raise HTTPException(status_code=409, detail="; ".join(blocking))
+        if eval_res["bill"].grand_total > spending_limit:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Revised total ₹{eval_res['bill'].grand_total} exceeds your spending limit of ₹{spending_limit}.",
+            )
+
+        # Atomic claim so concurrent approvals produce at most one order
+        cur = conn.execute(
+            """
+            UPDATE meal_schedule_runs
+            SET status = 'RUNNING', attempt_count = attempt_count + 1, updated_at = ?
+            WHERE id = ? AND schedule_id = ?
+              AND status IN ('AWAITING_APPROVAL', 'PAUSED_CONDITION', 'CHECKOUT_REQUIRED')
+              AND order_id IS NULL
+            """,
+            (now_iso, run_id, schedule_id),
+        )
+        if cur.rowcount == 0:
+            latest = conn.execute(
+                "SELECT * FROM meal_schedule_runs WHERE id = ? AND schedule_id = ?",
+                (run_id, schedule_id),
+            ).fetchone()
+            if latest and latest["order_id"]:
+                return {
+                    "run": _row_to_run_response(latest, tz_name=tz_name).model_dump(),
+                    "duplicate_prevented": True,
+                    "order_id": str(latest["order_id"]),
+                }
+            raise HTTPException(status_code=409, detail="This occurrence is already being processed or resolved.")
+
+        restaurant_id = str(sched["restaurant_id"])
+        address_id = str(sched["address_id"])
+        payment_method = str(sched["payment_method"]).strip().upper()
+        pending_action_id = str(run["pending_action_id"] or "")
+        snap_items = eval_res["snapshot_items"]
+        bill = eval_res["bill"]
+        snapshot = {
+            "restaurant_id": restaurant_id,
+            "restaurant_name": eval_res["restaurant_name"],
+            "original_items": orig_items,
+            "items": snap_items,
+            "substitutions_used": eval_res["substitutions_used"],
+            "bill": bill.model_dump(),
+            "safety_warnings": eval_res["safety_warnings"],
+            "approved_one_time": True,
+        }
+
+    try:
+        order = place_order_from_snapshot(
+            user_id=user_id,
+            restaurant_id=restaurant_id,
+            address_id=address_id,
+            items_snapshot=snap_items,
+            bill=bill,
+            payment_method=payment_method,
+            scheduled_run_id=run_id,
+            is_simulated_payment=True,
+            clear_cart_mode="NONE",
+        )
+    except Exception as exc:
+        err_msg = getattr(exc, "detail", str(exc))
+        with get_connection() as conn:
+            # Recover cleanly if another concurrent worker somehow inserted an order
+            existing_order = conn.execute(
+                "SELECT id FROM orders WHERE scheduled_run_id = ?", (run_id,)
+            ).fetchone()
+            if existing_order is not None:
+                conn.execute(
+                    "UPDATE meal_schedule_runs SET status = 'ORDERED', order_id = ?, completed_at = ?, updated_at = ? WHERE id = ?",
+                    (str(existing_order["id"]), now_iso, now_iso, run_id),
+                )
+                latest = conn.execute("SELECT * FROM meal_schedule_runs WHERE id = ?", (run_id,)).fetchone()
+                return {
+                    "run": _row_to_run_response(latest, tz_name=tz_name).model_dump(),
+                    "duplicate_prevented": True,
+                    "order_id": str(existing_order["id"]),
+                }
+            conn.execute(
+                "UPDATE meal_schedule_runs SET status = ?, reason = ?, updated_at = ? WHERE id = ?",
+                (prev_status, f"Approval failed: {err_msg}"[:300], now_iso, run_id),
+            )
+        raise
+
+    with get_connection() as conn:
+        conn.execute(
+            """
+            UPDATE meal_schedule_runs
+            SET status = 'ORDERED', order_id = ?,
+                reason = ?, snapshot_json = ?, completed_at = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                order.id,
+                f"One-time approved order {order.id} placed ({payment_method}, simulated). Future schedule unchanged.",
+                json.dumps(snapshot),
+                now_iso,
+                now_iso,
+                run_id,
+            ),
+        )
+        if pending_action_id:
+            conn.execute(
+                """
+                UPDATE genie_pending_actions
+                SET status = 'APPROVED', resolved_at = ?
+                WHERE id = ? AND status = 'PENDING'
+                """,
+                (now_iso, pending_action_id),
+            )
+        updated = conn.execute("SELECT * FROM meal_schedule_runs WHERE id = ?", (run_id,)).fetchone()
+        return {
+            "run": _row_to_run_response(updated, tz_name=tz_name).model_dump(),
+            "order": order.model_dump(),
+            "order_id": order.id,
+            "duplicate_prevented": False,
+        }
+
+
+def skip_schedule_run(user_id: str, schedule_id: str, run_id: str) -> MealScheduleRunResponse:
+    """Explicitly skip a single scheduled occurrence without modifying future schedule rules."""
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with get_connection() as conn:
+        sched = _get_owned_schedule_row(conn, user_id, schedule_id)
+        tz_name = str(sched["timezone"] or "Asia/Kolkata")
+        run = conn.execute(
+            "SELECT * FROM meal_schedule_runs WHERE id = ? AND schedule_id = ?",
+            (run_id, schedule_id),
+        ).fetchone()
+        if run is None:
+            raise HTTPException(status_code=404, detail="Schedule run not found.")
+        if run["order_id"] or str(run["status"]) == "ORDERED":
+            raise HTTPException(status_code=409, detail="Cannot skip an occurrence that already placed an order.")
+        if str(run["status"]) == "SKIPPED":
+            return _row_to_run_response(run, tz_name=tz_name)
+        conn.execute(
+            """
+            UPDATE meal_schedule_runs
+            SET status = 'SKIPPED', reason = 'Skipped by customer after review.',
+                completed_at = ?, updated_at = ?
+            WHERE id = ? AND schedule_id = ? AND order_id IS NULL
+            """,
+            (now_iso, now_iso, run_id, schedule_id),
+        )
+        pending_action_id = str(run["pending_action_id"] or "")
+        if pending_action_id:
+            conn.execute(
+                """
+                UPDATE genie_pending_actions
+                SET status = 'REJECTED', resolved_at = ?
+                WHERE id = ? AND status = 'PENDING'
+                """,
+                (now_iso, pending_action_id),
+            )
+        updated = conn.execute("SELECT * FROM meal_schedule_runs WHERE id = ?", (run_id,)).fetchone()
+        return _row_to_run_response(updated, tz_name=tz_name)
 
 
 def _advance_schedule_after_run(conn: Any, row: Any, ref_dt: datetime) -> None:
@@ -755,12 +1237,15 @@ def execute_schedule_occurrence(
             msg = str(exc).lower()
             if "unique" not in msg and "duplicate" not in msg:
                 raise
+            # PostgreSQL aborts the current transaction block on UniqueViolation;
+            # rollback before reading the winning row.
+            conn.rollback()
             existing_run = conn.execute(
                 "SELECT * FROM meal_schedule_runs WHERE schedule_id = ? AND occurrence_key = ?",
                 (schedule_id, occ_key),
             ).fetchone()
             return {
-                "run": _row_to_run_response(existing_run).model_dump(),
+                "run": _row_to_run_response(existing_run, tz_name=str(sched["timezone"] or "Asia/Kolkata")).model_dump(),
                 "duplicate_prevented": True,
                 "trigger": trigger,
             }
@@ -859,10 +1344,21 @@ def execute_schedule_occurrence(
         snapshot = {
             "restaurant_id": str(sched["restaurant_id"]),
             "restaurant_name": eval_res["restaurant_name"],
+            "original_items": items,
             "items": eval_res["snapshot_items"],
             "substitutions_used": eval_res["substitutions_used"],
             "bill": eval_res["bill"].model_dump(),
             "safety_warnings": eval_res["safety_warnings"],
+            "blocking_issues": eval_res["blocking_issues"],
+            "changes": [
+                c.model_dump()
+                for c in _compute_schedule_changes(
+                    original_items=items,
+                    eval_res=eval_res,
+                    spending_limit_rupees=int(sched["spending_limit_rupees"]),
+                    prev_snapshot={},
+                )
+            ],
             "trigger": trigger,
         }
 

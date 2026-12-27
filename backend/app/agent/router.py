@@ -858,7 +858,7 @@ def genie_chat(
             remembered_preferences=format_remembered_preferences(memory),
         )
 
-    # 2b-sched. Recurring meal schedule creation, listing & management
+    # 2b-sched. Recurring meal schedule creation, listing, history & management
     if any(
         k in lower
         for k in (
@@ -867,31 +867,96 @@ def genie_chat(
             "recurring meals",
             "list schedules",
             "meal schedules",
+            "schedule history",
+            "what happened to my recurring",
+            "what happened to my schedule",
+            "scheduled meal",
+            "last attempt",
         )
     ):
-        from app.modules.schedules.service import list_meal_schedules
+        from app.modules.schedules.service import list_meal_schedules, list_schedule_runs
+
+        _status_labels = {
+            "ORDERED": "Successful",
+            "AWAITING_APPROVAL": "Pending Approval",
+            "CHECKOUT_REQUIRED": "Checkout Required",
+            "PAUSED_CONDITION": "Paused (needs review)",
+            "SKIPPED": "Skipped",
+            "RETRYING": "Retrying",
+            "FAILED": "Failed",
+            "RUNNING": "Running",
+        }
         scheds = list_meal_schedules(uid)
         memory = load_genie_memory(uid)
+        cards: list[GenieActionCard] = []
         if not scheds:
             reply_txt = "You have no recurring meal schedules yet. Try saying: 'Order a high-protein vegetarian breakfast every weekday at 8 AM under ₹250' or open Schedules."
         else:
-            lines = [f"{s.id} ({s.status}): {s.title} · {s.schedule_kind} {s.time_of_day} ({s.time_semantics})" for s in scheds[:5]]
-            reply_txt = "Here are your recurring meal schedules:\n" + "\n".join(lines)
+            lines: list[str] = []
+            for s in scheds[:5]:
+                runs = list_schedule_runs(uid, s.id)
+                last = runs[0] if runs else None
+                if last:
+                    outcome = _status_labels.get(last.status, last.status)
+                    order_part = f" · Order {last.order_id}" if last.order_id else ""
+                    reason_part = f" ({last.reason})" if last.reason else ""
+                    lines.append(
+                        f"- {s.id} ({s.status}): {s.title} · {s.schedule_kind} {s.time_of_day} {s.timezone} · "
+                        f"Last attempt: {outcome} at {last.updated_at} [scheduled {last.scheduled_for} {last.timezone}]{order_part}{reason_part} · "
+                        f"Next: {s.next_run_at or 'None'}"
+                    )
+                    if last.order_id:
+                        cards.append(
+                            GenieActionCard(
+                                type="order",
+                                id=last.order_id,
+                                title=f"Order {last.order_id} ({s.title})",
+                                subtitle=f"From scheduled run {last.occurrence_key} · {outcome}",
+                                meta=outcome,
+                                href=f"/orders/{last.order_id}",
+                            )
+                        )
+                    elif last.status in ("PAUSED_CONDITION", "AWAITING_APPROVAL", "CHECKOUT_REQUIRED"):
+                        cards.append(
+                            GenieActionCard(
+                                type="schedule",
+                                id=s.id,
+                                title=f"Review changes: {s.title}",
+                                subtitle=f"{outcome} · {last.reason[:80]}",
+                                meta="Review Changes",
+                                href="/schedules",
+                            )
+                        )
+                else:
+                    lines.append(
+                        f"- {s.id} ({s.status}): {s.title} · {s.schedule_kind} {s.time_of_day} {s.timezone} · "
+                        f"No runs yet · Next: {s.next_run_at or 'None'}"
+                    )
+                cards.append(
+                    GenieActionCard(
+                        type="schedule",
+                        id=s.id,
+                        title=s.title,
+                        subtitle=f"{s.schedule_kind} · {s.time_of_day} {s.timezone} · Next: {s.next_run_at or 'Paused'}",
+                        meta=s.status,
+                        href="/schedules",
+                    )
+                )
+            reply_txt = "Here are your recurring meal schedules and recent history:\n" + "\n".join(lines)
         append_genie_conversation_turn(uid, text, reply_txt, [])
         return GenieChatResponse(
             reply=reply_txt,
             tool_used="list_meal_schedules",
-            action_cards=[
+            action_cards=cards[:6]
+            or [
                 GenieActionCard(
                     type="schedule",
-                    id=s.id,
-                    title=s.title,
-                    subtitle=f"{s.schedule_kind} · {s.time_of_day} · Next: {s.next_run_at or 'Paused'}",
-                    meta=s.status,
+                    id="schedules",
+                    title="Open Meal Schedules",
+                    subtitle="Create & manage recurring orders",
                     href="/schedules",
                 )
-                for s in scheds[:4]
-            ] or [GenieActionCard(type="schedule", id="schedules", title="Open Meal Schedules", subtitle="Create & manage recurring orders", href="/schedules")],
+            ],
             remembered_preferences=format_remembered_preferences(memory),
         )
 

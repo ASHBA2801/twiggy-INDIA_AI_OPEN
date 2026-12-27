@@ -30,7 +30,12 @@ from app.database.db import (
     resolve_database_url,
     using_postgres,
 )
-from app.database.seed import reset_db_data, seed_db
+from app.database.demo_reset import (
+    DemoResetRefusedError,
+    mark_disposable_demo_db,
+    safe_demo_reset,
+)
+from app.database.seed import seed_db
 
 
 def _ensure_postgres_database_exists() -> None:
@@ -115,10 +120,32 @@ def cmd_seed() -> None:
     print("[db:seed] Dataset seeded idempotently.")
 
 
-def cmd_reset() -> None:
-    init_db()
-    reset_db_data()
-    print("[db:reset] Cleared application data and re-seeded clean minimal dataset.")
+def cmd_mark_disposable_demo(purpose: str) -> None:
+    try:
+        res = mark_disposable_demo_db(purpose=purpose)
+    except DemoResetRefusedError as exc:
+        print(f"[db:mark-disposable-demo] REFUSED: {exc}", file=sys.stderr)
+        sys.exit(2)
+    print(f"[db:mark-disposable-demo] Marked disposable demo target: {res}")
+
+
+def cmd_demo_reset(*, confirm: bool, require_dedicated_role: bool) -> None:
+    try:
+        res = safe_demo_reset(
+            confirm=confirm,
+            require_dedicated_role=require_dedicated_role,
+        )
+    except DemoResetRefusedError as exc:
+        print(f"[db:demo-reset] REFUSED: {exc}", file=sys.stderr)
+        sys.exit(2)
+    print(f"[db:demo-reset] Reset complete on {res['target']['engine']}:{res['target']['database_name']}")
+    for k, v in res["counts"].items():
+        print(f"  - {k}: {v}")
+    print(f"  - available_delivery_partners: {res['available_delivery_partners']}")
+
+
+def cmd_reset(*, confirm: bool = False, require_dedicated_role: bool = False) -> None:
+    cmd_demo_reset(confirm=confirm, require_dedicated_role=require_dedicated_role)
 
 
 def cmd_status() -> None:
@@ -151,7 +178,43 @@ def main() -> None:
     gen.add_argument("name", nargs="?", default="schema_snapshot", help="Migration label")
     sub.add_parser("migrate", help="Apply pending SQL migrations")
     sub.add_parser("seed", help="Idempotently seed sample data")
-    sub.add_parser("reset", help="Delete all application data and re-seed clean minimal dataset")
+    mark_p = sub.add_parser(
+        "mark-disposable-demo",
+        help="Mark an isolated local disposable demo DB (requires TWIGGY_DEMO_MODE=true)",
+    )
+    mark_p.add_argument(
+        "--purpose",
+        default="Local isolated Twiggy demo environment",
+        help="Reason recorded in twiggy_demo_marker",
+    )
+    dreset_p = sub.add_parser(
+        "demo-reset",
+        help="Safely reset a verified disposable demo DB and re-seed clean demo state",
+    )
+    dreset_p.add_argument(
+        "--confirm-disposable-reset",
+        action="store_true",
+        help="Explicitly confirm wiping disposable demo state",
+    )
+    dreset_p.add_argument(
+        "--require-dedicated-role",
+        action="store_true",
+        help="Refuse reset if connected as a PostgreSQL superuser role",
+    )
+    reset_p = sub.add_parser(
+        "reset",
+        help="Alias for demo-reset (safeguarded; requires disposable marker and confirmation)",
+    )
+    reset_p.add_argument(
+        "--confirm-disposable-reset",
+        action="store_true",
+        help="Explicitly confirm wiping disposable demo state",
+    )
+    reset_p.add_argument(
+        "--require-dedicated-role",
+        action="store_true",
+        help="Refuse reset if connected as a PostgreSQL superuser role",
+    )
     sub.add_parser("status", help="Show database engine and table counts")
 
     args = parser.parse_args()
@@ -163,8 +226,18 @@ def main() -> None:
         cmd_migrate()
     elif args.command == "seed":
         cmd_seed()
+    elif args.command == "mark-disposable-demo":
+        cmd_mark_disposable_demo(args.purpose)
+    elif args.command == "demo-reset":
+        cmd_demo_reset(
+            confirm=args.confirm_disposable_reset,
+            require_dedicated_role=args.require_dedicated_role,
+        )
     elif args.command == "reset":
-        cmd_reset()
+        cmd_reset(
+            confirm=args.confirm_disposable_reset,
+            require_dedicated_role=args.require_dedicated_role,
+        )
     elif args.command == "status":
         cmd_status()
 

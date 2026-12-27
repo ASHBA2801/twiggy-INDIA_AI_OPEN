@@ -17,6 +17,46 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-27 16:05 IST] Schedule History & Recovery, Live Tracking Fallback, Safe Demo Reset, PG19 Migration Verification & Desktop/Mobile Rehearsals
+
+- **Summary:** Audited and completed the three requested demo features, verified the Genie migration (`20261227_140000_genie_automation_end_to_end.sql`) and concurrent runtime behavior on an isolated local **PostgreSQL 19.0** cluster (`127.0.0.1:55432`, dedicated non-superuser role `twiggy_demo_role`, never touching `backend/.env`, system PostgreSQL 5432, or Neon), ran full end-to-end production rehearsals on Desktop (`laptop-chromium`) and Mobile (`mobile-pwa`), fixed a real PostgreSQL-only `UniqueViolation` transaction-abort bug, and verified full regression suites cleanly (leaving unrelated edits in `MCP_CONNECT_GUIDE.md` untouched):
+  1. **Scheduled Action History & Recovery (previously partial → completed):** Added `ScheduleChangeItem`, `ScheduleRunReviewResponse`, `ScheduleRunApproveRequest`, and `timezone` on `MealScheduleRunResponse` in `schedules/schemas.py`. Added `review_schedule_run`, `approve_schedule_run_revision` (SHA-256 `revision_token` staleness check -> `409`, live ownership/permission/allergen/dietary/spending-limit revalidation, atomic conditional `UPDATE ... WHERE status IN (...) AND order_id IS NULL` for at-most-one order per occurrence, never alters future schedule permissions), and `skip_schedule_run` in `schedules/service.py`. Fixed `scheduler.py` retry loop to actually re-attempt eligible `UNATTENDED_AUTO` placements and coordinate with safe demo reset via PostgreSQL advisory lock `77441122`. Mounted `/runs/{run_id}/{review,approve,skip}` in `schedules/router.py`, enriched Genie schedule history queries in `app/agent/router.py`, and updated `/schedules` to auto-load persisted run history with distinct status badges, order links, and a **Review changes** modal.
+  2. **Live Tracking Fallback (previously missing → implemented):** Added optional `tracking` packet metadata & `updated_at` on `CustomerOrderResponse` / `_tracking_packet` in `orders/router.py`. Implemented `live | reconnecting | polling | stale | unauthorized | terminal` connection state machine in `/orders/[orderId]/page.tsx` with bounded exponential backoff polling (`1.5s -> 10s`) and WS reconnect (`1.5s -> 12s`), `wsConnectedRef` closure fix, monotonic freshness guards (status rank + `updated_at` + packet timestamp + sequence/`AbortController`), automatic polling stop on WS reconnection, `.replaceAll("_", " ")` badge fix, cleanup on unmount/sign-out/`401`/`403`/WS `1008`/terminal state, and updated `OrderTrackingMap` status pill.
+  3. **Safe Disposable Demo Reset (previously unsafe direct `reset` → hardened CLI):** Created `backend/app/database/demo_reset.py` (no public HTTP endpoint) requiring `TWIGGY_DEMO_MODE=true`, `--confirm-disposable-reset`, allowed `TWIGGY_ENV`, loopback host (rejects cloud hosts), non-protected DB name (rejects `twiggy`, `postgres`, `main`, `prod`, `staging`), in-DB `twiggy_demo_marker` matching live `current_database()` (or SQLite file path), and optional `--require-dedicated-role` rejecting PostgreSQL superusers. Coordinates with scheduler via advisory lock `77441122`, cancels active schedules before wiping disposable tables, calls `app_cache.clear_current_scope()`, and re-seeds the 10-account, 1-restaurant, 8-dish dataset. Added `mark-disposable-demo` / `demo-reset` and hardened `reset` in `backend/scripts/db.py`.
+  4. **PostgreSQL 19.0 Verification & Bug Fix:** Verified **15 pre-upgrade migrations → migration #16 (`20261227_140000_genie_automation_end_to_end.sql`)** on `twiggy_pg_upgrade_test` (second migrate: `0 pending migrations`); all synthetic pre-upgrade rows (`pre-u-1`, `TWG-PRE001`, `PTX-PRE001`, `GPA-PRE001`, `TKT-PRE001`) preserved with expected defaults; all 4 new tables, 3 partial unique indexes, and 3 CHECK constraints verified. Fixed a real PostgreSQL-only bug caught by `test_postgres_runtime.py`: added `conn.rollback()` after catching `UniqueViolation` in `schedules/service.py` and `orders/router.py` before re-querying the winning row. Proved real background scheduler execution of a due occurrence without `trigger-now`, 4-thread concurrent schedule execution (1 winner, 3 duplicates prevented, 1 order), restart recovery, concurrent payment verification, and cumulative refund caps on PostgreSQL 19.0.
+  5. **Production Desktop & Mobile Rehearsals (PG19, ports `8020`/`3020`):** Verified HTTP rewrite (`/api/auth/providers` on `3020` → `8020`) and compiled WS origin (`ws://127.0.0.1:8020`). Ran with `demo-reset` before each run and after completion:
+     - Desktop (`laptop-chromium`): `TWG-9B5FA178` (partner `Karthik Nair`, dish `Crispy Pepper Medu Vada (2 pcs)` Rs.99, live Gemini `genieProvider="gemini" fallback=false`) — **PASS (39.3s)**.
+     - Mobile (`mobile-pwa`): `TWG-85892347` (partner `Karthik Nair`, dish `Crispy Pepper Medu Vada (2 pcs)` Rs.99, live Gemini `genieProvider="gemini" fallback=false`) — **PASS (30.6s)**.
+     - Provider-unavailable fallback probe (`GEMINI_API_KEY=''`, `OPENROUTER_API_KEY=''`): `200 OK`, `provider: local_fallback`, 5 veg dishes under ₹150.
+     - Fixed `genie-end-to-end-demo.spec.ts` to clear persisted `genie_user_memory` and allergens at test start so chained runs after `customer-workflow.spec.ts` start clean.
+- **Files Created:**
+  - `backend/app/database/demo_reset.py`
+  - `backend/tests/test_schedule_history_recovery.py`
+  - `backend/tests/test_safe_demo_reset.py`
+  - `backend/tests/test_postgres_runtime.py`
+- **Files Modified:**
+  - `backend/app/modules/schedules/{schemas,service,scheduler,router}.py`
+  - `backend/app/modules/orders/router.py`
+  - `backend/app/agent/router.py`
+  - `backend/scripts/db.py`
+  - `frontend/src/types/customer.ts`
+  - `frontend/src/app/(authenticated)/(customer)/schedules/page.tsx`
+  - `frontend/src/app/(authenticated)/(customer)/orders/[orderId]/page.tsx`
+  - `frontend/src/components/customer/order-tracking-map.tsx`
+  - `frontend/playwright.config.ts`
+  - `frontend/e2e/genie-end-to-end-demo.spec.ts`
+  - `ARCHITECTURE.md`, `AgentLogs.md`
+- **Verification:**
+  - `backend` (SQLite full suite): `.\.venv\Scripts\python.exe -m pytest tests -q` → **233 passed, 4 skipped, 1 warning in 192.94s** (4 skipped are `test_postgres_runtime.py`).
+  - `backend` (PostgreSQL 19.0 isolated): `TWIGGY_TEST_POSTGRES_URL=... .\.venv\Scripts\python.exe -m pytest tests/test_postgres_runtime.py -v` → **4 passed, 1 warning in 19.87s**.
+  - `frontend`: `npm test` → **7 passed** (pre-existing `MODULE_TYPELESS_PACKAGE_JSON` warning); `npm run typecheck` → **0 errors**; `npm run build` → **44/44 static pages generated**.
+  - `frontend` Playwright full suite (isolated SQLite `8010`/`3010`, after clearing `genie_user_memory` at test start): `npx playwright test` → **16 passed (1.7m)** (first run was 15/16 due to persisted Genie memory from `customer-workflow.spec.ts`).
+  - `git diff --check`: zero issues in changed files (pre-existing trailing whitespace in untouched `MCP_CONNECT_GUIDE.md`).
+- **Notes / Open Items:**
+  - Temporary PG19 cluster (`%TEMP%\twiggy_pg19_isolated`), demo servers (`8020`/`3020`), and `frontend/test-results/` were cleaned up.
+  - Pre-existing unrelated edits in `MCP_CONNECT_GUIDE.md` were preserved untouched and excluded from the commit.
+  - Razorpay live sandbox keys (`RAZORPAY_KEY_ID`) are unset locally, so checkout & refunds run in clearly labeled `SIMULATED` (`TEST_PORTAL`) mode. Google Sign-In (`GOOGLE_CLIENT_ID`) is unset locally.
+
 ## [2026-12-27 14:25 IST] End-to-End Genie Automation, Payment Integrity, Recurring Schedules, Refunds/CRM, Delivery Wellness & Full E2E Demo
 
 - **Summary:** Completed Twiggy's end-to-end Genie automation locally across backend, frontend, MCP stdio, tests, and desktop/mobile Playwright E2E while preserving all RBAC, deny-by-default, single modular monolith, and clean minimal seed invariants (leaving unrelated edits in `MCP_CONNECT_GUIDE.md` untouched):

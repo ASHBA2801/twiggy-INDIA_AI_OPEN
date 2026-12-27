@@ -15,16 +15,21 @@ from app.modules.schedules.schemas import (
     MealScheduleRunResponse,
     MealScheduleTriggerRequest,
     MealScheduleUpdateRequest,
+    ScheduleRunApproveRequest,
+    ScheduleRunReviewResponse,
 )
 from app.modules.schedules.service import (
+    approve_schedule_run_revision,
     create_meal_schedule,
     execute_schedule_occurrence,
     get_meal_schedule,
     list_meal_schedules,
     list_schedule_runs,
     preview_meal_schedule,
+    review_schedule_run,
     set_schedule_status,
     skip_next_schedule_occurrence,
+    skip_schedule_run,
     update_meal_schedule,
 )
 
@@ -109,6 +114,34 @@ def api_list_schedule_runs(
     user: AuthenticatedUser = Depends(require_permission(Permission.CUSTOMER_VIEW_ORDER_HISTORY)),
 ) -> list[MealScheduleRunResponse]:
     return list_schedule_runs(str(user.id), schedule_id)
+
+
+@router.get("/{schedule_id}/runs/{run_id}/review", response_model=ScheduleRunReviewResponse)
+def api_review_schedule_run(
+    schedule_id: str,
+    run_id: str,
+    user: AuthenticatedUser = Depends(require_permission(Permission.CUSTOMER_PLACE_ORDER)),
+) -> ScheduleRunReviewResponse:
+    return review_schedule_run(str(user.id), schedule_id, run_id)
+
+
+@router.post("/{schedule_id}/runs/{run_id}/approve")
+def api_approve_schedule_run(
+    schedule_id: str,
+    run_id: str,
+    payload: ScheduleRunApproveRequest,
+    user: AuthenticatedUser = Depends(require_permission(Permission.CUSTOMER_PLACE_ORDER)),
+) -> dict:
+    return approve_schedule_run_revision(str(user.id), schedule_id, run_id, payload)
+
+
+@router.post("/{schedule_id}/runs/{run_id}/skip", response_model=MealScheduleRunResponse)
+def api_skip_schedule_run(
+    schedule_id: str,
+    run_id: str,
+    user: AuthenticatedUser = Depends(require_permission(Permission.CUSTOMER_PLACE_ORDER)),
+) -> MealScheduleRunResponse:
+    return skip_schedule_run(str(user.id), schedule_id, run_id)
 
 
 @router.post("/{schedule_id}/trigger-now")

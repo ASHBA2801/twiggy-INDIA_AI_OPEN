@@ -5,16 +5,20 @@ import {
   loadGoogleMapsSdk,
   type GoogleMapsLoadState,
 } from "@/lib/google-maps";
-import type { TrackingPacket } from "@/types/customer";
+import type { TrackingConnectionState, TrackingPacket } from "@/types/customer";
 
 export function OrderTrackingMap({
   packet,
   wsConnected,
   restaurantName,
+  connectionState,
+  lastUpdatedAt,
 }: {
   packet: TrackingPacket | null;
   wsConnected: boolean;
   restaurantName: string;
+  connectionState?: TrackingConnectionState;
+  lastUpdatedAt?: string | null;
 }) {
   const mapHostRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<{ fitBounds: (bounds: unknown) => void } | null>(null);
@@ -135,19 +139,41 @@ export function OrderTrackingMap({
 
   const projected = projectPoints();
   const isLivePackage = Boolean(packet?.package_tracking_live);
+  const effState: TrackingConnectionState =
+    connectionState ?? (wsConnected ? "live" : "reconnecting");
+  const dotColor =
+    effState === "live"
+      ? isLivePackage
+        ? "#ff5a26"
+        : "#16a34a"
+      : effState === "terminal"
+        ? "#16a34a"
+        : effState === "stale" || effState === "unauthorized"
+          ? "#dc2626"
+          : "#f59e0b";
+  const pillText = (() => {
+    if (effState === "unauthorized") return "Tracking stopped · Authorization error";
+    if (effState === "terminal") return "Order complete · Tracking closed";
+    if (effState === "stale") return "Connection stale · Reconnecting & polling fallback";
+    if (effState === "polling") return "Live socket down · Polling fallback active";
+    if (effState === "reconnecting") return "Reconnecting live tracking… (keeping last state)";
+    if (isLivePackage) {
+      return useGoogleMap
+        ? "Google Maps SDK · Live Package WebSocket"
+        : sdkState === "error"
+          ? "Live Tracking Fallback · Check Google Maps API Key"
+          : "Live Package Tracking · WebSocket Connected";
+    }
+    return "Live package tracking unlocks once your order is picked up";
+  })();
 
   return (
     <div className="map-frame" data-testid="order-tracking-map">
-      <div className="map-status-pill">
-        <span className="live-dot" style={{ background: wsConnected ? (isLivePackage ? "#ff5a26" : "#f59e0b") : "#f59e0b" }} />
+      <div className="map-status-pill" data-testid="map-connection-pill">
+        <span className="live-dot" style={{ background: dotColor }} />
         <span>
-          {isLivePackage
-            ? useGoogleMap
-              ? "Google Maps SDK · Live Package WebSocket"
-              : sdkState === "error"
-                ? "Live Tracking Fallback · Check Google Maps API Key"
-                : "Live Package Tracking · WebSocket Connected"
-            : "Live package tracking unlocks once your order is picked up"}
+          {pillText}
+          {lastUpdatedAt ? ` · Updated ${new Date(lastUpdatedAt).toLocaleTimeString()}` : ""}
         </span>
       </div>
 
