@@ -738,6 +738,14 @@ export function GenieSidePanel({ variant = "docked" }: { variant?: "docked" | "p
         {/* 5. Capsule Composer (strictly ONE <input> inside genie-side-panel) */}
         {voice.error && <p role="status">{voice.error}</p>}
         <button type="button" aria-pressed={voice.cloud} onClick={() => voice.setCloud(!voice.cloud)} disabled={voice.listening}>Cloud voice: {voice.cloud ? "on" : "off"}. Cloud voice sends audio and text to Gemini. Browser playback may send text to Gemini if it fails.</button>
+        {cart && cart.items.length > 0 && (
+          <details style={{ maxHeight: "20vh", overflow: "auto", padding: "8px 16px" }}>
+            <summary>Cart · {cart.items.reduce((sum, item) => sum + item.quantity, 0)} items</summary>
+            {cart.items.map(item => (
+              <div key={item.menu_item_id}>{item.quantity} × {item.name} · ₹{item.line_total}</div>
+            ))}
+          </details>
+        )}
         <form className="genie-composer-bar" onSubmit={(e) => void handleSubmit(e)}>
           {isConversationActive && (
             <button

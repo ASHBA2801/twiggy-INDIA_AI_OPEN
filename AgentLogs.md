@@ -1306,3 +1306,8 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - Files Modified: backend/app/database/seed.py seed_db flag, README.md setup, ARCHITECTURE.md mapping, AgentLogs.md verification.
 - Verification: backend python -X utf8 -m pytest tests -q --tb=short 232 passed including catalog, 4 skipped, 2 prior payment failures. Scoped diff check passed.
 - Notes: No hosted import or live intent scoring.
+## [2026-12-27 22:36 +05:30] Challenge verification
+- Summary: Add response streaming, cart details and status preview. Seed Neon additively.
+- Modified: backend/app/agent/router.py genie_chat and stream_genie_chat, backend/app/modules/orders/router.py simulate_order_status, frontend/src/lib/api.ts apiFetch, frontend/src/providers/genie-provider.tsx stream updates, frontend/src/components/customer/genie-side-panel.tsx cart, backend/tests/test_genie_end_to_end_automation.py and backend/tests/test_payments_and_features.py isolate offline credentials, ARCHITECTURE.md contracts and AgentLogs.md results.
+- Verification: python -X utf8 -m pytest tests 234 passed 4 skipped before final named kitchen guard. npm test 7 passed, typecheck and build passed before error cleanup. TestClient 40 HTTP 200 no orders, missing restaurant injection case repeated through stream after guard. Neon 120 restaurants 3000 dishes.
+- Notes: No complete semantic scoring. Streaming occurs after decision.

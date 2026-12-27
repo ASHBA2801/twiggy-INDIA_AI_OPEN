@@ -95,6 +95,7 @@ const PUBLIC_AUTH_PATHS = new Set([
 ]);
 
 export interface ApiFetchOptions extends RequestInit {
+  onDelta?: (delta: string) => void;
   token?: string | null;
   /** Opt-in client TTL cache duration in ms (GET requests only). */
   cacheTtlMs?: number;
@@ -114,6 +115,7 @@ export async function apiFetch<T>(
     cacheTtlMs,
     cacheTags,
     bypassCache = false,
+    onDelta,
     ...rest
   } = options;
   const method = (rest.method ?? "GET").toUpperCase();
@@ -167,6 +169,26 @@ export async function apiFetch<T>(
     }
 
     const isJson = (res.headers.get("content-type") ?? "").includes("application/json");
+    if (res.ok && onDelta && res.headers.get("content-type")?.includes("application/x-ndjson")) {
+      const reader = res.body?.pipeThrough(new TextDecoderStream()).getReader();
+      if (!reader) throw new Error("Missing chat stream");
+      let buffer = "";
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) throw new Error("Chat stream ended early");
+          const lines = (buffer + value).split("\n");
+          buffer = lines.pop() ?? "";
+          for (const line of lines) {
+            const event = JSON.parse(line);
+            if (event.result) return event.result as T;
+            onDelta(event.delta);
+          }
+        }
+      } finally {
+        reader.releaseLock();
+      }
+    }
     const body = isJson ? await res.json() : null;
 
     if (!res.ok) {

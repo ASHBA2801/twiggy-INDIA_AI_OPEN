@@ -95,6 +95,12 @@ def _get_default_address_id(client: TestClient, headers: dict[str, str]) -> str:
 def test_payment_snapshot_integrity_changed_cart_idempotency_and_reconciliation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
+    from dataclasses import replace
+    from app.modules.payments import service
+
+    monkeypatch.delenv("RAZORPAY_KEY_ID", raising=False)
+    monkeypatch.delenv("RAZORPAY_KEY_SECRET", raising=False)
+    monkeypatch.setattr(service, "settings", replace(service.settings, razorpay_key_id="", razorpay_key_secret=""))
     client, _ = _make_isolated_client(tmp_path, monkeypatch)
     _, _, hdr = _register_customer(client, "pay")
     addr_id = _get_default_address_id(client, hdr)

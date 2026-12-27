@@ -169,6 +169,12 @@ def test_admin_order_tracking_endpoints(env: TestClient):
 
 
 def test_razorpay_test_payments_portal_and_hmac_verification(env: TestClient, monkeypatch):
+    from dataclasses import replace
+    from app.modules.payments import service
+
+    monkeypatch.delenv("RAZORPAY_KEY_ID", raising=False)
+    monkeypatch.delenv("RAZORPAY_KEY_SECRET", raising=False)
+    monkeypatch.setattr(service, "settings", replace(service.settings, razorpay_key_id="", razorpay_key_secret=""))
     client = env
     cust_headers = _login(client, "arjun@twiggy.local")
     other_reg = client.post(

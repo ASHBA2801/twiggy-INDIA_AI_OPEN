@@ -779,3 +779,17 @@ async def order_tracking_ws(
         return
     finally:
         location_hub.unsubscribe(order_id, sub)
+
+@router.get("/{order_id}/simulation")
+def simulate_order_status(
+    order_id: str,
+    elapsed_seconds: int = Query(ge=0, le=86400),
+    user: AuthenticatedUser = Depends(require_permission(Permission.CUSTOMER_TRACK_ORDER)),
+):
+    """Preview a demo timeline without changing real dispatch, inventory or payouts."""
+    order = get_order(order_id, user)
+    stages = ("CONFIRMED", "PREPARING", "PACKED", "ORDER_READY", "PICKED_UP", "ON_THE_WAY", "DELIVERED")
+    status_code = stages[min(elapsed_seconds // 60, len(stages) - 1)]
+    if order.status in ("CANCELLED", "DELIVERED"):
+        status_code = order.status
+    return {"order_id": order_id, "simulated": True, "status": status_code}

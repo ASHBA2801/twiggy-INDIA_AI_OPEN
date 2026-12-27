@@ -249,7 +249,14 @@ export function GenieProvider({ children }: { children: ReactNode }) {
       });
       setIsSending(true);
       try {
-        const res = await apiFetch<GenieResponseDto>("/api/customer/genie/chat", {
+        const res = await apiFetch<GenieResponseDto>("/api/customer/genie/chat/stream", {
+          onDelta: (delta) => setMessages((prev) => {
+            const last = prev[prev.length - 1];
+            if (last?.id === "streaming") {
+              return [...prev.slice(0, -1), { ...last, content: last.content + delta }];
+            }
+            return [...prev, { id: "streaming", role: "assistant", content: delta, toolUsed: "none" }];
+          }),
           method: "POST",
           token,
           body: JSON.stringify({
@@ -281,6 +288,7 @@ export function GenieProvider({ children }: { children: ReactNode }) {
           reviewSubmitted: res.review_submitted ?? false,
         };
         setMessages((prev) => {
+          prev = prev.filter((message) => message.id !== "streaming");
           const updatedPrev: GenieChatMessage[] =
             res.resolved_action_id && res.resolved_action_status
               ? prev.map((m) =>
@@ -310,7 +318,7 @@ export function GenieProvider({ children }: { children: ReactNode }) {
       } catch (err) {
         setMessages((prev) => {
           const next: GenieChatMessage[] = [
-            ...prev,
+            ...prev.filter((message) => message.id !== "streaming"),
             {
               id: `e-${Date.now()}`,
               role: "assistant",

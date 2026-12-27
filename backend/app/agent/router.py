@@ -642,6 +642,23 @@ def genie_chat(
     lower = text.lower()
     uid = str(user.id)
 
+    # Never substitute another kitchen for an explicit numbered catalog name.
+    named = re.search(r"\border from ([a-z]+(?: [a-z]+){0,3} [0-9]{1,3})\b", lower)
+    if named:
+        from app.database.db import get_connection
+
+        _ensure_mcp_allowed(user, "search_restaurants")
+        with get_connection() as conn:
+            match = conn.execute(
+                "SELECT id FROM restaurants WHERE LOWER(name) = ? AND is_open = 1",
+                (named.group(1),),
+            ).fetchone()
+        if not match:
+            return GenieChatResponse(
+                reply="I couldn't find that open restaurant. Could you confirm the name or choose another kitchen?",
+                tool_used="search_restaurants",
+            )
+
     # 0. Explicit memory reset command
     if is_memory_reset_intent(text):
         _ensure_mcp_allowed(user, "search_restaurants")
@@ -1505,3 +1522,20 @@ def genie_chat(
         fallback_triggered=fallback_triggered,
         remembered_preferences=remembered_labels,
     )
+
+@router.post("/chat/stream")
+def stream_genie_chat(
+    payload: GenieChatRequest,
+    user: AuthenticatedUser = Depends(require_permission(Permission.CUSTOMER_USE_GENIE)),
+):
+    from fastapi.responses import StreamingResponse
+
+    response = genie_chat(payload, user)
+
+    def events():
+        for offset in range(0, len(response.reply), 24):
+            yield json.dumps({"delta": response.reply[offset:offset + 24]}) + "\n"
+        yield json.dumps({"result": response.model_dump(mode="json")}) + "\n"
+
+    return StreamingResponse(events(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
