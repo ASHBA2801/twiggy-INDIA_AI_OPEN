@@ -136,19 +136,26 @@ function DishRecommendationCard({
         <span>{dish.spice_level}</span>
       </div>
 
-      {dish.has_allergen_warning && dish.matched_allergens.length > 0 && (
+      {(dish.has_allergen_warning && dish.matched_allergens.length > 0) && (
         <div className="genie-dish-allergen">
           Allergen warning: {dish.matched_allergens.join(", ")}
+        </div>
+      )}
+      {dish.ingredient_data_complete === false && (
+        <div className="genie-dish-allergen">
+          Incomplete ingredient data — cannot guarantee allergy-safe.
         </div>
       )}
 
       <div className="genie-dish-footer">
         <div className="genie-dish-reasons">
-          {dish.match_reasons.slice(0, 2).map((reason) => (
-            <span key={reason} className="genie-match-pill">
-              {reason}
-            </span>
-          ))}
+          {(dish.why_it_fits && dish.why_it_fits.length > 0 ? dish.why_it_fits : dish.match_reasons)
+            .slice(0, 2)
+            .map((reason) => (
+              <span key={reason} className="genie-match-pill">
+                {reason}
+              </span>
+            ))}
         </div>
         <button
           type="button"

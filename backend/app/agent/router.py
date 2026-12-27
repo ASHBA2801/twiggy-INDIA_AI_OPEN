@@ -37,6 +37,7 @@ from app.agent.action_service import (
     propose_cancel_order,
     propose_clear_cart,
     propose_manage_cart_options,
+    propose_meal_schedule_from_text,
     propose_place_cart_order,
     propose_reorder_past_order,
     propose_report_order_issue,
@@ -857,6 +858,82 @@ def genie_chat(
             remembered_preferences=format_remembered_preferences(memory),
         )
 
+    # 2b-sched. Recurring meal schedule creation, listing & management
+    if any(
+        k in lower
+        for k in (
+            "my schedules",
+            "show schedules",
+            "recurring meals",
+            "list schedules",
+            "meal schedules",
+        )
+    ):
+        from app.modules.schedules.service import list_meal_schedules
+        scheds = list_meal_schedules(uid)
+        memory = load_genie_memory(uid)
+        if not scheds:
+            reply_txt = "You have no recurring meal schedules yet. Try saying: 'Order a high-protein vegetarian breakfast every weekday at 8 AM under ₹250' or open Schedules."
+        else:
+            lines = [f"{s.id} ({s.status}): {s.title} · {s.schedule_kind} {s.time_of_day} ({s.time_semantics})" for s in scheds[:5]]
+            reply_txt = "Here are your recurring meal schedules:\n" + "\n".join(lines)
+        append_genie_conversation_turn(uid, text, reply_txt, [])
+        return GenieChatResponse(
+            reply=reply_txt,
+            tool_used="list_meal_schedules",
+            action_cards=[
+                GenieActionCard(
+                    type="schedule",
+                    id=s.id,
+                    title=s.title,
+                    subtitle=f"{s.schedule_kind} · {s.time_of_day} · Next: {s.next_run_at or 'Paused'}",
+                    meta=s.status,
+                    href="/schedules",
+                )
+                for s in scheds[:4]
+            ] or [GenieActionCard(type="schedule", id="schedules", title="Open Meal Schedules", subtitle="Create & manage recurring orders", href="/schedules")],
+            remembered_preferences=format_remembered_preferences(memory),
+        )
+
+    if any(k in lower for k in ("every weekday", "every day", "daily at", "weekdays at", "weekends at", "schedule a meal", "recurring order", "repeat every")):
+        memory = load_genie_memory(uid)
+        proposal = propose_meal_schedule_from_text(user_id=uid, text=text, memory=memory)
+        append_genie_conversation_turn(uid, text, proposal.reply, [])
+        return GenieChatResponse(
+            reply=proposal.reply,
+            tool_used=proposal.tool_used,
+            requires_confirmation=proposal.requires_confirmation,
+            pending_action=proposal.pending_action,
+            action_cards=[GenieActionCard(**c) for c in proposal.action_cards],
+            follow_up_suggestions=proposal.follow_up_suggestions,
+            remembered_preferences=format_remembered_preferences(memory),
+        )
+
+    # 2b-wellness. Optional delivery partner break, hydration & refreshment suggestions
+    if user.account_type.value == "DELIVERY_PARTNER" and any(
+        k in lower for k in ("break", "hydration", "water", "refreshment", "rest", "fatigue", "tired")
+    ):
+        from app.modules.delivery_partners.wellness_service import get_delivery_wellness_recommendations
+        rec = get_delivery_wellness_recommendations(uid)
+        memory = load_genie_memory(uid)
+        top_msg = " ".join(f"{s['title']}: {s['detail']}" for s in rec["suggestions"][:2])
+        reply_txt = f"{top_msg} (Advisory only — never alters your availability.)"
+        append_genie_conversation_turn(uid, text, reply_txt, [])
+        return GenieChatResponse(
+            reply=reply_txt,
+            tool_used="delivery_wellness_recommendations",
+            action_cards=[
+                GenieActionCard(
+                    type="wellness",
+                    id="delivery-dashboard",
+                    title="View Break & Hydration Card",
+                    subtitle="Manage opt-in consent & manual inputs",
+                    href="/delivery/dashboard",
+                )
+            ],
+            remembered_preferences=format_remembered_preferences(memory),
+        )
+
     # 2c. Report order issue / refund / replacement support ticket (permission-gated)
     if any(
         k in lower
@@ -868,6 +945,8 @@ def genie_chat(
             "missing item",
             "damaged packaging",
             "wrong order",
+            "unsafe food",
+            "food poisoning",
             "file a complaint",
         )
     ):

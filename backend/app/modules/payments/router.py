@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -14,6 +16,7 @@ from app.modules.payments.service import (
     get_razorpay_config,
     list_user_payment_transactions,
     mark_razorpay_payment_failed,
+    reconcile_razorpay_payment,
     verify_razorpay_payment,
 )
 
@@ -25,6 +28,7 @@ class CreateRazorpayOrderRequest(BaseModel):
 
     address_id: str = Field(min_length=1, max_length=120)
     item_allergen_notes: dict[str, str] | None = None
+    idempotency_key: str | None = Field(default=None, max_length=120)
 
 
 class VerifyRazorpayPaymentRequest(BaseModel):
@@ -34,6 +38,8 @@ class VerifyRazorpayPaymentRequest(BaseModel):
     razorpay_payment_id: str | None = Field(default=None, max_length=120)
     razorpay_signature: str | None = Field(default=None, max_length=256)
     instrument: str = Field(default="UPI", max_length=32)
+    expected_amount_paise: int | None = Field(default=None, gt=0)
+    expected_currency: str | None = Field(default=None, max_length=8)
 
 
 class FailRazorpayPaymentRequest(BaseModel):
@@ -42,6 +48,12 @@ class FailRazorpayPaymentRequest(BaseModel):
     razorpay_order_id: str = Field(min_length=4, max_length=120)
     reason: str = Field(default="Payment cancelled by customer", max_length=300)
     cancelled: bool = False
+
+
+class ReconcileRazorpayPaymentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["RETRY_FULFILLMENT", "MARK_REFUND_PENDING"] = "RETRY_FULFILLMENT"
 
 
 class VerifyRazorpayPaymentResponse(BaseModel):
@@ -65,6 +77,7 @@ def razorpay_create_order(
         user_id=str(user.id),
         address_id=payload.address_id,
         item_allergen_notes=payload.item_allergen_notes,
+        idempotency_key=payload.idempotency_key,
     )
 
 
@@ -79,6 +92,8 @@ def razorpay_verify_payment(
         razorpay_payment_id=payload.razorpay_payment_id,
         razorpay_signature=payload.razorpay_signature,
         instrument=payload.instrument,
+        expected_amount_paise=payload.expected_amount_paise,
+        expected_currency=payload.expected_currency,
     )
     return VerifyRazorpayPaymentResponse(transaction=tx, order=order)
 
@@ -93,6 +108,19 @@ def razorpay_fail_payment(
         razorpay_order_id=payload.razorpay_order_id,
         reason=payload.reason,
         cancelled=payload.cancelled,
+    )
+
+
+@router.post("/{razorpay_order_id}/reconcile")
+def razorpay_reconcile_payment(
+    razorpay_order_id: str,
+    payload: ReconcileRazorpayPaymentRequest,
+    user: AuthenticatedUser = Depends(require_permission(Permission.CUSTOMER_PLACE_ORDER)),
+) -> dict:
+    return reconcile_razorpay_payment(
+        user_id=str(user.id),
+        razorpay_order_id=razorpay_order_id,
+        action=payload.action,
     )
 
 

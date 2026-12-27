@@ -6,6 +6,7 @@ import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/hooks/use-auth";
 import type { DeliveryAvailabilityStatus, DeliveryDashboardResponse } from "@/types/delivery";
 import { NavigationIcon } from "@/components/customer/icons";
+import { DeliveryWellnessCard } from "@/components/delivery/delivery-wellness-card";
 
 export default function DeliveryDashboardPage() {
   const { token } = useAuth();
@@ -257,6 +258,8 @@ export default function DeliveryDashboardPage() {
           </div>
         </section>
       </div>
+
+      <DeliveryWellnessCard />
     </div>
   );
 }

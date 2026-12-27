@@ -233,6 +233,9 @@ export interface GenieDishRecommendation {
   image_url?: string;
   has_allergen_warning: boolean;
   matched_allergens: string[];
+  ingredient_data_complete?: boolean;
+  safety_warnings?: string[];
+  why_it_fits?: string[];
   score: number;
   match_reasons: string[];
   href: string;
@@ -404,12 +407,24 @@ export interface McpAgentChatResponse {
 export type SupportIssueCategory =
   | "FOOD_QUALITY"
   | "MISSING_ITEM"
+  | "MISSING_ORDER"
+  | "CANCELLED_ORDER"
   | "DAMAGED_PACKAGING"
   | "WRONG_ORDER"
   | "LATE_DELIVERY"
+  | "UNSAFE_FOOD"
+  | "RESTAURANT_BEHAVIOUR"
+  | "DELIVERY_PARTNER_BEHAVIOUR"
   | "OTHER";
 
-export type SupportResolutionType = "REFUND" | "REPLACEMENT" | "QUALITY_AUDIT";
+export type SupportResolutionType =
+  | "REFUND"
+  | "PARTIAL_REFUND"
+  | "RETURN"
+  | "REPLACEMENT"
+  | "QUALITY_AUDIT"
+  | "FORMAL_WARNING"
+  | "LEGAL_REVIEW";
 export type SupportTicketStatus = "OPEN" | "IN_REVIEW" | "RESOLVED";
 
 export interface SupportTicketTimelineStep {
@@ -422,7 +437,7 @@ export interface SupportTicketTimelineStep {
 
 export interface SupportTicketEvent {
   id: string;
-  actor_type: "CUSTOMER" | "RESTAURANT" | "SYSTEM";
+  actor_type: "CUSTOMER" | "RESTAURANT" | "SYSTEM" | "AGENT" | "MANAGER";
   actor_label: string;
   event_type: "CREATED" | "STATUS_CHANGED" | "MESSAGE" | "RESOLVED";
   message: string;
@@ -442,11 +457,133 @@ export interface SupportTicket {
   description: string;
   status: SupportTicketStatus;
   resolution_note: string;
+  conversation_id?: string | null;
+  conversation_summary?: string;
+  evidence?: Record<string, unknown>;
   timeline: SupportTicketTimelineStep[];
   events: SupportTicketEvent[];
   created_at: string;
   updated_at: string;
   resolved_at: string | null;
+}
+
+export type ScheduleKind = "ONE_TIME" | "DAILY" | "WEEKDAYS" | "WEEKENDS" | "WEEKLY";
+export type ScheduleStatus = "ACTIVE" | "PAUSED" | "CANCELLED" | "EXPIRED";
+export type ScheduleTimeSemantics = "PLACEMENT" | "DELIVERY";
+export type ScheduleExecutionMode = "CART_APPROVAL" | "UNATTENDED_AUTO";
+
+export interface MealScheduleRun {
+  id: string;
+  schedule_id: string;
+  occurrence_key: string;
+  scheduled_for: string;
+  status: string;
+  attempt_count: number;
+  max_attempts: number;
+  next_retry_at: string | null;
+  order_id: string | null;
+  pending_action_id: string | null;
+  reason: string;
+  snapshot: Record<string, unknown>;
+  started_at: string;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MealSchedule {
+  id: string;
+  user_id: string;
+  title: string;
+  status: ScheduleStatus;
+  restaurant_id: string;
+  restaurant_name: string;
+  items: Array<{ menu_item_id: string; quantity: number; allergen_note?: string }>;
+  address_id: string;
+  address_summary: string;
+  schedule_kind: ScheduleKind;
+  days_of_week: number[];
+  time_of_day: string;
+  time_semantics: ScheduleTimeSemantics;
+  timezone: string;
+  next_run_at: string | null;
+  skip_next_occurrence: boolean;
+  execution_mode: ScheduleExecutionMode;
+  spending_limit_rupees: number;
+  permitted_substitutions: string[];
+  expires_at: string | null;
+  payment_method: string;
+  dietary_constraints: Record<string, unknown>;
+  confirmed_at: string;
+  created_at: string;
+  updated_at: string;
+  last_run: MealScheduleRun | null;
+}
+
+export interface MealSchedulePreview {
+  title: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  restaurant_is_open: boolean;
+  items: Array<{
+    menu_item_id: string;
+    name: string;
+    quantity: number;
+    unit_price: number;
+    line_total: number;
+    is_veg: boolean;
+    protein_g: number;
+    calories: number;
+    is_available: boolean;
+    ingredient_data_complete: boolean;
+    matched_allergens: string[];
+    safety_warnings: string[];
+  }>;
+  address_id: string;
+  address_summary: string;
+  schedule_kind: ScheduleKind;
+  days_of_week: number[];
+  time_of_day: string;
+  time_semantics: ScheduleTimeSemantics;
+  timezone: string;
+  estimated_delivery_mins: number;
+  next_run_at: string;
+  next_target_time: string;
+  execution_mode: ScheduleExecutionMode;
+  spending_limit_rupees: number;
+  expires_at: string | null;
+  payment_method: string;
+  payment_requires_interaction: boolean;
+  is_simulated_payment: boolean;
+  bill: Record<string, number>;
+  safety_warnings: string[];
+  blocking_issues: string[];
+  can_activate: boolean;
+  requires_explicit_confirmation: boolean;
+}
+
+export interface RefundTransaction {
+  id: string;
+  order_id: string;
+  ticket_id: string | null;
+  user_id: string;
+  payment_transaction_id: string | null;
+  refund_type: "FULL" | "PARTIAL" | "RECONCILIATION";
+  amount_paise: number;
+  amount_rupees: number;
+  currency: string;
+  destination: string;
+  is_simulated: boolean;
+  provider_mode: string;
+  status: string;
+  status_label: string;
+  idempotency_key: string;
+  provider_refund_id: string | null;
+  failure_reason: string;
+  attempt_count: number;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
 }
 
 export interface CreateSupportTicketInput {

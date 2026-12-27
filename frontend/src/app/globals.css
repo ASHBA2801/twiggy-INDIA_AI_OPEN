@@ -7587,6 +7587,7 @@ textarea:focus-visible {
   .restaurant-modal-backdrop {
     align-items: flex-end;
     padding: 0;
+    z-index: 120;
   }
 
   .restaurant-modal-panel,

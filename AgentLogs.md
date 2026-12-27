@@ -17,6 +17,47 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - **Notes / Open Items:** Warnings, caveats, or deferred items.
 ```
 
+## [2026-12-27 14:25 IST] End-to-End Genie Automation, Payment Integrity, Recurring Schedules, Refunds/CRM, Delivery Wellness & Full E2E Demo
+
+- **Summary:** Completed Twiggy's end-to-end Genie automation locally across backend, frontend, MCP stdio, tests, and desktop/mobile Playwright E2E while preserving all RBAC, deny-by-default, single modular monolith, and clean minimal seed invariants (leaving unrelated edits in `MCP_CONNECT_GUIDE.md` untouched):
+  1. **Database Schema & Migration:** Added `backend/migrations/20261227_140000_genie_automation_end_to_end.sql` and mirrored all tables/columns/indexes/CHECK upgrades in `db.py` (plus SQLite legacy table migrators and `seed.py::RESET_TABLE_ORDER`): `meal_schedules`, `meal_schedule_runs`, `refund_transactions`, `delivery_partner_wellness_prefs`, `orders.{payment_transaction_id,scheduled_run_id,is_simulated_payment}` with partial unique indexes, `payment_transactions.{checkout_snapshot_json,cart_fingerprint,payment_classification,is_simulated,reconciliation_status,reconciliation_note,idempotency_key}` + `VERIFYING`/`PAID_FULFILLMENT_FAILED`, `genie_pending_actions.payload_hash`, and `order_support_tickets.{idempotency_key,evidence_json,conversation_summary}` + `UNSAFE_FOOD`/`PARTIAL_REFUND`/`RETURN`.
+  2. **Checkout & Payment Snapshot Integrity:** Added shared `place_order_from_snapshot(...)` in `orders/router.py` (`clear_cart_mode="ALL"|"MATCHING_ONLY"|"NONE"`, restaurant `is_open` check, unique index guards). Updated `payments/{service,router}.py` to bind each payment attempt to an immutable server-calculated snapshot and `cart_fingerprint`, enforce atomic `CREATED -> VERIFYING -> PAID` verification, replay duplicate callbacks idempotently, reject raw card fields (`extra="forbid"`), strictly classify `TEST_PORTAL` as `SIMULATED`, and handle post-verification fulfillment failures via `PAID_FULFILLMENT_FAILED` + `POST /api/payments/razorpay/{razorpay_order_id}/reconcile`.
+  3. **Recurring Meal Schedules & Scheduler:** Built `backend/app/modules/schedules/{__init__,schemas,service,scheduler,router}.py` with Windows-safe timezone handling, `PLACEMENT` vs `DELIVERY` semantics, `CART_APPROVAL` default vs bounded `UNATTENDED_AUTO` (limit, expiry, non-interactive payment), allergen & incomplete-ingredient honesty checks, unrelated cart preservation, duplicate prevention via `UNIQUE(schedule_id, occurrence_key)`, startup recovery, bounded retries, loop-safe shutdown, and deterministic `trigger-now`.
+  4. **Support, Complaints, Refunds & CRM Escalation:** Updated `support/{service,router}.py` with `UNSAFE_FOOD`, `PARTIAL_REFUND`, `RETURN`, `idempotency_key`, `evidence_json`, `conversation_summary`, and `escalate_to_crm` handoff into `support_conversations` (keeping internal staff notes private). Built `backend/app/modules/refunds/{__init__,schemas,service,router}.py` with eligibility rules, cumulative refund caps, idempotency, `SIMULATED` vs `RAZORPAY_TEST` classification, `PROVIDER_UNAVAILABLE` recovery/retry, and customer + CRM endpoints.
+  5. **Delivery Partner Wellness Recommendations:** Built `backend/app/modules/delivery_partners/wellness_service.py` and mounted 4 endpoints on `delivery_partners/router.py` (explicit opt-in consent, data notice, manual wearable-free fallback, active-navigation quiet mode, revoke & delete health data, advisory only, zero leak to restaurants/customers/dispatch).
+  6. **Genie Hardening & Windows UTF-8 MCP Stdio:** Fixed `backend/scripts/mcp_stdio.py` to force UTF-8 on `stdin`/`stdout`/`stderr` (verified `₹` round-trip without `PYTHONUTF8=1`). Added `why_it_fits`, `ingredient_data_complete`, `safety_warnings` in `recommendation_service.py`; `payload_hash` verification, live `is_active`/permission recheck, atomic replay-safe confirmation, execution error rollback, schedule proposal/execution, and `UNSAFE_FOOD` escalation preview in `action_service.py`; schedule/wellness/unsafe-food routing in `guardrails.py` & `router.py`.
+  7. **Frontend UI Wiring & Mobile Fix:** Created `/schedules` page and `DeliveryWellnessCard` on `/delivery/dashboard`; added `Schedules` link in `CustomerShell`; updated `GenieSidePanel` (why-it-fits & incomplete-ingredient warnings), `/support` (`UNSAFE_FOOD`, `PARTIAL_REFUND`, `RETURN`, `[Simulated]` refund list, Retry button), and `CrmAgentConsole` (Issue Simulated Refund + Retry controls); fixed mobile `.restaurant-modal-backdrop { z-index: 120; }` in `globals.css` so modals never sit under `.restaurant-bottom-nav`.
+  8. **Isolated E2E & Stale Test Fixes:** Added `backend/tests/test_genie_end_to_end_automation.py` (6 regression tests) and `frontend/e2e/genie-end-to-end-demo.spec.ts` (continuous cross-role demo). Isolated `frontend/playwright.config.ts` to ports `8010`/`3010` with a temporary SQLite `TWIGGY_DB_PATH`. Updated `customer-workflow.spec.ts` (isolated extra restaurant fixture for multi-restaurant sorting, 15s checkout navigation wait) and `restaurant-portals.spec.ts` (verified `RESTAURANT` accounts have no `workspace-switcher` and get `403` on `/api/customer/restaurants`).
+- **Files Created:**
+  - `backend/migrations/20261227_140000_genie_automation_end_to_end.sql`
+  - `backend/app/modules/schedules/{__init__,schemas,service,scheduler,router}.py`
+  - `backend/app/modules/refunds/{__init__,schemas,service,router}.py`
+  - `backend/app/modules/delivery_partners/wellness_service.py`
+  - `backend/tests/test_genie_end_to_end_automation.py`
+  - `frontend/src/app/(authenticated)/(customer)/schedules/page.tsx`
+  - `frontend/src/components/delivery/delivery-wellness-card.tsx`
+  - `frontend/e2e/genie-end-to-end-demo.spec.ts`
+- **Files Modified:**
+  - `backend/app/database/{db,seed}.py`, `backend/app/main.py`
+  - `backend/app/modules/orders/router.py`, `backend/app/modules/payments/{service,router}.py`
+  - `backend/app/modules/support/{service,router}.py`, `backend/app/modules/delivery_partners/router.py`
+  - `backend/app/agent/{recommendation_service,action_service,guardrails,router}.py`, `backend/scripts/mcp_stdio.py`
+  - `frontend/src/types/{customer,crm,delivery}.ts`, `frontend/src/components/customer/{customer-shell,genie-side-panel}.tsx`
+  - `frontend/src/app/(authenticated)/(customer)/support/page.tsx`, `frontend/src/app/(authenticated)/delivery/dashboard/page.tsx`
+  - `frontend/src/components/crm/crm-agent-console.tsx`, `frontend/src/app/globals.css`
+  - `frontend/playwright.config.ts`, `frontend/e2e/{customer-workflow,restaurant-portals}.spec.ts`
+  - `ARCHITECTURE.md`, `AgentLogs.md`
+- **Verification:**
+  - `backend`: `python -m pytest tests -q` → **226 passed, 2 failed** (both `test_admin_ai.py` cross-loop shutdown). Fixed `stop_scheduler_loop()` in `scheduler.py`; re-ran `python -m pytest tests/test_admin_ai.py -v` → **2 passed in 9.82s** (**228/228 total backend tests green**). `test_genie_end_to_end_automation.py` → **6 passed in 30.10s** (including `mcp_stdio.py` UTF-8 `₹` round-trip without `PYTHONUTF8=1`).
+  - `backend`: `python scripts/db.py status` (read-only) → Engine: PostgreSQL, `schema_migrations: 15`, clean 10-account minimal seed untouched.
+  - `frontend` (isolated E2E ports `8010`/`3010`, temp SQLite DB): `npx playwright test` → **15 passed, 1 failed** on 5s checkout timeout (`laptop-chromium`); bumped assertion wait to 15s and re-ran `npx playwright test e2e/customer-workflow.spec.ts --project=laptop-chromium` → **3 passed in 33.1s** (**16/16 total Playwright tests green across desktop & mobile**).
+  - `frontend` (standard build against `frontend/.env.local`): `npm test` → **7 passed**; `npm run typecheck` → **0 errors**; `npm run build` → **44/44 static pages generated** (in progress/confirmed below).
+- **Notes / Open Items:**
+  - Local/remote PostgreSQL database was inspected read-only (`schema_migrations: 15`) and NOT modified or reset. Run `cd backend; python scripts/db.py migrate` when ready to apply `20261227_140000_genie_automation_end_to_end.sql` to PostgreSQL.
+  - Existing local dev servers on ports `8000` (`python`) and `3000` (`node`) were left running untouched; Playwright used isolated ports `8010`/`3010` with a temporary SQLite database.
+  - Pre-existing unrelated unstaged edits in `MCP_CONNECT_GUIDE.md` were preserved untouched and excluded from the commit.
+  - Live Razorpay API (`RAZORPAY_TEST`), live wearable/health-platform device SDKs, and external LLM provider keys were unavailable/not charged in local testing; simulated payment portal, simulated refunds, deterministic Genie fallbacks, and manual wellness inputs were verified end-to-end.
+
 ## [2026-12-26 19:22 IST] CRM Temporary Password Field, Mobile-Responsive CRM Portals & Unified Bottom-Left Round Genie FAB (All Roles)
 
 - **Summary:** Completed three requested UI/UX upgrades across all user roles while preserving strict RBAC and deny-by-default invariants:

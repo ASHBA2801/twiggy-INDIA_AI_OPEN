@@ -146,6 +146,9 @@ class GenieDishRecommendation(BaseModel):
     image_url: str = ""
     has_allergen_warning: bool = False
     matched_allergens: list[str] = Field(default_factory=list)
+    ingredient_data_complete: bool = True
+    safety_warnings: list[str] = Field(default_factory=list)
+    why_it_fits: list[str] = Field(default_factory=list)
     score: float
     match_reasons: list[str] = Field(default_factory=list)
     href: str
@@ -1155,34 +1158,47 @@ def recommend_food(
     else:
         scored.sort(key=lambda x: (-x[1], -x[0]["rating"]))
 
-    top_dishes = [
-        GenieDishRecommendation(
-            dish_id=c["dish_id"],
-            dish_name=c["dish_name"],
-            category=c["category"],
-            restaurant_id=c["restaurant_id"],
-            restaurant_name=c["restaurant_name"],
-            restaurant_locality=c["restaurant_locality"],
-            price=c["price"],
-            is_veg=c["is_veg"],
-            is_bestseller=c["is_bestseller"],
-            spice_level=c["spice_level"],
-            calories=c["calories"],
-            protein_g=c["protein_g"],
-            rating=c["rating"],
-            delivery_time_mins=c["delivery_time_mins"],
-            distance_km=c["distance_km"],
-            dietary_tags=c["dietary_tags"],
-            available_stock=c["available_stock"],
-            image_url=c.get("image_url", ""),
-            has_allergen_warning=c["has_allergen_warning"],
-            matched_allergens=c["matched_allergens"],
-            score=sc,
-            match_reasons=reasons,
-            href=f"/restaurants/{c['restaurant_id']}",
+    top_dishes = []
+    for c, sc, reasons in scored[:limit]:
+        ing_complete = bool(c.get("ingredients"))
+        safety_warns: list[str] = []
+        if not ing_complete:
+            safety_warns.append("Ingredient data incomplete — cannot be guaranteed allergy-safe.")
+        if c["has_allergen_warning"] and c["matched_allergens"]:
+            safety_warns.append(f"Allergen conflict: {', '.join(c['matched_allergens'])}.")
+        why_fits = list(reasons)
+        if not why_fits:
+            why_fits.append(f"In stock ({c['available_stock']} left) · ₹{c['price']}")
+        top_dishes.append(
+            GenieDishRecommendation(
+                dish_id=c["dish_id"],
+                dish_name=c["dish_name"],
+                category=c["category"],
+                restaurant_id=c["restaurant_id"],
+                restaurant_name=c["restaurant_name"],
+                restaurant_locality=c["restaurant_locality"],
+                price=c["price"],
+                is_veg=c["is_veg"],
+                is_bestseller=c["is_bestseller"],
+                spice_level=c["spice_level"],
+                calories=c["calories"],
+                protein_g=c["protein_g"],
+                rating=c["rating"],
+                delivery_time_mins=c["delivery_time_mins"],
+                distance_km=c["distance_km"],
+                dietary_tags=c["dietary_tags"],
+                available_stock=c["available_stock"],
+                image_url=c.get("image_url", ""),
+                has_allergen_warning=c["has_allergen_warning"],
+                matched_allergens=c["matched_allergens"],
+                ingredient_data_complete=ing_complete,
+                safety_warnings=safety_warns,
+                why_it_fits=why_fits,
+                score=sc,
+                match_reasons=reasons,
+                href=f"/restaurants/{c['restaurant_id']}",
+            )
         )
-        for c, sc, reasons in scored[:limit]
-    ]
 
     # Collect top distinct restaurants from the matched dishes
     rest_seen: set[str] = set()

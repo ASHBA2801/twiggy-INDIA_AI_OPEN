@@ -32,6 +32,10 @@ class CreateSupportTicketRequest(BaseModel):
     requested_resolution: SupportResolutionType
     subject: str = Field(default="", max_length=120)
     description: str = Field(min_length=5, max_length=800)
+    idempotency_key: str | None = Field(default=None, max_length=120)
+    evidence: dict | None = None
+    conversation_summary: str = Field(default="", max_length=1000)
+    escalate_to_crm: bool = False
 
 
 class AddTicketMessageRequest(BaseModel):
@@ -90,6 +94,10 @@ def create_my_support_ticket(
         requested_resolution=payload.requested_resolution,
         subject=payload.subject,
         description=payload.description,
+        idempotency_key=payload.idempotency_key,
+        evidence=payload.evidence,
+        conversation_summary=payload.conversation_summary,
+        escalate_to_crm=payload.escalate_to_crm,
     )
 
 

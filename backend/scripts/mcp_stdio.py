@@ -16,11 +16,39 @@ All diagnostics go to stderr; stdout carries ONLY JSON-RPC 2.0 messages.
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import sys
 from pathlib import Path
 from typing import Any
+
+
+def _ensure_utf8_stdio() -> None:
+    """Force UTF-8 on stdin/stdout/stderr so symbols like '₹' round-trip cleanly on Windows."""
+    for name in ("stdin", "stdout", "stderr"):
+        stream = getattr(sys, name, None)
+        if stream is None:
+            continue
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+                continue
+            except Exception:
+                pass
+        buf = getattr(stream, "buffer", None)
+        if buf is not None:
+            try:
+                if name == "stdin":
+                    setattr(sys, name, io.TextIOWrapper(buf, encoding="utf-8", errors="replace", line_buffering=True))
+                else:
+                    setattr(sys, name, io.TextIOWrapper(buf, encoding="utf-8", errors="replace", line_buffering=True))
+            except Exception:
+                pass
+
+
+_ensure_utf8_stdio()
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
@@ -74,6 +102,7 @@ def _forward_remote(
 
 
 def main() -> int:
+    _ensure_utf8_stdio()
     parser = argparse.ArgumentParser(description="Twiggy Customer MCP stdio bridge")
     parser.add_argument(
         "--token",

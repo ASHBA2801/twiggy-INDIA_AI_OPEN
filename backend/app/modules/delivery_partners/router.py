@@ -38,6 +38,13 @@ from app.modules.delivery_partners.maps_service import (
     evaluate_multi_order_batch,
     maps_sdk_configured,
 )
+from app.modules.delivery_partners.wellness_service import (
+    WellnessPreferencesUpdate,
+    delete_wellness_health_data,
+    get_delivery_wellness_recommendations,
+    get_wellness_preferences,
+    update_wellness_preferences,
+)
 from app.modules.restaurants.portal_service import get_ist_business_date
 from app.modules.restaurants.qr import verify_pickup_qr_scan
 
@@ -1055,3 +1062,36 @@ async def delivery_location_ws(
             )
     except WebSocketDisconnect:
         return
+
+
+# ---------------------------------------------------------------------------
+# Optional Break, Hydration & Refreshment Wellness Endpoints (Advisory Only)
+# ---------------------------------------------------------------------------
+
+@router.get("/wellness/recommendations")
+def api_delivery_wellness_recommendations(
+    user: AuthenticatedUser = Depends(require_permission(Permission.DELIVERY_VIEW_DASHBOARD)),
+) -> dict[str, Any]:
+    return get_delivery_wellness_recommendations(str(user.id))
+
+
+@router.get("/wellness/preferences")
+def api_get_delivery_wellness_preferences(
+    user: AuthenticatedUser = Depends(require_permission(Permission.DELIVERY_VIEW_DASHBOARD)),
+) -> dict[str, Any]:
+    return get_wellness_preferences(str(user.id))
+
+
+@router.patch("/wellness/preferences")
+def api_update_delivery_wellness_preferences(
+    payload: WellnessPreferencesUpdate,
+    user: AuthenticatedUser = Depends(require_permission(Permission.DELIVERY_VIEW_DASHBOARD)),
+) -> dict[str, Any]:
+    return update_wellness_preferences(str(user.id), payload)
+
+
+@router.delete("/wellness/health-data")
+def api_delete_delivery_wellness_health_data(
+    user: AuthenticatedUser = Depends(require_permission(Permission.DELIVERY_VIEW_DASHBOARD)),
+) -> dict[str, Any]:
+    return delete_wellness_health_data(str(user.id))

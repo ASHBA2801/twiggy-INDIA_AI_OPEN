@@ -121,6 +121,10 @@ class CustomerOrderResponse(BaseModel):
     package_tracking_live: bool = False
     delivery_partner_name: str | None = None
     delivery_vehicle: str | None = None
+    transaction_id: str = ""
+    payment_transaction_id: str | None = None
+    scheduled_run_id: str | None = None
+    is_simulated_payment: bool = True
     placed_at: str
     updated_at: str
 
@@ -185,9 +189,249 @@ def _serialize_order(row) -> CustomerOrderResponse:
         package_tracking_live=row["status"] in ("PICKED_UP", "ON_THE_WAY"),
         delivery_partner_name=row["delivery_partner_name"],
         delivery_vehicle=row["delivery_vehicle"],
+        transaction_id=str(row["transaction_id"] or ""),
+        payment_transaction_id=(
+            str(row["payment_transaction_id"])
+            if "payment_transaction_id" in row.keys() and row["payment_transaction_id"]
+            else None
+        ),
+        scheduled_run_id=(
+            str(row["scheduled_run_id"])
+            if "scheduled_run_id" in row.keys() and row["scheduled_run_id"]
+            else None
+        ),
+        is_simulated_payment=(
+            bool(row["is_simulated_payment"])
+            if "is_simulated_payment" in row.keys() and row["is_simulated_payment"] is not None
+            else True
+        ),
         placed_at=row["placed_at"],
         updated_at=row["updated_at"],
     )
+
+
+def place_order_from_snapshot(
+    *,
+    user_id: str,
+    restaurant_id: str,
+    address_id: str,
+    items_snapshot: list[dict],
+    bill: CartBillResponse,
+    coupon_code: str | None = None,
+    cooking_instructions: str = "",
+    opt_out_cutlery: bool = False,
+    payment_method: str = "UPI",
+    transaction_id_override: str | None = None,
+    payment_transaction_id: str | None = None,
+    scheduled_run_id: str | None = None,
+    is_simulated_payment: bool = True,
+    clear_cart_mode: str = "ALL",
+) -> CustomerOrderResponse:
+    """Authoritative shared checkout path for UI, Genie, Razorpay, MCP, and scheduled runs.
+
+    Re-checks restaurant availability, address ownership, and stock inside the DB transaction,
+    and relies on unique indexes on payment_transaction_id / scheduled_run_id to guarantee
+    at most one order per payment or scheduled occurrence.
+    """
+    if not items_snapshot or not restaurant_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Order snapshot is empty. Add items before placing an order.",
+        )
+
+    now = datetime.now(timezone.utc).isoformat()
+    order_id = f"TWG-{uuid4().hex[:8].upper()}"
+    transaction_id = (
+        transaction_id_override.strip()
+        if transaction_id_override and transaction_id_override.strip()
+        else generate_transaction_id(order_id, payment_method)
+    )
+    invoice_number = generate_invoice_number(order_id, now)
+
+    with get_connection() as conn:
+        # Guard against duplicate payment/scheduled run at application layer before inserting
+        if payment_transaction_id:
+            existing_pay = conn.execute(
+                "SELECT id FROM orders WHERE payment_transaction_id = ?",
+                (payment_transaction_id,),
+            ).fetchone()
+            if existing_pay is not None:
+                row = _fetch_order_row(str(existing_pay["id"]))
+                if row is not None:
+                    return _serialize_order(row)
+        if scheduled_run_id:
+            existing_run = conn.execute(
+                "SELECT id FROM orders WHERE scheduled_run_id = ?",
+                (scheduled_run_id,),
+            ).fetchone()
+            if existing_run is not None:
+                row = _fetch_order_row(str(existing_run["id"]))
+                if row is not None:
+                    return _serialize_order(row)
+
+        addr = conn.execute(
+            "SELECT * FROM customer_addresses WHERE id = ? AND user_id = ?",
+            (address_id, user_id),
+        ).fetchone()
+        if addr is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Selected delivery address not found.",
+            )
+
+        rest_row = conn.execute(
+            "SELECT lat, lng, delivery_time_mins, is_open, name FROM restaurants WHERE id = ?",
+            (restaurant_id,),
+        ).fetchone()
+        if rest_row is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Restaurant not found.",
+            )
+        if not bool(rest_row["is_open"]):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"{rest_row['name']} is currently closed and cannot accept new orders.",
+            )
+
+        rest_lat = float(rest_row["lat"])
+        rest_lng = float(rest_row["lng"])
+        dest_lat = float(addr["lat"])
+        dest_lng = float(addr["lng"])
+        route_est = estimate_route(rest_lat, rest_lng, dest_lat, dest_lng)
+        payout_amount = compute_partner_payout(bill.delivery_fee, route_est.distance_km)
+        est_delivery_mins = max(
+            int(rest_row["delivery_time_mins"]),
+            route_est.duration_mins + 14,
+        )
+
+        addr_snapshot = {
+            "label": addr["label"],
+            "line1": addr["line1"],
+            "landmark": addr["landmark"],
+            "area": addr["area"],
+            "city": addr["city"],
+            "pincode": addr["pincode"],
+            "lat": dest_lat,
+            "lng": dest_lng,
+        }
+        reserve_stock_on_order_placed(conn, items_snapshot, now)
+
+        try:
+            conn.execute(
+                """
+                INSERT INTO orders (
+                    id, user_id, restaurant_id, address_snapshot_json, items_snapshot_json,
+                    item_total, delivery_fee, platform_fee, tax_amount, discount_amount,
+                    tip_amount, grand_total, coupon_code, payment_method,
+                    transaction_id, payment_transaction_id, scheduled_run_id, is_simulated_payment,
+                    invoice_number, invoice_generated_at,
+                    cooking_instructions, opt_out_cutlery, status, assigned_partner_id,
+                    stock_state, dispatch_status, waitlist_reason, partner_payout_amount,
+                    estimated_delivery_mins, placed_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', NULL, 'RESERVED', 'WAITING_FOR_PARTNER', '', ?, ?, ?, ?)
+                """,
+                (
+                    order_id,
+                    user_id,
+                    restaurant_id,
+                    json.dumps(addr_snapshot),
+                    json.dumps(items_snapshot),
+                    bill.item_total,
+                    bill.delivery_fee,
+                    bill.platform_fee,
+                    bill.tax_amount,
+                    bill.discount_amount,
+                    bill.tip_amount,
+                    bill.grand_total,
+                    coupon_code,
+                    payment_method,
+                    transaction_id,
+                    payment_transaction_id,
+                    scheduled_run_id,
+                    1 if is_simulated_payment else 0,
+                    invoice_number,
+                    now,
+                    cooking_instructions,
+                    1 if opt_out_cutlery else 0,
+                    payout_amount,
+                    est_delivery_mins,
+                    now,
+                    now,
+                ),
+            )
+        except Exception as exc:
+            # Handle race against unique index for payment_transaction_id / scheduled_run_id
+            msg = str(exc).lower()
+            if "unique" in msg or "duplicate" in msg:
+                if payment_transaction_id:
+                    existing_pay = conn.execute(
+                        "SELECT id FROM orders WHERE payment_transaction_id = ?",
+                        (payment_transaction_id,),
+                    ).fetchone()
+                    if existing_pay is not None:
+                        row = _fetch_order_row(str(existing_pay["id"]))
+                        if row is not None:
+                            return _serialize_order(row)
+                if scheduled_run_id:
+                    existing_run = conn.execute(
+                        "SELECT id FROM orders WHERE scheduled_run_id = ?",
+                        (scheduled_run_id,),
+                    ).fetchone()
+                    if existing_run is not None:
+                        row = _fetch_order_row(str(existing_run["id"]))
+                        if row is not None:
+                            return _serialize_order(row)
+            raise
+
+        assign_partner_for_order(conn, order_id, now)
+
+        if clear_cart_mode == "ALL":
+            conn.execute("DELETE FROM cart_items WHERE user_id = ?", (user_id,))
+            conn.execute(
+                "UPDATE carts SET restaurant_id = NULL, coupon_code = NULL, tip_amount = 0, cooking_instructions = '', updated_at = ? WHERE user_id = ?",
+                (now, user_id),
+            )
+        elif clear_cart_mode == "MATCHING_ONLY":
+            cart_row = conn.execute(
+                "SELECT restaurant_id FROM carts WHERE user_id = ?", (user_id,)
+            ).fetchone()
+            if cart_row and str(cart_row["restaurant_id"] or "") == restaurant_id:
+                for snap_item in items_snapshot:
+                    mid = str(snap_item.get("menu_item_id") or "")
+                    qty = int(snap_item.get("quantity") or 0)
+                    if not mid or qty <= 0:
+                        continue
+                    cur = conn.execute(
+                        "SELECT quantity FROM cart_items WHERE user_id = ? AND menu_item_id = ?",
+                        (user_id, mid),
+                    ).fetchone()
+                    if cur is None:
+                        continue
+                    remaining = int(cur["quantity"] or 0) - qty
+                    if remaining <= 0:
+                        conn.execute(
+                            "DELETE FROM cart_items WHERE user_id = ? AND menu_item_id = ?",
+                            (user_id, mid),
+                        )
+                    else:
+                        conn.execute(
+                            "UPDATE cart_items SET quantity = ? WHERE user_id = ? AND menu_item_id = ?",
+                            (remaining, user_id, mid),
+                        )
+                left_cnt = conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM cart_items WHERE user_id = ?", (user_id,)
+                ).fetchone()
+                if left_cnt and int(left_cnt["cnt"] or 0) == 0:
+                    conn.execute(
+                        "UPDATE carts SET restaurant_id = NULL, coupon_code = NULL, tip_amount = 0, cooking_instructions = '', updated_at = ? WHERE user_id = ?",
+                        (now, user_id),
+                    )
+        # clear_cart_mode == "NONE" leaves unrelated cart completely untouched
+
+    invalidate_restaurant_cache(restaurant_id)
+    row = _fetch_order_row(order_id)
+    return _serialize_order(row)
 
 
 def place_order_for_user(
@@ -196,6 +440,9 @@ def place_order_for_user(
     payment_method: str = "UPI",
     item_allergen_notes: dict[str, str] | None = None,
     transaction_id_override: str | None = None,
+    payment_transaction_id: str | None = None,
+    scheduled_run_id: str | None = None,
+    is_simulated_payment: bool = True,
 ) -> CustomerOrderResponse:
     if item_allergen_notes:
         with get_connection() as conn:
@@ -212,102 +459,22 @@ def place_order_for_user(
             detail="Your cart is empty. Add items before placing an order.",
         )
 
-    now = datetime.now(timezone.utc).isoformat()
-    order_id = f"TWG-{uuid4().hex[:8].upper()}"
-    transaction_id = (
-        transaction_id_override.strip()
-        if transaction_id_override and transaction_id_override.strip()
-        else generate_transaction_id(order_id, payment_method)
+    return place_order_from_snapshot(
+        user_id=user_id,
+        restaurant_id=cart.restaurant_id,
+        address_id=address_id,
+        items_snapshot=[item.model_dump() for item in cart.items],
+        bill=cart.bill,
+        coupon_code=cart.coupon_code,
+        cooking_instructions=cart.cooking_instructions,
+        opt_out_cutlery=cart.opt_out_cutlery,
+        payment_method=payment_method,
+        transaction_id_override=transaction_id_override,
+        payment_transaction_id=payment_transaction_id,
+        scheduled_run_id=scheduled_run_id,
+        is_simulated_payment=is_simulated_payment,
+        clear_cart_mode="ALL",
     )
-    invoice_number = generate_invoice_number(order_id, now)
-
-    with get_connection() as conn:
-        addr = conn.execute(
-            "SELECT * FROM customer_addresses WHERE id = ? AND user_id = ?",
-            (address_id, user_id),
-        ).fetchone()
-        if addr is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Selected delivery address not found.",
-            )
-
-        rest_row = conn.execute(
-            "SELECT lat, lng, delivery_time_mins FROM restaurants WHERE id = ?",
-            (cart.restaurant_id,),
-        ).fetchone()
-        rest_lat = float(rest_row["lat"]) if rest_row else 12.9716
-        rest_lng = float(rest_row["lng"]) if rest_row else 77.6412
-        dest_lat = float(addr["lat"])
-        dest_lng = float(addr["lng"])
-        route_est = estimate_route(rest_lat, rest_lng, dest_lat, dest_lng)
-        payout_amount = compute_partner_payout(cart.bill.delivery_fee, route_est.distance_km)
-        est_delivery_mins = max(
-            int(rest_row["delivery_time_mins"]) if rest_row else 25,
-            route_est.duration_mins + 14,
-        )
-
-        addr_snapshot = {
-            "label": addr["label"],
-            "line1": addr["line1"],
-            "landmark": addr["landmark"],
-            "area": addr["area"],
-            "city": addr["city"],
-            "pincode": addr["pincode"],
-            "lat": dest_lat,
-            "lng": dest_lng,
-        }
-        items_snapshot = [item.model_dump() for item in cart.items]
-        reserve_stock_on_order_placed(conn, items_snapshot, now)
-
-        conn.execute(
-            """
-            INSERT INTO orders (
-                id, user_id, restaurant_id, address_snapshot_json, items_snapshot_json,
-                item_total, delivery_fee, platform_fee, tax_amount, discount_amount,
-                tip_amount, grand_total, coupon_code, payment_method,
-                transaction_id, invoice_number, invoice_generated_at,
-                cooking_instructions, opt_out_cutlery, status, assigned_partner_id,
-                stock_state, dispatch_status, waitlist_reason, partner_payout_amount,
-                estimated_delivery_mins, placed_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', NULL, 'RESERVED', 'WAITING_FOR_PARTNER', '', ?, ?, ?, ?)
-            """,
-            (
-                order_id,
-                user_id,
-                cart.restaurant_id,
-                json.dumps(addr_snapshot),
-                json.dumps(items_snapshot),
-                cart.bill.item_total,
-                cart.bill.delivery_fee,
-                cart.bill.platform_fee,
-                cart.bill.tax_amount,
-                cart.bill.discount_amount,
-                cart.bill.tip_amount,
-                cart.bill.grand_total,
-                cart.coupon_code,
-                payment_method,
-                transaction_id,
-                invoice_number,
-                now,
-                cart.cooking_instructions,
-                1 if cart.opt_out_cutlery else 0,
-                payout_amount,
-                est_delivery_mins,
-                now,
-                now,
-            ),
-        )
-        assign_partner_for_order(conn, order_id, now)
-        conn.execute("DELETE FROM cart_items WHERE user_id = ?", (user_id,))
-        conn.execute(
-            "UPDATE carts SET restaurant_id = NULL, coupon_code = NULL, tip_amount = 0, cooking_instructions = '', updated_at = ? WHERE user_id = ?",
-            (now, user_id),
-        )
-
-    invalidate_restaurant_cache(cart.restaurant_id)
-    row = _fetch_order_row(order_id)
-    return _serialize_order(row)
 
 
 def _build_route_polyline(

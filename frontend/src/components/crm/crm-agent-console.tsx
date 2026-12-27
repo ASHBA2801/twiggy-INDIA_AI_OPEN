@@ -13,6 +13,7 @@ import type {
   CrmFormalComplaint,
   CrmOrderTrackingDetail,
   CrmOrderTrackingItem,
+  CrmRefundTransaction,
   SupportConversation,
 } from "@/types/crm";
 import { CrmGeniePanel } from "./crm-genie-panel";
@@ -40,6 +41,9 @@ export function CrmAgentConsole() {
   const [scope, setScope] = useState<"all" | "mine" | "unassigned">("all");
   const [replyText, setReplyText] = useState("");
   const [isInternal, setIsInternal] = useState(false);
+  const [refundAmountRupees, setRefundAmountRupees] = useState("100");
+  const [refundBusy, setRefundBusy] = useState(false);
+  const [orderRefunds, setOrderRefunds] = useState<CrmRefundTransaction[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -121,7 +125,14 @@ export function CrmAgentConsole() {
       });
       setSelectedConv(detail);
       setCConvId(detail.id);
-      if (detail.order_id) setCOrderId(detail.order_id);
+      if (detail.order_id) {
+        setCOrderId(detail.order_id);
+        void apiFetch<CrmRefundTransaction[]>(`/api/crm/agent/refunds?order_id=${encodeURIComponent(detail.order_id)}`, { token })
+          .then(setOrderRefunds)
+          .catch(() => setOrderRefunds([]));
+      } else {
+        setOrderRefunds([]);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load conversation.");
     }
@@ -192,6 +203,70 @@ export function CrmAgentConsole() {
     setSelectedConv(updated);
     setNotice(`Resolved ${updated.id}.`);
     await loadQueue();
+  };
+
+  const handleIssueRefund = async () => {
+    if (!token || !selectedConv?.order_id) return;
+    const rupees = Math.round(Number(refundAmountRupees));
+    if (!Number.isFinite(rupees) || rupees <= 0) {
+      setError("Enter a valid positive refund amount in ₹.");
+      return;
+    }
+    setRefundBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const created = await apiFetch<CrmRefundTransaction>("/api/crm/agent/refunds", {
+        method: "POST",
+        token,
+        body: JSON.stringify({
+          order_id: selectedConv.order_id,
+          ticket_id: selectedConv.linked_ticket_id,
+          refund_type: "PARTIAL",
+          amount_paise: rupees * 100,
+          idempotency_key: `crm-${selectedConv.id}-${selectedConv.order_id}-${rupees}`,
+          reason: `Issued during CRM investigation of ${selectedConv.id}`,
+        }),
+      });
+      setNotice(`Refund ${created.id}: ₹${created.amount_rupees.toFixed(2)} — ${created.status_label}`);
+      const list = await apiFetch<CrmRefundTransaction[]>(
+        `/api/crm/agent/refunds?order_id=${encodeURIComponent(selectedConv.order_id)}`,
+        { token },
+      );
+      setOrderRefunds(list);
+      const detail = await apiFetch<SupportConversation>(
+        `/api/crm/agent/conversations/${selectedConv.id}`,
+        { token },
+      );
+      setSelectedConv(detail);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not issue refund.");
+    } finally {
+      setRefundBusy(false);
+    }
+  };
+
+  const handleRetryRefund = async (refundId: string) => {
+    if (!token || !selectedConv?.order_id) return;
+    setRefundBusy(true);
+    setError(null);
+    try {
+      const updated = await apiFetch<CrmRefundTransaction>(`/api/crm/agent/refunds/${refundId}/retry`, {
+        method: "POST",
+        token,
+        body: JSON.stringify({}),
+      });
+      setNotice(`Refund ${updated.id} retried → ${updated.status_label}`);
+      const list = await apiFetch<CrmRefundTransaction[]>(
+        `/api/crm/agent/refunds?order_id=${encodeURIComponent(selectedConv.order_id)}`,
+        { token },
+      );
+      setOrderRefunds(list);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Retry failed.");
+    } finally {
+      setRefundBusy(false);
+    }
   };
 
   const handleFileComplaint = async (e: FormEvent) => {
@@ -430,6 +505,53 @@ export function CrmAgentConsole() {
                         </button>
                       </div>
                     </form>
+
+                    {selectedConv.order_id && (
+                      <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border)" }} data-testid="crm-refund-panel">
+                        <div className={styles.row} style={{ marginBottom: 8 }}>
+                          <strong style={{ fontSize: 13.5 }}>Simulated Refund ({selectedConv.order_id})</strong>
+                          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                            <input
+                              className={styles.input}
+                              style={{ width: 92 }}
+                              type="number"
+                              min={1}
+                              value={refundAmountRupees}
+                              onChange={(e) => setRefundAmountRupees(e.target.value)}
+                              aria-label="Refund amount in rupees"
+                            />
+                            <button
+                              type="button"
+                              className={styles.primaryBtn}
+                              disabled={refundBusy}
+                              onClick={() => void handleIssueRefund()}
+                              data-testid="crm-issue-refund-btn"
+                            >
+                              {refundBusy ? "Processing…" : "Issue Simulated Refund"}
+                            </button>
+                          </div>
+                        </div>
+                        {orderRefunds.length > 0 && (
+                          <ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: 12.5 }}>
+                            {orderRefunds.map((r) => (
+                              <li key={r.id}>
+                                <strong>{r.id}</strong>: ₹{r.amount_rupees.toFixed(2)} — {r.status_label}
+                                {(r.status === "PROVIDER_UNAVAILABLE" || r.status === "FAILED") && (
+                                  <button
+                                    type="button"
+                                    className={styles.secondaryBtn}
+                                    style={{ marginLeft: 8, padding: "2px 8px", fontSize: 11.5 }}
+                                    onClick={() => void handleRetryRefund(r.id)}
+                                  >
+                                    Retry
+                                  </button>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
                   </>
                 )}
               </div>

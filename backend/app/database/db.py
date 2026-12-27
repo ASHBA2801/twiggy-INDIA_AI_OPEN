@@ -320,6 +320,9 @@ CREATE TABLE IF NOT EXISTS orders (
     coupon_code TEXT,
     payment_method TEXT NOT NULL,
     transaction_id TEXT NOT NULL DEFAULT '',
+    payment_transaction_id TEXT,
+    scheduled_run_id TEXT,
+    is_simulated_payment INTEGER NOT NULL DEFAULT 1,
     invoice_number TEXT NOT NULL DEFAULT '',
     invoice_generated_at TEXT,
     cooking_instructions TEXT NOT NULL DEFAULT '',
@@ -449,6 +452,7 @@ CREATE TABLE IF NOT EXISTS genie_pending_actions (
     title TEXT NOT NULL,
     summary TEXT NOT NULL,
     payload_json TEXT NOT NULL,
+    payload_hash TEXT NOT NULL DEFAULT '',
     preview_json TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED', 'EXPIRED', 'SUPERSEDED')),
     result_json TEXT,
@@ -463,8 +467,8 @@ CREATE TABLE IF NOT EXISTS order_support_tickets (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     restaurant_id TEXT REFERENCES restaurants(id) ON DELETE CASCADE,
     subject TEXT NOT NULL DEFAULT '',
-    issue_category TEXT NOT NULL CHECK (issue_category IN ('FOOD_QUALITY', 'MISSING_ITEM', 'MISSING_ORDER', 'CANCELLED_ORDER', 'DAMAGED_PACKAGING', 'WRONG_ORDER', 'LATE_DELIVERY', 'RESTAURANT_BEHAVIOUR', 'DELIVERY_PARTNER_BEHAVIOUR', 'OTHER')),
-    requested_resolution TEXT NOT NULL CHECK (requested_resolution IN ('REFUND', 'REPLACEMENT', 'QUALITY_AUDIT', 'FORMAL_WARNING', 'LEGAL_REVIEW')),
+    issue_category TEXT NOT NULL CHECK (issue_category IN ('FOOD_QUALITY', 'MISSING_ITEM', 'MISSING_ORDER', 'CANCELLED_ORDER', 'DAMAGED_PACKAGING', 'WRONG_ORDER', 'LATE_DELIVERY', 'UNSAFE_FOOD', 'RESTAURANT_BEHAVIOUR', 'DELIVERY_PARTNER_BEHAVIOUR', 'OTHER')),
+    requested_resolution TEXT NOT NULL CHECK (requested_resolution IN ('REFUND', 'PARTIAL_REFUND', 'RETURN', 'REPLACEMENT', 'QUALITY_AUDIT', 'FORMAL_WARNING', 'LEGAL_REVIEW')),
     description TEXT NOT NULL,
     raw_message TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'IN_REVIEW', 'RESOLVED')),
@@ -474,6 +478,9 @@ CREATE TABLE IF NOT EXISTS order_support_tickets (
     target_partner_id TEXT REFERENCES delivery_partner_directory(id) ON DELETE SET NULL,
     assigned_agent_id TEXT REFERENCES users(id) ON DELETE SET NULL,
     conversation_id TEXT,
+    idempotency_key TEXT,
+    evidence_json TEXT NOT NULL DEFAULT '{}',
+    conversation_summary TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     resolved_at TEXT
@@ -560,9 +567,16 @@ CREATE TABLE IF NOT EXISTS payment_transactions (
     amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
     currency TEXT NOT NULL DEFAULT 'INR',
     payment_method TEXT NOT NULL DEFAULT 'RAZORPAY',
-    status TEXT NOT NULL CHECK (status IN ('CREATED', 'PAID', 'FAILED', 'CANCELLED')),
+    status TEXT NOT NULL CHECK (status IN ('CREATED', 'VERIFYING', 'PAID', 'PAID_FULFILLMENT_FAILED', 'FAILED', 'CANCELLED')),
     address_id TEXT NOT NULL,
     item_allergen_notes_json TEXT NOT NULL DEFAULT '{}',
+    checkout_snapshot_json TEXT NOT NULL DEFAULT '{}',
+    cart_fingerprint TEXT NOT NULL DEFAULT '',
+    payment_classification TEXT NOT NULL DEFAULT 'SIMULATED',
+    is_simulated INTEGER NOT NULL DEFAULT 1,
+    reconciliation_status TEXT NOT NULL DEFAULT 'NONE',
+    reconciliation_note TEXT NOT NULL DEFAULT '',
+    idempotency_key TEXT,
     failure_reason TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     verified_at TEXT,
@@ -647,6 +661,106 @@ CREATE TABLE IF NOT EXISTS crm_mcp_tokens (
 );
 
 CREATE INDEX IF NOT EXISTS idx_crm_mcp_tokens_user ON crm_mcp_tokens(user_id);
+
+CREATE TABLE IF NOT EXISTS meal_schedules (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'PAUSED', 'CANCELLED', 'EXPIRED')),
+    restaurant_id TEXT NOT NULL REFERENCES restaurants(id),
+    items_json TEXT NOT NULL,
+    address_id TEXT NOT NULL REFERENCES customer_addresses(id),
+    schedule_kind TEXT NOT NULL CHECK (schedule_kind IN ('ONE_TIME', 'DAILY', 'WEEKDAYS', 'WEEKENDS', 'WEEKLY')),
+    days_of_week_json TEXT NOT NULL DEFAULT '[]',
+    time_of_day TEXT NOT NULL,
+    time_semantics TEXT NOT NULL DEFAULT 'DELIVERY' CHECK (time_semantics IN ('PLACEMENT', 'DELIVERY')),
+    timezone TEXT NOT NULL DEFAULT 'Asia/Kolkata',
+    next_run_at TEXT,
+    skip_next_occurrence INTEGER NOT NULL DEFAULT 0,
+    execution_mode TEXT NOT NULL DEFAULT 'CART_APPROVAL' CHECK (execution_mode IN ('CART_APPROVAL', 'UNATTENDED_AUTO')),
+    spending_limit_rupees INTEGER NOT NULL CHECK (spending_limit_rupees > 0),
+    permitted_substitutions_json TEXT NOT NULL DEFAULT '[]',
+    expires_at TEXT,
+    payment_method TEXT NOT NULL DEFAULT 'UPI_AUTOPAY_SIMULATED',
+    dietary_constraints_json TEXT NOT NULL DEFAULT '{}',
+    confirmed_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_meal_schedules_user_status ON meal_schedules(user_id, status);
+CREATE INDEX IF NOT EXISTS idx_meal_schedules_status_next_run ON meal_schedules(status, next_run_at);
+
+CREATE TABLE IF NOT EXISTS meal_schedule_runs (
+    id TEXT PRIMARY KEY,
+    schedule_id TEXT NOT NULL REFERENCES meal_schedules(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    occurrence_key TEXT NOT NULL,
+    scheduled_for TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN (
+        'RUNNING', 'ORDERED', 'AWAITING_APPROVAL', 'CHECKOUT_REQUIRED',
+        'PAUSED_CONDITION', 'SKIPPED', 'RETRYING', 'FAILED'
+    )),
+    attempt_count INTEGER NOT NULL DEFAULT 1,
+    max_attempts INTEGER NOT NULL DEFAULT 3,
+    next_retry_at TEXT,
+    order_id TEXT REFERENCES orders(id) ON DELETE SET NULL,
+    pending_action_id TEXT,
+    reason TEXT NOT NULL DEFAULT '',
+    snapshot_json TEXT NOT NULL DEFAULT '{}',
+    started_at TEXT NOT NULL,
+    completed_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(schedule_id, occurrence_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_meal_schedule_runs_schedule ON meal_schedule_runs(schedule_id);
+CREATE INDEX IF NOT EXISTS idx_meal_schedule_runs_status_retry ON meal_schedule_runs(status, next_retry_at);
+
+CREATE TABLE IF NOT EXISTS refund_transactions (
+    id TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    ticket_id TEXT REFERENCES order_support_tickets(id) ON DELETE SET NULL,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    payment_transaction_id TEXT REFERENCES payment_transactions(id) ON DELETE SET NULL,
+    refund_type TEXT NOT NULL CHECK (refund_type IN ('FULL', 'PARTIAL', 'RECONCILIATION')),
+    amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
+    currency TEXT NOT NULL DEFAULT 'INR',
+    destination TEXT NOT NULL DEFAULT 'ORIGINAL_PAYMENT_METHOD',
+    is_simulated INTEGER NOT NULL DEFAULT 1,
+    provider_mode TEXT NOT NULL DEFAULT 'SIMULATED' CHECK (provider_mode IN ('SIMULATED', 'RAZORPAY_TEST')),
+    status TEXT NOT NULL CHECK (status IN ('REQUESTED', 'PENDING_APPROVAL', 'PROCESSING', 'REFUNDED', 'PROVIDER_UNAVAILABLE', 'FAILED', 'REJECTED')),
+    idempotency_key TEXT UNIQUE NOT NULL,
+    requested_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    approved_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    provider_refund_id TEXT,
+    provider_response_json TEXT NOT NULL DEFAULT '{}',
+    failure_reason TEXT NOT NULL DEFAULT '',
+    attempt_count INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    completed_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_refund_transactions_order ON refund_transactions(order_id);
+CREATE INDEX IF NOT EXISTS idx_refund_transactions_user ON refund_transactions(user_id);
+
+CREATE TABLE IF NOT EXISTS delivery_partner_wellness_prefs (
+    partner_id TEXT PRIMARY KEY REFERENCES delivery_partner_directory(id) ON DELETE CASCADE,
+    user_id TEXT UNIQUE NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    health_data_opt_in INTEGER NOT NULL DEFAULT 0,
+    consent_granted_at TEXT,
+    consent_revoked_at TEXT,
+    preferred_break_interval_mins INTEGER NOT NULL DEFAULT 120,
+    dietary_preference TEXT NOT NULL DEFAULT 'ANY',
+    hydration_goal_ml INTEGER NOT NULL DEFAULT 2500,
+    manual_fatigue_level TEXT,
+    manual_steps_today INTEGER,
+    manual_hydration_ml INTEGER,
+    manual_last_break_at TEXT,
+    updated_at TEXT NOT NULL
+);
 """
 
 SCHEMA_SQL = POSTGRES_SCHEMA_SQL.replace("DOUBLE PRECISION", "REAL")
@@ -721,6 +835,33 @@ ALTER TABLE order_support_tickets ADD COLUMN IF NOT EXISTS conversation_id TEXT;
 
 ALTER TABLE support_ticket_events DROP CONSTRAINT IF EXISTS support_ticket_events_actor_type_check;
 ALTER TABLE support_ticket_events ADD CONSTRAINT support_ticket_events_actor_type_check CHECK (actor_type IN ('CUSTOMER', 'RESTAURANT', 'SYSTEM', 'AGENT', 'MANAGER'));
+
+ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS checkout_snapshot_json TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS cart_fingerprint TEXT NOT NULL DEFAULT '';
+ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS payment_classification TEXT NOT NULL DEFAULT 'SIMULATED';
+ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS is_simulated INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS reconciliation_status TEXT NOT NULL DEFAULT 'NONE';
+ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS reconciliation_note TEXT NOT NULL DEFAULT '';
+ALTER TABLE payment_transactions ADD COLUMN IF NOT EXISTS idempotency_key TEXT;
+ALTER TABLE payment_transactions DROP CONSTRAINT IF EXISTS payment_transactions_status_check;
+ALTER TABLE payment_transactions ADD CONSTRAINT payment_transactions_status_check CHECK (status IN ('CREATED', 'VERIFYING', 'PAID', 'PAID_FULFILLMENT_FAILED', 'FAILED', 'CANCELLED'));
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_transaction_id TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS scheduled_run_id TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS is_simulated_payment INTEGER NOT NULL DEFAULT 1;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_payment_tx_unique ON orders(payment_transaction_id) WHERE payment_transaction_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_scheduled_run_unique ON orders(scheduled_run_id) WHERE scheduled_run_id IS NOT NULL;
+
+ALTER TABLE genie_pending_actions ADD COLUMN IF NOT EXISTS payload_hash TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE order_support_tickets ADD COLUMN IF NOT EXISTS idempotency_key TEXT;
+ALTER TABLE order_support_tickets ADD COLUMN IF NOT EXISTS evidence_json TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE order_support_tickets ADD COLUMN IF NOT EXISTS conversation_summary TEXT NOT NULL DEFAULT '';
+ALTER TABLE order_support_tickets DROP CONSTRAINT IF EXISTS order_support_tickets_issue_category_check;
+ALTER TABLE order_support_tickets ADD CONSTRAINT order_support_tickets_issue_category_check CHECK (issue_category IN ('FOOD_QUALITY', 'MISSING_ITEM', 'MISSING_ORDER', 'CANCELLED_ORDER', 'DAMAGED_PACKAGING', 'WRONG_ORDER', 'LATE_DELIVERY', 'UNSAFE_FOOD', 'RESTAURANT_BEHAVIOUR', 'DELIVERY_PARTNER_BEHAVIOUR', 'OTHER'));
+ALTER TABLE order_support_tickets DROP CONSTRAINT IF EXISTS order_support_tickets_requested_resolution_check;
+ALTER TABLE order_support_tickets ADD CONSTRAINT order_support_tickets_requested_resolution_check CHECK (requested_resolution IN ('REFUND', 'PARTIAL_REFUND', 'RETURN', 'REPLACEMENT', 'QUALITY_AUDIT', 'FORMAL_WARNING', 'LEGAL_REVIEW'));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_support_tickets_idempotency ON order_support_tickets(user_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
 """
 
 
@@ -803,6 +944,120 @@ def _migrate_orders_table_if_needed(conn: sqlite3.Connection) -> None:
         conn.execute("PRAGMA foreign_keys=ON;")
 
 
+def _migrate_payment_transactions_table_if_needed(conn: sqlite3.Connection) -> None:
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'payment_transactions'"
+    ).fetchone()
+    if row is None or not row["sql"] or "PAID_FULFILLMENT_FAILED" in row["sql"]:
+        return
+    cols = [
+        "id", "user_id", "order_id", "gateway", "mode", "razorpay_order_id",
+        "razorpay_payment_id", "razorpay_signature", "amount_paise", "currency",
+        "payment_method", "status", "address_id", "item_allergen_notes_json",
+        "checkout_snapshot_json", "cart_fingerprint", "payment_classification",
+        "is_simulated", "reconciliation_status", "reconciliation_note",
+        "idempotency_key", "failure_reason", "created_at", "verified_at", "updated_at",
+    ]
+    existing = {r["name"] for r in conn.execute("PRAGMA table_info(payment_transactions)").fetchall()}
+    copy_cols = ", ".join(c for c in cols if c in existing)
+    conn.execute("PRAGMA foreign_keys=OFF;")
+    try:
+        conn.execute("DROP TABLE IF EXISTS payment_transactions_new")
+        conn.execute(
+            """
+            CREATE TABLE payment_transactions_new (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                order_id TEXT REFERENCES orders(id) ON DELETE SET NULL,
+                gateway TEXT NOT NULL DEFAULT 'RAZORPAY',
+                mode TEXT NOT NULL CHECK (mode IN ('RAZORPAY_TEST', 'TEST_PORTAL')),
+                razorpay_order_id TEXT UNIQUE NOT NULL,
+                razorpay_payment_id TEXT,
+                razorpay_signature TEXT,
+                amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
+                currency TEXT NOT NULL DEFAULT 'INR',
+                payment_method TEXT NOT NULL DEFAULT 'RAZORPAY',
+                status TEXT NOT NULL CHECK (status IN ('CREATED', 'VERIFYING', 'PAID', 'PAID_FULFILLMENT_FAILED', 'FAILED', 'CANCELLED')),
+                address_id TEXT NOT NULL,
+                item_allergen_notes_json TEXT NOT NULL DEFAULT '{}',
+                checkout_snapshot_json TEXT NOT NULL DEFAULT '{}',
+                cart_fingerprint TEXT NOT NULL DEFAULT '',
+                payment_classification TEXT NOT NULL DEFAULT 'SIMULATED',
+                is_simulated INTEGER NOT NULL DEFAULT 1,
+                reconciliation_status TEXT NOT NULL DEFAULT 'NONE',
+                reconciliation_note TEXT NOT NULL DEFAULT '',
+                idempotency_key TEXT,
+                failure_reason TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                verified_at TEXT,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(f"INSERT INTO payment_transactions_new ({copy_cols}) SELECT {copy_cols} FROM payment_transactions")
+        conn.execute("DROP TABLE payment_transactions")
+        conn.execute("ALTER TABLE payment_transactions_new RENAME TO payment_transactions")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_payment_transactions_user_id ON payment_transactions(user_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_payment_transactions_order_id ON payment_transactions(order_id)")
+    finally:
+        conn.execute("PRAGMA foreign_keys=ON;")
+
+
+def _migrate_support_tickets_table_if_needed(conn: sqlite3.Connection) -> None:
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'order_support_tickets'"
+    ).fetchone()
+    if row is None or not row["sql"] or "UNSAFE_FOOD" in row["sql"]:
+        return
+    cols = [
+        "id", "order_id", "user_id", "restaurant_id", "subject", "issue_category",
+        "requested_resolution", "description", "raw_message", "status",
+        "resolution_note", "filed_by_user_id", "target_type", "target_partner_id",
+        "assigned_agent_id", "conversation_id", "idempotency_key", "evidence_json",
+        "conversation_summary", "created_at", "updated_at", "resolved_at",
+    ]
+    existing = {r["name"] for r in conn.execute("PRAGMA table_info(order_support_tickets)").fetchall()}
+    copy_cols = ", ".join(c for c in cols if c in existing)
+    conn.execute("PRAGMA foreign_keys=OFF;")
+    try:
+        conn.execute("DROP TABLE IF EXISTS order_support_tickets_new")
+        conn.execute(
+            """
+            CREATE TABLE order_support_tickets_new (
+                id TEXT PRIMARY KEY,
+                order_id TEXT REFERENCES orders(id) ON DELETE CASCADE,
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                restaurant_id TEXT REFERENCES restaurants(id) ON DELETE CASCADE,
+                subject TEXT NOT NULL DEFAULT '',
+                issue_category TEXT NOT NULL CHECK (issue_category IN ('FOOD_QUALITY', 'MISSING_ITEM', 'MISSING_ORDER', 'CANCELLED_ORDER', 'DAMAGED_PACKAGING', 'WRONG_ORDER', 'LATE_DELIVERY', 'UNSAFE_FOOD', 'RESTAURANT_BEHAVIOUR', 'DELIVERY_PARTNER_BEHAVIOUR', 'OTHER')),
+                requested_resolution TEXT NOT NULL CHECK (requested_resolution IN ('REFUND', 'PARTIAL_REFUND', 'RETURN', 'REPLACEMENT', 'QUALITY_AUDIT', 'FORMAL_WARNING', 'LEGAL_REVIEW')),
+                description TEXT NOT NULL,
+                raw_message TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'IN_REVIEW', 'RESOLVED')),
+                resolution_note TEXT NOT NULL DEFAULT '',
+                filed_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+                target_type TEXT NOT NULL DEFAULT 'ORDER',
+                target_partner_id TEXT REFERENCES delivery_partner_directory(id) ON DELETE SET NULL,
+                assigned_agent_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+                conversation_id TEXT,
+                idempotency_key TEXT,
+                evidence_json TEXT NOT NULL DEFAULT '{}',
+                conversation_summary TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                resolved_at TEXT
+            )
+            """
+        )
+        conn.execute(f"INSERT INTO order_support_tickets_new ({copy_cols}) SELECT {copy_cols} FROM order_support_tickets")
+        conn.execute("DROP TABLE order_support_tickets")
+        conn.execute("ALTER TABLE order_support_tickets_new RENAME TO order_support_tickets")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_order_support_tickets_user_id ON order_support_tickets(user_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_order_support_tickets_order_id ON order_support_tickets(order_id)")
+    finally:
+        conn.execute("PRAGMA foreign_keys=ON;")
+
+
 def init_db() -> None:
     if using_postgres():
         with get_connection() as conn:
@@ -864,6 +1119,22 @@ def init_db() -> None:
         _ensure_column(conn, "order_support_tickets", "target_partner_id", "TEXT REFERENCES delivery_partner_directory(id)")
         _ensure_column(conn, "order_support_tickets", "assigned_agent_id", "TEXT REFERENCES users(id)")
         _ensure_column(conn, "order_support_tickets", "conversation_id", "TEXT")
+        _ensure_column(conn, "order_support_tickets", "idempotency_key", "TEXT")
+        _ensure_column(conn, "order_support_tickets", "evidence_json", "TEXT NOT NULL DEFAULT '{}'")
+        _ensure_column(conn, "order_support_tickets", "conversation_summary", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "genie_pending_actions", "payload_hash", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "orders", "payment_transaction_id", "TEXT")
+        _ensure_column(conn, "orders", "scheduled_run_id", "TEXT")
+        _ensure_column(conn, "orders", "is_simulated_payment", "INTEGER NOT NULL DEFAULT 1")
+        _ensure_column(conn, "payment_transactions", "checkout_snapshot_json", "TEXT NOT NULL DEFAULT '{}'")
+        _ensure_column(conn, "payment_transactions", "cart_fingerprint", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "payment_transactions", "payment_classification", "TEXT NOT NULL DEFAULT 'SIMULATED'")
+        _ensure_column(conn, "payment_transactions", "is_simulated", "INTEGER NOT NULL DEFAULT 1")
+        _ensure_column(conn, "payment_transactions", "reconciliation_status", "TEXT NOT NULL DEFAULT 'NONE'")
+        _ensure_column(conn, "payment_transactions", "reconciliation_note", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "payment_transactions", "idempotency_key", "TEXT")
+        _migrate_payment_transactions_table_if_needed(conn)
+        _migrate_support_tickets_table_if_needed(conn)
         _ensure_column(conn, "restaurants", "image_url", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "menu_items", "image_url", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "users", "google_sub", "TEXT")
@@ -872,4 +1143,13 @@ def init_db() -> None:
         _ensure_column(conn, "users", "email_verified", "INTEGER NOT NULL DEFAULT 0")
         conn.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL"
+        )
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_payment_tx_unique ON orders(payment_transaction_id) WHERE payment_transaction_id IS NOT NULL"
+        )
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_scheduled_run_unique ON orders(scheduled_run_id) WHERE scheduled_run_id IS NOT NULL"
+        )
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_support_tickets_idempotency ON order_support_tickets(user_id, idempotency_key) WHERE idempotency_key IS NOT NULL"
         )

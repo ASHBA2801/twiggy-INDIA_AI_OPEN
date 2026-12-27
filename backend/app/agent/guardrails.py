@@ -403,6 +403,28 @@ def has_food_domain_signal(
         strong = True
     if not strong and (is_smart_order_intent(norm) or is_review_feedback_intent(norm)):
         strong = True
+    if not strong and any(
+        kw in norm
+        for kw in (
+            "schedule",
+            "recurring",
+            "every weekday",
+            "every day",
+            "daily at",
+            "weekdays at",
+            "weekends at",
+            "pause schedule",
+            "resume schedule",
+            "cancel schedule",
+            "skip meal",
+            "hydration",
+            "refreshment",
+            "break",
+            "unsafe food",
+            "food poisoning",
+        )
+    ):
+        strong = True
     if not strong and has_order_context(norm, has_active_order=has_active_order):
         strong = True
     if not strong:

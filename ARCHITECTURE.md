@@ -424,3 +424,40 @@ The shared personal customer Genie is available in the customer shell and Studio
 `POST /api/customer/genie/voice/transcribe` and `/speak` in `backend/app/agent/voice.py` require `customer:use_genie`, honor the existing Genie agent and Gemini provider switches and managed credential, and return no-store responses. They validate audio type and size or speech text length and return 503 if unavailable and 502 on provider failure. Transcription uses Gemini 2.5 Flash; speech uses Gemini 2.5 Flash Preview TTS and converts its 24 kHz PCM output to WAV. These cloud model names depend on provider availability. `backend/tests/test_genie_voice.py` exercises authentication, validation, controls, mocked transcription and WAV generation.
 
 `frontend/tests/genie-voice.test.mjs` checks that restaurant shells use the scoped restaurant Genie and delivery exposes the labeled personal Genie entry.
+
+### Genie Automation End-to-End (Schedules, Payment Snapshots, Refunds, CRM Handoff & Delivery Wellness) **[Implemented]**
+
+Added by `backend/migrations/20261227_140000_genie_automation_end_to_end.sql` (and mirrored in `backend/app/database/db.py` + `seed.py::RESET_TABLE_ORDER`):
+
+- **Checkout & Payment Snapshot Integrity (`backend/app/modules/orders/router.py`, `backend/app/modules/payments/{service,router}.py`):**
+  - Shared `place_order_from_snapshot(...)` used by UI, Genie, Razorpay, MCP, and scheduled runs (`clear_cart_mode="ALL" | "MATCHING_ONLY" | "NONE"`, live restaurant `is_open` & stock recheck, partial unique indexes `idx_orders_payment_tx_unique` & `idx_orders_scheduled_run_unique`).
+  - `payment_transactions` binds every payment attempt to `checkout_snapshot_json`, `cart_fingerprint`, `amount_paise`, `currency`, `payment_classification` (`SIMULATED` vs `RAZORPAY_TEST`), and `is_simulated`. `TEST_PORTAL` can never be recorded as a verified real payment.
+  - `verify_razorpay_payment` atomically claims `CREATED -> VERIFYING -> PAID`, handles duplicate callbacks idempotently, rejects mismatched amount/currency or mutated carts (always fulfills from immutable snapshot while preserving unrelated newly-added cart items), and marks fulfillment failures after verification as `PAID_FULFILLMENT_FAILED` (`reconciliation_status='REFUND_REQUIRED'`) with `POST /api/payments/razorpay/{razorpay_order_id}/reconcile`.
+- **Recurring Meal Schedules & Reliable Scheduler (`backend/app/modules/schedules/{__init__,schemas,service,scheduler,router}.py`):**
+  - Tables: `meal_schedules` and `meal_schedule_runs` (`UNIQUE(schedule_id, occurrence_key)` for duplicate prevention).
+  - Endpoints (`/api/customer/schedules*`): `POST /preview`, `GET/POST ""`, `GET/PATCH /{id}`, `POST /{id}/{pause,resume,skip,cancel,trigger-now}`, `GET /{id}/runs`.
+  - Default `CART_APPROVAL` mode creates a confirmation-gated `genie_pending_actions` approval; bounded `UNATTENDED_AUTO` requires `spending_limit_rupees`, `expires_at`, and non-interactive eligible payment method (`UPI_AUTOPAY_SIMULATED`, `SIMULATED_AUTOPAY`, `COD`). Re-checks user active/permission, restaurant availability, stock, authorized substitutions, price vs limit, address ownership, and live dietary/allergen rules on every run. Incomplete `ingredients_json` is flagged uncertain and never labeled allergy-safe. Unrelated cart contents are always preserved.
+  - In-process scheduler (`start_scheduler_loop` / `stop_scheduler_loop`, controlled by `TWIGGY_ENABLE_SCHEDULER` & `TWIGGY_SCHEDULER_INTERVAL_SECONDS`) performs startup crash recovery (`recover_interrupted_runs`), missed-run sweeps (`run_due_schedules_once`), and bounded retries (`max_attempts=3`). Loop-safe shutdown prevents cross-loop errors during multi-app tests.
+- **Support, Complaints, Refunds & CRM Escalation (`backend/app/modules/support/{service,router}.py`, `backend/app/modules/refunds/{__init__,schemas,service,router}.py`):**
+  - Added `UNSAFE_FOOD`, `PARTIAL_REFUND`, `RETURN`, `idempotency_key` (`idx_support_tickets_idempotency`), `evidence_json`, `conversation_summary`, and `escalate_to_crm` (auto-creating/linking `support_conversations` assigned to least-loaded active `CUSTOMER_RELATIONSHIP_AGENT`; internal staff notes remain hidden from customers).
+  - Table: `refund_transactions` (`idempotency_key UNIQUE`, cumulative cap enforcement, `SIMULATED` vs `RAZORPAY_TEST`, `PROVIDER_UNAVAILABLE` retry recovery).
+  - Endpoints: `GET /api/customer/orders/{order_id}/resolution-options`, `GET/POST /api/customer/refunds`, `GET/POST /api/crm/agent/refunds`, `POST /api/crm/agent/refunds/{refund_id}/retry`.
+- **Delivery Partner Break, Hydration & Refreshment Suggestions (`backend/app/modules/delivery_partners/wellness_service.py`, `router.py`):**
+  - Table: `delivery_partner_wellness_prefs` (strictly private; never exposed to restaurants, customers, or dispatch).
+  - Endpoints: `GET /api/delivery/wellness/recommendations`, `GET/PATCH /api/delivery/wellness/preferences`, `DELETE /api/delivery/wellness/health-data`.
+  - Advisory only (no diagnoses, no automatic availability changes, quiet mode during `PICKED_UP`/`ON_THE_WAY`), explicit opt-in consent required for optional self-reported inputs, manual wearable-free fallback always active, and immediate deletion on revoke/delete.
+- **Genie Hardening & Windows UTF-8 MCP Stdio (`backend/app/agent/{recommendation_service,action_service,guardrails,router}.py`, `backend/scripts/mcp_stdio.py`):**
+  - `GenieDishRecommendation` includes `why_it_fits`, `ingredient_data_complete`, and `safety_warnings`.
+  - `genie_pending_actions` enforces `payload_hash` integrity binding, live `is_active` + `can_invoke_mcp_tool` recheck, atomic replay-safe `PENDING -> APPROVED/REJECTED`, and `try/except` rollback on execution errors.
+  - Added Genie intents for recurring meal schedules, `UNSAFE_FOOD` reports with refund/CRM handoff preview, and delivery-partner wellness queries.
+  - `backend/scripts/mcp_stdio.py` forces UTF-8 on `stdin`/`stdout`/`stderr` at startup so `₹` and Unicode round-trip reliably on default Windows environments without `PYTHONUTF8=1`.
+- **Frontend UI Additions:**
+  - `/schedules` (`frontend/src/app/(authenticated)/(customer)/schedules/page.tsx`) + `Schedules` link in `CustomerShell`.
+  - `DeliveryWellnessCard` (`frontend/src/components/delivery/delivery-wellness-card.tsx`) on `/delivery/dashboard`.
+  - `GenieSidePanel` displays `why_it_fits` and incomplete-ingredient warnings.
+  - `/support` supports `UNSAFE_FOOD`, `PARTIAL_REFUND`, `RETURN`, displays clearly labeled `[Simulated]` refunds, and adds a visible **Retry** button on error banners.
+  - `CrmAgentConsole` adds **Issue Simulated Refund** and **Retry** controls for linked orders.
+  - Fixed mobile `.restaurant-modal-backdrop` `z-index: 120` in `globals.css` so modals never sit under `.restaurant-bottom-nav`.
+- **Verification Suites:**
+  - `backend/tests/test_genie_end_to_end_automation.py` (6 regression tests covering payment integrity, schedules, confirmation integrity, CRM/refunds, delivery wellness, and Windows default-encoding UTF-8 `₹` `mcp_stdio.py` round-trip).
+  - `frontend/e2e/genie-end-to-end-demo.spec.ts` (continuous cross-role hackathon demo on `laptop-chromium` & `mobile-pwa` against isolated SQLite backend on ports `8010`/`3010`).

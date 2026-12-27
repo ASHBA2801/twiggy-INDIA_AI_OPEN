@@ -26,8 +26,11 @@ from app.modules.customers.router import router as customers_router
 from app.modules.delivery_partners.router import router as delivery_partner_router
 from app.modules.orders.router import router as orders_router
 from app.modules.payments.router import router as payments_router
+from app.modules.refunds.router import router as refunds_router
 from app.modules.restaurants.portal_router import router as restaurant_portal_router
 from app.modules.restaurants.router import router as restaurants_router
+from app.modules.schedules.router import router as schedules_router
+from app.modules.schedules.scheduler import start_scheduler_loop, stop_scheduler_loop
 from app.modules.support.router import router as support_router
 
 _NO_STORE_PREFIXES = (
@@ -36,6 +39,8 @@ _NO_STORE_PREFIXES = (
     "/api/cache/",
     "/api/customer/cart",
     "/api/customer/orders",
+    "/api/customer/schedules",
+    "/api/customer/refunds",
     "/api/payments/",
     "/api/customer/profile",
     "/api/customer/addresses",
@@ -52,7 +57,11 @@ _NO_STORE_PREFIXES = (
 async def lifespan(_app: FastAPI):
     init_db()
     seed_db()
-    yield
+    start_scheduler_loop()
+    try:
+        yield
+    finally:
+        await stop_scheduler_loop()
 
 
 def create_app() -> FastAPI:
@@ -90,7 +99,9 @@ def create_app() -> FastAPI:
     app.include_router(customers_router, prefix=settings.api_prefix)
     app.include_router(carts_router, prefix=settings.api_prefix)
     app.include_router(orders_router, prefix=settings.api_prefix)
+    app.include_router(schedules_router, prefix=settings.api_prefix)
     app.include_router(payments_router, prefix=settings.api_prefix)
+    app.include_router(refunds_router, prefix=settings.api_prefix)
     app.include_router(support_router, prefix=settings.api_prefix)
     app.include_router(crm_router, prefix=settings.api_prefix)
     app.include_router(crm_agent_mcp_tokens_router, prefix=settings.api_prefix)

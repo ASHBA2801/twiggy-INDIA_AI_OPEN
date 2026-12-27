@@ -22,6 +22,7 @@ Supported actions (all scoped strictly to the signed-in customer's own account):
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from datetime import datetime, timedelta, timezone
@@ -45,7 +46,8 @@ from app.modules.customers.allergens import match_dish_allergens, normalize_stri
 from app.modules.delivery_partners.assignment_service import rebalance_ready_orders_waitlist
 from app.modules.delivery_partners.location_hub import location_hub
 from app.modules.delivery_partners.maps_service import estimate_route
-from app.modules.orders.router import place_order_for_user
+from app.modules.orders.router import place_order_for_user, place_order_from_snapshot
+from app.modules.carts.router import CartBillResponse
 from app.modules.restaurants.inventory_service import release_stock_on_order_cancelled
 from app.modules.restaurants.qr import release_order_qr_key
 from app.modules.support.service import create_support_ticket_for_user
@@ -158,6 +160,10 @@ def create_pending_action(
         "selection_reasons": list(selection_reasons or []),
         "editable_review": editable_review.model_dump() if editable_review else None,
     }
+    payload_serialized = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    payload_hash = hashlib.sha256(
+        f"{user_id}|{action_type}|{tool_name}|{payload_serialized}".encode("utf-8")
+    ).hexdigest()
 
     with get_connection() as conn:
         conn.execute(
@@ -172,8 +178,8 @@ def create_pending_action(
             """
             INSERT INTO genie_pending_actions (
                 id, user_id, action_type, tool_name, title, summary,
-                payload_json, preview_json, status, created_at, expires_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)
+                payload_json, payload_hash, preview_json, status, created_at, expires_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)
             """,
             (
                 action_id,
@@ -182,7 +188,8 @@ def create_pending_action(
                 tool_name,
                 title,
                 summary,
-                json.dumps(payload),
+                payload_serialized,
+                payload_hash,
                 json.dumps(preview_dict),
                 now_iso,
                 expires_iso,
@@ -1619,7 +1626,10 @@ def propose_report_order_issue(*, user_id: str, text: str) -> ActionProposalOutc
             tool_used="report_order_issue",
         )
     lower = text.lower()
-    if "missing" in lower:
+    if any(k in lower for k in ("unsafe", "poison", "contaminated", "insect", "hair in food", "foreign object", "sick after")):
+        category = "UNSAFE_FOOD"
+        resolution = "REFUND"
+    elif "missing" in lower:
         category = "MISSING_ITEM"
         resolution = "REFUND"
     elif "damaged" in lower or "spill" in lower or "leak" in lower or "packaging" in lower:
@@ -1647,11 +1657,33 @@ def propose_report_order_issue(*, user_id: str, text: str) -> ActionProposalOutc
         f"Customer reported {category.replace('_', ' ').lower()} issue for order {order['id']} "
         f"from {order['restaurant_name']}: {text.strip()[:350]}"
     )
+    from app.modules.refunds.service import evaluate_order_resolution_eligibility
+    eligibility = evaluate_order_resolution_eligibility(
+        str(order["id"]),
+        owner_user_id=user_id,
+        issue_category=category,
+    )
+    details = [
+        GeniePendingActionDetail(label="Order ID", value=f"{order['id']} · {order['restaurant_name']}"),
+        GeniePendingActionDetail(label="Category", value=category.replace("_", " ").title(), highlight=True),
+        GeniePendingActionDetail(label="Resolution", value=resolution.replace("_", " ").title(), highlight=True),
+        GeniePendingActionDetail(
+            label="Proposed refund",
+            value=f"₹{eligibility.proposed_refund_amount_paise / 100:.2f} → {eligibility.proposed_destination}"
+            if eligibility.proposed_refund_amount_paise > 0
+            else "Reviewed by support agent",
+        ),
+        GeniePendingActionDetail(
+            label="CRM handoff",
+            value="Escalates to human CRM agent" + (" (Priority)" if category == "UNSAFE_FOOD" else ""),
+        ),
+        GeniePendingActionDetail(label="Summary", value=description[:180]),
+    ]
     pending = create_pending_action(
         user_id=user_id,
         action_type="report_order_issue",
         tool_name="report_order_issue",
-        title="Confirm Support Ticket",
+        title="Confirm Support Ticket & Escalation",
         summary=f"File a {category.replace('_', ' ').lower()} ticket requesting {resolution.replace('_', ' ').lower()}?",
         payload={
             "order_id": str(order["id"]),
@@ -1661,13 +1693,9 @@ def propose_report_order_issue(*, user_id: str, text: str) -> ActionProposalOutc
             "requested_resolution": resolution,
             "description": description,
             "raw_message": text,
+            "evidence": {"source": "genie_chat", "reported_text": text.strip()[:400]},
         },
-        details=[
-            GeniePendingActionDetail(label="Order ID", value=f"{order['id']} · {order['restaurant_name']}"),
-            GeniePendingActionDetail(label="Category", value=category.replace("_", " ").title(), highlight=True),
-            GeniePendingActionDetail(label="Resolution", value=resolution.replace("_", " ").title(), highlight=True),
-            GeniePendingActionDetail(label="Summary", value=description[:180]),
-        ],
+        details=details,
         approve_label="Approve & Submit Ticket",
         reject_label="Decline",
     )
@@ -1801,14 +1829,64 @@ def resolve_pending_action(
 
     action_type = str(row["action_type"])
     tool_name = str(row["tool_name"])
-    payload = json.loads(row["payload_json"] or "{}")
+    raw_payload_json = str(row["payload_json"] or "{}")
+    payload = json.loads(raw_payload_json)
+
+    # Verify binding hash when present so tampered payloads are rejected
+    stored_hash = str(row["payload_hash"] or "") if "payload_hash" in row.keys() else ""
+    if stored_hash:
+        expected_hash = hashlib.sha256(
+            f"{user_id}|{action_type}|{tool_name}|{raw_payload_json}".encode("utf-8")
+        ).hexdigest()
+        if stored_hash != expected_hash:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Confirmation payload integrity check failed. Please ask Genie to re-propose this action.",
+            )
+
+    # Re-verify live account activity and MCP tool authorization at confirmation time
+    from app.core.permissions import AccountType
+    from app.mcp.authorization import can_invoke_mcp_tool
+    with get_connection() as conn:
+        u_row = conn.execute(
+            "SELECT account_type, is_active FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+    if u_row is None or not bool(u_row["is_active"]):
+        raise HTTPException(status_code=403, detail="Account is inactive or revoked.")
+    if not can_invoke_mcp_tool(AccountType(str(u_row["account_type"])), tool_name):
+        raise HTTPException(
+            status_code=403,
+            detail=f"You are no longer authorized to execute '{tool_name}'.",
+        )
+
+    # Atomically claim the PENDING action to defeat concurrent replay attacks
+    with get_connection() as conn:
+        next_status = "REJECTED" if decision == "REJECT" else "APPROVED"
+        claim = conn.execute(
+            """
+            UPDATE genie_pending_actions
+            SET status = ?, resolved_at = ?
+            WHERE id = ? AND user_id = ? AND status = 'PENDING'
+            """,
+            (next_status, now_iso, action_id, user_id),
+        )
+        if claim.rowcount == 0:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This action has already been resolved or replayed.",
+            )
 
     if decision == "REJECT":
         with get_connection() as conn:
             conn.execute(
-                "UPDATE genie_pending_actions SET status = 'REJECTED', resolved_at = ?, result_json = ? WHERE id = ?",
-                (now_iso, json.dumps({"rejected": True}), action_id),
+                "UPDATE genie_pending_actions SET result_json = ? WHERE id = ?",
+                (json.dumps({"rejected": True}), action_id),
             )
+            if action_type == "place_scheduled_order" and payload.get("run_id"):
+                conn.execute(
+                    "UPDATE meal_schedule_runs SET status = 'SKIPPED', reason = 'Declined by customer.', updated_at = ? WHERE id = ?",
+                    (now_iso, str(payload["run_id"])),
+                )
         return ActionExecutionOutcome(
             reply=f"No problem — I cancelled that pending action ({row['title']}). Nothing was changed.",
             tool_used=tool_name,
@@ -1816,7 +1894,7 @@ def resolve_pending_action(
             resolved_action_status="REJECTED",
         )
 
-    # Execute approved action
+    # Execute approved action (revert status to PENDING on unexpected failure so user isn't locked out)
     cart_updated = False
     order_placed = False
     review_submitted = False
@@ -1825,342 +1903,427 @@ def resolve_pending_action(
     result_meta: dict[str, Any] = {}
     reply = "Done!"
 
-    if action_type == "place_smart_order":
-        items = payload["items"]
-        for idx, it in enumerate(items):
-            set_cart_item_for_user(
+    try:
+        if action_type == "place_smart_order":
+            items = payload["items"]
+            for idx, it in enumerate(items):
+                set_cart_item_for_user(
+                    user_id,
+                    str(it["menu_item_id"]),
+                    int(it["quantity"]),
+                    replace_restaurant=(idx == 0),
+                )
+            if payload.get("coupon_code"):
+                with get_connection() as conn:
+                    conn.execute(
+                        "UPDATE carts SET coupon_code = ?, updated_at = ? WHERE user_id = ?",
+                        (payload["coupon_code"], now_iso, user_id),
+                    )
+            order = place_order_for_user(
                 user_id,
-                str(it["menu_item_id"]),
-                int(it["quantity"]),
-                replace_restaurant=(idx == 0),
+                str(payload["address_id"]),
+                str(payload.get("payment_method") or "UPI"),
             )
-        if payload.get("coupon_code"):
+            cart_updated = True
+            order_placed = True
+            result_meta = {"order_id": order.id, "grand_total": order.bill.grand_total}
+            rider_txt = (
+                f" Assigned delivery partner: {order.delivery_partner_name}."
+                if order.delivery_partner_name
+                else ""
+            )
+            reply = f"Order {order.id} placed from {order.restaurant_name} (₹{order.bill.grand_total})!{rider_txt}"
+            action_cards = [
+                {
+                    "type": "order",
+                    "id": order.id,
+                    "title": f"Track Order {order.id}",
+                    "subtitle": f"{order.restaurant_name} · Live Map",
+                    "meta": f"₹{order.bill.grand_total}",
+                    "href": f"/orders/{order.id}",
+                }
+            ]
+
+        elif action_type == "place_cart_order":
+            order = place_order_for_user(
+                user_id,
+                str(payload["address_id"]),
+                str(payload.get("payment_method") or "UPI"),
+            )
+            cart_updated = True
+            order_placed = True
+            result_meta = {"order_id": order.id, "grand_total": order.bill.grand_total}
+            reply = f"Done! Order {order.id} placed from {order.restaurant_name} (₹{order.bill.grand_total})."
+            action_cards = [
+                {
+                    "type": "order",
+                    "id": order.id,
+                    "title": f"Track Order {order.id}",
+                    "subtitle": f"{order.restaurant_name} · Live Map",
+                    "meta": order.delivery_partner_name or "",
+                    "href": f"/orders/{order.id}",
+                }
+            ]
+
+        elif action_type == "add_to_cart":
+            cart = set_cart_item_for_user(
+                user_id,
+                str(payload["menu_item_id"]),
+                int(payload["quantity"]),
+                replace_restaurant=bool(payload.get("replace_restaurant")),
+            )
+            cart_updated = True
+            result_meta = {"cart_total": cart.bill.grand_total}
+            reply = f"Added {payload['quantity']}× {payload['name']} to your cart. Current total: ₹{cart.bill.grand_total}."
+            action_cards = [
+                {
+                    "type": "cart",
+                    "id": str(payload["menu_item_id"]),
+                    "title": str(payload["name"]),
+                    "subtitle": "Added to your cart",
+                    "meta": f"₹{cart.bill.grand_total}",
+                    "href": "/cart",
+                }
+            ]
+
+        elif action_type == "manage_cart_options":
+            with get_connection() as conn:
+                cart_row = conn.execute("SELECT * FROM carts WHERE user_id = ?", (user_id,)).fetchone()
+                if cart_row is not None:
+                    coupon = payload.get("coupon_code", cart_row["coupon_code"])
+                    tip = int(payload.get("tip_amount", cart_row["tip_amount"]))
+                    cutlery = (
+                        (1 if payload["opt_out_cutlery"] else 0)
+                        if "opt_out_cutlery" in payload
+                        else int(cart_row["opt_out_cutlery"])
+                    )
+                    instructions = payload.get("cooking_instructions", cart_row["cooking_instructions"])
+                    conn.execute(
+                        """
+                        UPDATE carts
+                        SET coupon_code = ?, tip_amount = ?, opt_out_cutlery = ?, cooking_instructions = ?, updated_at = ?
+                        WHERE user_id = ?
+                        """,
+                        (coupon, tip, cutlery, instructions, now_iso, user_id),
+                    )
+            cart = get_cart_state(user_id)
+            cart_updated = True
+            result_meta = {"cart_total": cart.bill.grand_total}
+            reply = f"Your cart has been updated. New total: ₹{cart.bill.grand_total}."
+            action_cards = [
+                {
+                    "type": "cart",
+                    "id": "cart",
+                    "title": "Open Cart & Checkout",
+                    "subtitle": f"{cart.item_count} item(s)",
+                    "meta": f"₹{cart.bill.grand_total}",
+                    "href": "/cart",
+                }
+            ]
+
+        elif action_type == "clear_cart":
+            with get_connection() as conn:
+                conn.execute("DELETE FROM cart_items WHERE user_id = ?", (user_id,))
+                conn.execute(
+                    "UPDATE carts SET restaurant_id = NULL, coupon_code = NULL, tip_amount = 0, cooking_instructions = '', updated_at = ? WHERE user_id = ?",
+                    (now_iso, user_id),
+                )
+            cart_updated = True
+            reply = "Your cart has been cleared."
+
+        elif action_type == "reorder_past_order":
+            items = payload.get("items", [])
+            loaded_count = 0
+            for idx, it in enumerate(items):
+                set_cart_item_for_user(
+                    user_id,
+                    str(it["menu_item_id"]),
+                    int(it.get("quantity") or 1),
+                    replace_restaurant=(idx == 0),
+                    allergen_note=str(it.get("allergen_note") or "") or None,
+                )
+                loaded_count += 1
+            cart = get_cart_state(user_id)
+            cart_updated = True
+            reply = f"Reordered {loaded_count} item(s) from {payload.get('restaurant_name', '')} into your cart (total ₹{cart.bill.grand_total})."
+            action_cards = [
+                {
+                    "type": "cart",
+                    "id": "cart",
+                    "title": "Open Cart & Checkout",
+                    "subtitle": f"{cart.item_count} item(s) loaded",
+                    "meta": f"₹{cart.bill.grand_total}",
+                    "href": "/cart",
+                }
+            ]
+
+        elif action_type == "cancel_order":
+            order_id = str(payload["order_id"])
+            with get_connection() as conn:
+                ord_row = conn.execute(
+                    "SELECT status FROM orders WHERE id = ? AND user_id = ?", (order_id, user_id)
+                ).fetchone()
+                if ord_row is None or str(ord_row["status"]) not in ("CONFIRMED", "PREPARING"):
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="This order can no longer be cancelled.",
+                    )
+                conn.execute(
+                    "UPDATE orders SET status = 'CANCELLED', dispatch_status = 'CANCELLED', assigned_partner_id = NULL, updated_at = ? WHERE id = ?",
+                    (now_iso, order_id),
+                )
+                conn.execute(
+                    "UPDATE delivery_partner_notifications SET status = 'CANCELLED' WHERE order_id = ?",
+                    (order_id,),
+                )
+                release_stock_on_order_cancelled(conn, order_id, now_iso)
+                release_order_qr_key(conn, order_id, "CANCELLED", now_iso)
+                rebalance_ready_orders_waitlist(conn, now_iso)
+                location_hub.notify_order(order_id)
+            result_meta = {"order_id": order_id, "status": "CANCELLED"}
+            reply = f"Order {order_id} has been cancelled and reserved stock has been released."
+            action_cards = [
+                {
+                    "type": "order",
+                    "id": order_id,
+                    "title": f"Cancelled · {order_id}",
+                    "subtitle": "View order details",
+                    "href": f"/orders/{order_id}",
+                }
+            ]
+
+        elif action_type == "submit_review":
+            final_comment = (
+                edited_comment.strip()[:600]
+                if (edited_comment and edited_comment.strip())
+                else str(payload["comment"])
+            )
+            final_rating = (
+                int(edited_rating)
+                if (edited_rating is not None and 1 <= int(edited_rating) <= 5)
+                else int(payload["rating"])
+            )
+            review_id = f"rev-{uuid4().hex[:10]}"
+            rest_id = str(payload["restaurant_id"])
+            menu_item_id = payload.get("menu_item_id")
+            customer_name = _get_user_full_name(user_id)
             with get_connection() as conn:
                 conn.execute(
-                    "UPDATE carts SET coupon_code = ?, updated_at = ? WHERE user_id = ?",
-                    (payload["coupon_code"], now_iso, user_id),
-                )
-        order = place_order_for_user(
-            user_id,
-            str(payload["address_id"]),
-            str(payload.get("payment_method") or "UPI"),
-        )
-        cart_updated = True
-        order_placed = True
-        result_meta = {"order_id": order.id, "grand_total": order.bill.grand_total}
-        rider_txt = (
-            f" Assigned delivery partner: {order.delivery_partner_name}."
-            if order.delivery_partner_name
-            else ""
-        )
-        reply = f"Order {order.id} placed from {order.restaurant_name} (₹{order.bill.grand_total})!{rider_txt}"
-        action_cards = [
-            {
-                "type": "order",
-                "id": order.id,
-                "title": f"Track Order {order.id}",
-                "subtitle": f"{order.restaurant_name} · Live Map",
-                "meta": f"₹{order.bill.grand_total}",
-                "href": f"/orders/{order.id}",
-            }
-        ]
-
-    elif action_type == "place_cart_order":
-        order = place_order_for_user(
-            user_id,
-            str(payload["address_id"]),
-            str(payload.get("payment_method") or "UPI"),
-        )
-        cart_updated = True
-        order_placed = True
-        result_meta = {"order_id": order.id, "grand_total": order.bill.grand_total}
-        reply = f"Done! Order {order.id} placed from {order.restaurant_name} (₹{order.bill.grand_total})."
-        action_cards = [
-            {
-                "type": "order",
-                "id": order.id,
-                "title": f"Track Order {order.id}",
-                "subtitle": f"{order.restaurant_name} · Live Map",
-                "meta": order.delivery_partner_name or "",
-                "href": f"/orders/{order.id}",
-            }
-        ]
-
-    elif action_type == "add_to_cart":
-        cart = set_cart_item_for_user(
-            user_id,
-            str(payload["menu_item_id"]),
-            int(payload["quantity"]),
-            replace_restaurant=bool(payload.get("replace_restaurant")),
-        )
-        cart_updated = True
-        result_meta = {"cart_total": cart.bill.grand_total}
-        reply = f"Added {payload['quantity']}× {payload['name']} to your cart. Current total: ₹{cart.bill.grand_total}."
-        action_cards = [
-            {
-                "type": "cart",
-                "id": str(payload["menu_item_id"]),
-                "title": str(payload["name"]),
-                "subtitle": "Added to your cart",
-                "meta": f"₹{cart.bill.grand_total}",
-                "href": "/cart",
-            }
-        ]
-
-    elif action_type == "manage_cart_options":
-        with get_connection() as conn:
-            cart_row = conn.execute("SELECT * FROM carts WHERE user_id = ?", (user_id,)).fetchone()
-            if cart_row is not None:
-                coupon = payload.get("coupon_code", cart_row["coupon_code"])
-                tip = int(payload.get("tip_amount", cart_row["tip_amount"]))
-                cutlery = (
-                    (1 if payload["opt_out_cutlery"] else 0)
-                    if "opt_out_cutlery" in payload
-                    else int(cart_row["opt_out_cutlery"])
-                )
-                instructions = payload.get("cooking_instructions", cart_row["cooking_instructions"])
-                conn.execute(
                     """
-                    UPDATE carts
-                    SET coupon_code = ?, tip_amount = ?, opt_out_cutlery = ?, cooking_instructions = ?, updated_at = ?
-                    WHERE user_id = ?
+                    INSERT INTO restaurant_reviews (
+                        id, restaurant_id, order_id, user_id, menu_item_id,
+                        customer_name, rating, dish_highlight, comment, raw_comment, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (coupon, tip, cutlery, instructions, now_iso, user_id),
+                    (
+                        review_id,
+                        rest_id,
+                        str(payload["order_id"]),
+                        user_id,
+                        str(menu_item_id) if menu_item_id else None,
+                        customer_name,
+                        final_rating,
+                        str(payload["dish_highlight"]),
+                        final_comment,
+                        str(payload.get("raw_comment") or ""),
+                        now_iso,
+                    ),
                 )
-        cart = get_cart_state(user_id)
-        cart_updated = True
-        result_meta = {"cart_total": cart.bill.grand_total}
-        reply = f"Your cart has been updated. New total: ₹{cart.bill.grand_total}."
-        action_cards = [
-            {
-                "type": "cart",
-                "id": "cart",
-                "title": "Open Cart & Checkout",
-                "subtitle": f"{cart.item_count} item(s)",
-                "meta": f"₹{cart.bill.grand_total}",
-                "href": "/cart",
-            }
-        ]
-
-    elif action_type == "clear_cart":
-        with get_connection() as conn:
-            conn.execute("DELETE FROM cart_items WHERE user_id = ?", (user_id,))
-            conn.execute(
-                "UPDATE carts SET restaurant_id = NULL, coupon_code = NULL, tip_amount = 0, cooking_instructions = '', updated_at = ? WHERE user_id = ?",
-                (now_iso, user_id),
-            )
-        cart_updated = True
-        reply = "Your cart has been cleared."
-
-    elif action_type == "reorder_past_order":
-        items = payload.get("items", [])
-        loaded_count = 0
-        for idx, it in enumerate(items):
-            set_cart_item_for_user(
-                user_id,
-                str(it["menu_item_id"]),
-                int(it.get("quantity") or 1),
-                replace_restaurant=(idx == 0),
-                allergen_note=str(it.get("allergen_note") or "") or None,
-            )
-            loaded_count += 1
-        cart = get_cart_state(user_id)
-        cart_updated = True
-        reply = f"Reordered {loaded_count} item(s) from {payload.get('restaurant_name', '')} into your cart (total ₹{cart.bill.grand_total})."
-        action_cards = [
-            {
-                "type": "cart",
-                "id": "cart",
-                "title": "Open Cart & Checkout",
-                "subtitle": f"{cart.item_count} item(s) loaded",
-                "meta": f"₹{cart.bill.grand_total}",
-                "href": "/cart",
-            }
-        ]
-
-    elif action_type == "cancel_order":
-        order_id = str(payload["order_id"])
-        with get_connection() as conn:
-            ord_row = conn.execute(
-                "SELECT status FROM orders WHERE id = ? AND user_id = ?", (order_id, user_id)
-            ).fetchone()
-            if ord_row is None or str(ord_row["status"]) not in ("CONFIRMED", "PREPARING"):
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="This order can no longer be cancelled.",
-                )
-            conn.execute(
-                "UPDATE orders SET status = 'CANCELLED', dispatch_status = 'CANCELLED', assigned_partner_id = NULL, updated_at = ? WHERE id = ?",
-                (now_iso, order_id),
-            )
-            conn.execute(
-                "UPDATE delivery_partner_notifications SET status = 'CANCELLED' WHERE order_id = ?",
-                (order_id,),
-            )
-            release_stock_on_order_cancelled(conn, order_id, now_iso)
-            release_order_qr_key(conn, order_id, "CANCELLED", now_iso)
-            rebalance_ready_orders_waitlist(conn, now_iso)
-            location_hub.notify_order(order_id)
-        result_meta = {"order_id": order_id, "status": "CANCELLED"}
-        reply = f"Order {order_id} has been cancelled and reserved stock has been released."
-        action_cards = [
-            {
-                "type": "order",
-                "id": order_id,
-                "title": f"Cancelled · {order_id}",
-                "subtitle": "View order details",
-                "href": f"/orders/{order_id}",
-            }
-        ]
-
-    elif action_type == "submit_review":
-        final_comment = (
-            edited_comment.strip()[:600]
-            if (edited_comment and edited_comment.strip())
-            else str(payload["comment"])
-        )
-        final_rating = (
-            int(edited_rating)
-            if (edited_rating is not None and 1 <= int(edited_rating) <= 5)
-            else int(payload["rating"])
-        )
-        review_id = f"rev-{uuid4().hex[:10]}"
-        rest_id = str(payload["restaurant_id"])
-        menu_item_id = payload.get("menu_item_id")
-        customer_name = _get_user_full_name(user_id)
-        with get_connection() as conn:
-            conn.execute(
-                """
-                INSERT INTO restaurant_reviews (
-                    id, restaurant_id, order_id, user_id, menu_item_id,
-                    customer_name, rating, dish_highlight, comment, raw_comment, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    review_id,
-                    rest_id,
-                    str(payload["order_id"]),
-                    user_id,
-                    str(menu_item_id) if menu_item_id else None,
-                    customer_name,
-                    final_rating,
-                    str(payload["dish_highlight"]),
-                    final_comment,
-                    str(payload.get("raw_comment") or ""),
-                    now_iso,
-                ),
-            )
-            # Update weighted average rating on restaurant & dish
-            rest_row = conn.execute(
-                "SELECT rating, rating_count FROM restaurants WHERE id = ?", (rest_id,)
-            ).fetchone()
-            if rest_row is not None:
-                rc = max(0, int(rest_row["rating_count"] or 0))
-                new_r = round(((float(rest_row["rating"] or 4.0) * rc) + final_rating) / (rc + 1), 2)
-                conn.execute(
-                    "UPDATE restaurants SET rating = ?, rating_count = ? WHERE id = ?",
-                    (new_r, rc + 1, rest_id),
-                )
-            if menu_item_id:
-                mi_row = conn.execute(
-                    "SELECT rating, rating_count FROM menu_items WHERE id = ?", (str(menu_item_id),)
+                # Update weighted average rating on restaurant & dish
+                rest_row = conn.execute(
+                    "SELECT rating, rating_count FROM restaurants WHERE id = ?", (rest_id,)
                 ).fetchone()
-                if mi_row is not None:
-                    mc = max(0, int(mi_row["rating_count"] or 0))
-                    new_m = round(((float(mi_row["rating"] or 4.0) * mc) + final_rating) / (mc + 1), 2)
+                if rest_row is not None:
+                    rc = max(0, int(rest_row["rating_count"] or 0))
+                    new_r = round(((float(rest_row["rating"] or 4.0) * rc) + final_rating) / (rc + 1), 2)
                     conn.execute(
-                        "UPDATE menu_items SET rating = ?, rating_count = ? WHERE id = ?",
-                        (new_m, mc + 1, str(menu_item_id)),
+                        "UPDATE restaurants SET rating = ?, rating_count = ? WHERE id = ?",
+                        (new_r, rc + 1, rest_id),
                     )
-        review_submitted = True
-        from app.core.cache import invalidate_restaurant_cache
+                if menu_item_id:
+                    mi_row = conn.execute(
+                        "SELECT rating, rating_count FROM menu_items WHERE id = ?", (str(menu_item_id),)
+                    ).fetchone()
+                    if mi_row is not None:
+                        mc = max(0, int(mi_row["rating_count"] or 0))
+                        new_m = round(((float(mi_row["rating"] or 4.0) * mc) + final_rating) / (mc + 1), 2)
+                        conn.execute(
+                            "UPDATE menu_items SET rating = ?, rating_count = ? WHERE id = ?",
+                            (new_m, mc + 1, str(menu_item_id)),
+                        )
+            review_submitted = True
+            from app.core.cache import invalidate_restaurant_cache
 
-        invalidate_restaurant_cache(rest_id)
-        result_meta = {"review_id": review_id, "rating": final_rating}
-        reply = (
-            f"Your {final_rating}-star review for {payload['dish_highlight']} at {payload['restaurant_name']} has been posted."
-        )
-        action_cards = [
-            {
-                "type": "restaurant",
-                "id": rest_id,
-                "title": f"View Review on {payload['restaurant_name']}",
-                "subtitle": f"{final_rating}★ · {payload['dish_highlight']}",
-                "href": f"/restaurants/{rest_id}#reviews",
-            }
-        ]
-        if final_rating <= 2:
-            follow_ups = ["Report order issue for refund support"]
+            invalidate_restaurant_cache(rest_id)
+            result_meta = {"review_id": review_id, "rating": final_rating}
+            reply = (
+                f"Your {final_rating}-star review for {payload['dish_highlight']} at {payload['restaurant_name']} has been posted."
+            )
+            action_cards = [
+                {
+                    "type": "restaurant",
+                    "id": rest_id,
+                    "title": f"View Review on {payload['restaurant_name']}",
+                    "subtitle": f"{final_rating}★ · {payload['dish_highlight']}",
+                    "href": f"/restaurants/{rest_id}#reviews",
+                }
+            ]
+            if final_rating <= 2:
+                follow_ups = ["Report order issue for refund support"]
 
-    elif action_type == "report_order_issue":
-        ticket = create_support_ticket_for_user(
-            user_id,
-            order_id=str(payload["order_id"]),
-            issue_category=str(payload["issue_category"]),
-            requested_resolution=str(payload["requested_resolution"]),
-            description=str(payload["description"]),
-            raw_message=str(payload.get("raw_message") or ""),
-        )
-        ticket_id = ticket.id
-        result_meta = {"ticket_id": ticket_id, "status": ticket.status}
-        reply = (
-            f"Support ticket {ticket_id} has been created for order {payload['order_id']}. "
-            "You can track its progress anytime in Support."
-        )
-        action_cards = [
-            {
-                "type": "support",
-                "id": ticket_id,
-                "title": f"Track Ticket {ticket_id}",
-                "subtitle": f"Order {payload['order_id']} · {payload['requested_resolution'].replace('_', ' ').title()}",
-                "meta": ticket.status,
-                "href": f"/support?ticket={ticket_id}",
-            }
-        ]
+        elif action_type == "place_scheduled_order":
+            run_id = str(payload.get("run_id") or "")
+            order = place_order_from_snapshot(
+                user_id=user_id,
+                restaurant_id=str(payload["restaurant_id"]),
+                address_id=str(payload["address_id"]),
+                items_snapshot=list(payload["items"]),
+                bill=CartBillResponse(**payload["bill"]),
+                payment_method=str(payload.get("payment_method") or "UPI_AUTOPAY_SIMULATED"),
+                scheduled_run_id=run_id or None,
+                is_simulated_payment=True,
+                clear_cart_mode="NONE",
+            )
+            if run_id:
+                with get_connection() as conn:
+                    conn.execute(
+                        "UPDATE meal_schedule_runs SET status = 'ORDERED', order_id = ?, reason = ?, completed_at = ?, updated_at = ? WHERE id = ?",
+                        (order.id, f"Customer approved and placed order {order.id}.", now_iso, now_iso, run_id),
+                    )
+            order_placed = True
+            result_meta = {"order_id": order.id, "grand_total": order.bill.grand_total}
+            reply = f"Scheduled order {order.id} placed from {order.restaurant_name} (₹{order.bill.grand_total})! Your unrelated cart items were kept safe."
+            action_cards = [
+                {
+                    "type": "order",
+                    "id": order.id,
+                    "title": f"Track Order {order.id}",
+                    "subtitle": f"{order.restaurant_name} · ₹{order.bill.grand_total}",
+                    "meta": order.status,
+                    "href": f"/orders/{order.id}",
+                }
+            ]
 
-    elif action_type == "update_profile_preferences":
+        elif action_type == "create_meal_schedule":
+            from app.modules.schedules.schemas import MealScheduleCreateRequest, ScheduleDietaryConstraints, ScheduleItemInput
+            from app.modules.schedules.service import create_meal_schedule
+            req = MealScheduleCreateRequest(
+                title=str(payload.get("title") or "Recurring Meal"),
+                restaurant_id=str(payload["restaurant_id"]),
+                items=[ScheduleItemInput(**i) for i in payload["items"]],
+                address_id=str(payload["address_id"]),
+                schedule_kind=payload.get("schedule_kind", "WEEKDAYS"),
+                days_of_week=list(payload.get("days_of_week") or []),
+                time_of_day=str(payload.get("time_of_day") or "08:00"),
+                time_semantics=payload.get("time_semantics", "DELIVERY"),
+                timezone=str(payload.get("timezone") or "Asia/Kolkata"),
+                execution_mode=payload.get("execution_mode", "CART_APPROVAL"),
+                spending_limit_rupees=int(payload.get("spending_limit_rupees") or 250),
+                permitted_substitutions=list(payload.get("permitted_substitutions") or []),
+                expires_at=payload.get("expires_at"),
+                payment_method=str(payload.get("payment_method") or "UPI_AUTOPAY_SIMULATED"),
+                dietary_constraints=ScheduleDietaryConstraints(**(payload.get("dietary_constraints") or {})),
+                confirmed=True,
+            )
+            sched = create_meal_schedule(user_id, req)
+            result_meta = {"schedule_id": sched.id, "next_run_at": sched.next_run_at}
+            reply = (
+                f"Recurring meal schedule {sched.id} ('{sched.title}') is now ACTIVE. "
+                f"Mode: {sched.execution_mode.replace('_', ' ').title()}. Next run: {sched.next_run_at}."
+            )
+            action_cards = [
+                {
+                    "type": "schedule",
+                    "id": sched.id,
+                    "title": f"Manage {sched.title}",
+                    "subtitle": f"{sched.schedule_kind} · {sched.time_of_day} ({sched.time_semantics}) · ₹{sched.spending_limit_rupees} cap",
+                    "meta": sched.status,
+                    "href": "/schedules",
+                }
+            ]
+
+        elif action_type == "report_order_issue":
+            ticket = create_support_ticket_for_user(
+                user_id,
+                order_id=str(payload["order_id"]),
+                issue_category=str(payload["issue_category"]),
+                requested_resolution=str(payload["requested_resolution"]),
+                description=str(payload["description"]),
+                raw_message=str(payload.get("raw_message") or ""),
+                idempotency_key=f"genie-act-{action_id}",
+                evidence=payload.get("evidence") or {"source": "genie_chat", "action_id": action_id},
+                conversation_summary=str(payload.get("description") or ""),
+                escalate_to_crm=True,
+            )
+            ticket_id = ticket.id
+            result_meta = {"ticket_id": ticket_id, "status": ticket.status, "conversation_id": ticket.conversation_id}
+            esc_txt = f" and escalated to CRM support ({ticket.conversation_id})" if ticket.conversation_id else ""
+            reply = (
+                f"Support ticket {ticket_id} has been created for order {payload['order_id']}{esc_txt}. "
+                "You can track its progress anytime in Support."
+            )
+            action_cards = [
+                {
+                    "type": "support",
+                    "id": ticket_id,
+                    "title": f"Track Ticket {ticket_id}",
+                    "subtitle": f"Order {payload['order_id']} · {payload['requested_resolution'].replace('_', ' ').title()}",
+                    "meta": ticket.status,
+                    "href": f"/support?ticket={ticket_id}",
+                }
+            ]
+
+        elif action_type == "update_profile_preferences":
+            with get_connection() as conn:
+                prof = conn.execute(
+                    "SELECT * FROM customer_profiles WHERE user_id = ?", (user_id,)
+                ).fetchone()
+                if prof is not None:
+                    favs = list(json.loads(prof["favourite_restaurant_ids_json"] or "[]"))
+                    budget = int(prof["default_budget"] or 450)
+                    allergen_ings = list(json.loads(prof["allergen_ingredients_json"] or "[]"))
+                    if payload.get("toggle_favourite_restaurant_id"):
+                        rid = str(payload["toggle_favourite_restaurant_id"])
+                        if rid in favs:
+                            favs = [x for x in favs if x != rid]
+                        else:
+                            favs.append(rid)
+                    if payload.get("default_budget"):
+                        budget = int(payload["default_budget"])
+                    if payload.get("add_allergen_ingredients"):
+                        allergen_ings = normalize_string_list(
+                            allergen_ings + list(payload["add_allergen_ingredients"])
+                        )
+                    conn.execute(
+                        """
+                        UPDATE customer_profiles
+                        SET favourite_restaurant_ids_json = ?, default_budget = ?,
+                            allergen_ingredients_json = ?, updated_at = ?
+                        WHERE user_id = ?
+                        """,
+                        (json.dumps(favs), budget, json.dumps(allergen_ings), now_iso, user_id),
+                    )
+            from app.core.cache import invalidate_user_cache
+
+            invalidate_user_cache(user_id)
+            reply = "Your customer profile preferences have been updated."
+            action_cards = [
+                {
+                    "type": "profile",
+                    "id": "profile",
+                    "title": "View Profile",
+                    "subtitle": "Preferences saved",
+                    "href": "/profile",
+                }
+            ]
+
+    except Exception:
         with get_connection() as conn:
-            prof = conn.execute(
-                "SELECT * FROM customer_profiles WHERE user_id = ?", (user_id,)
-            ).fetchone()
-            if prof is not None:
-                favs = list(json.loads(prof["favourite_restaurant_ids_json"] or "[]"))
-                budget = int(prof["default_budget"] or 450)
-                allergen_ings = list(json.loads(prof["allergen_ingredients_json"] or "[]"))
-                if payload.get("toggle_favourite_restaurant_id"):
-                    rid = str(payload["toggle_favourite_restaurant_id"])
-                    if rid in favs:
-                        favs = [x for x in favs if x != rid]
-                    else:
-                        favs.append(rid)
-                if payload.get("default_budget"):
-                    budget = int(payload["default_budget"])
-                if payload.get("add_allergen_ingredients"):
-                    allergen_ings = normalize_string_list(
-                        allergen_ings + list(payload["add_allergen_ingredients"])
-                    )
-                conn.execute(
-                    """
-                    UPDATE customer_profiles
-                    SET favourite_restaurant_ids_json = ?, default_budget = ?,
-                        allergen_ingredients_json = ?, updated_at = ?
-                    WHERE user_id = ?
-                    """,
-                    (json.dumps(favs), budget, json.dumps(allergen_ings), now_iso, user_id),
-                )
-        from app.core.cache import invalidate_user_cache
-
-        invalidate_user_cache(user_id)
-        reply = "Your customer profile preferences have been updated."
-        action_cards = [
-            {
-                "type": "profile",
-                "id": "profile",
-                "title": "View Profile",
-                "subtitle": "Preferences saved",
-                "href": "/profile",
-            }
-        ]
+            conn.execute(
+                "UPDATE genie_pending_actions SET status = 'PENDING', resolved_at = NULL WHERE id = ? AND user_id = ?",
+                (action_id, user_id),
+            )
+        raise
 
     with get_connection() as conn:
         conn.execute(
@@ -2178,4 +2341,186 @@ def resolve_pending_action(
         review_submitted=review_submitted,
         action_cards=action_cards,
         follow_up_suggestions=follow_ups,
+    )
+
+
+def propose_meal_schedule_from_text(
+    *,
+    user_id: str,
+    text: str,
+    memory: GenieMemoryState,
+) -> ActionProposalOutcome:
+    """Parse a natural-language recurring meal request and create a confirmation-gated preview."""
+    from app.modules.schedules.schemas import MealSchedulePreviewRequest, ScheduleDietaryConstraints, ScheduleItemInput
+    from app.modules.schedules.service import preview_meal_schedule
+
+    lower = text.lower()
+    if "weekend" in lower:
+        kind = "WEEKENDS"
+    elif "weekday" in lower or "mon-fri" in lower or "monday to friday" in lower:
+        kind = "WEEKDAYS"
+    elif "every day" in lower or "daily" in lower:
+        kind = "DAILY"
+    else:
+        kind = "WEEKDAYS"
+
+    time_of_day = "08:00"
+    m_time = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b", lower)
+    if m_time:
+        hr = int(m_time.group(1))
+        mn = int(m_time.group(2) or "0")
+        ap = m_time.group(3)
+        if ap == "pm" and hr < 12:
+            hr += 12
+        if ap == "am" and hr == 12:
+            hr = 0
+        time_of_day = f"{hr:02d}:{mn:02d}"
+
+    # Clarify whether time means placement or delivery
+    time_semantics = "PLACEMENT" if any(w in lower for w in ("place at", "order at", "submit at")) else "DELIVERY"
+
+    budget = 250
+    m_bud = re.search(r"(?:under|below|max|₹|rs\.?)\s*(\d{2,4})", lower)
+    if m_bud:
+        budget = max(50, int(m_bud.group(1)))
+
+    veg_only = bool(memory.veg_only or any(w in lower for w in ("veg", "vegetarian", "pure veg")))
+    high_protein = any(w in lower for w in ("protein", "high-protein", "high protein"))
+
+    with get_connection() as conn:
+        addr = conn.execute(
+            "SELECT id FROM customer_addresses WHERE user_id = ? ORDER BY is_default DESC, created_at ASC LIMIT 1",
+            (user_id,),
+        ).fetchone()
+    if addr is None:
+        return ActionProposalOutcome(
+            reply="Please add a delivery address in your Profile before activating a recurring meal schedule.",
+            tool_used="create_meal_schedule",
+            action_cards=[{"type": "profile", "id": "addr", "title": "Add Delivery Address", "subtitle": "Required for schedules", "href": "/profile"}],
+        )
+
+    filters = GenieFoodFilters(
+        veg_only=veg_only if veg_only else None,
+        min_protein_g=16 if high_protein else None,
+        max_price=budget,
+        exclude_allergens=list(memory.exclude_allergens),
+    )
+    ctx = load_user_recommendation_context(user_id)
+    candidates = [c for c in _load_candidates(ctx) if _matches_filters(c, filters) and c.get("available_stock", 0) > 0]
+    # Exclude dishes with incomplete ingredients or known allergen conflicts from automated schedules
+    safe_candidates = [
+        c for c in candidates
+        if bool(c.get("ingredients")) and not c.get("has_allergen_warning")
+    ]
+    if not safe_candidates:
+        # Relax price cap slightly only for preview explanation if dish price fits separately from fees
+        relaxed = GenieFoodFilters(
+            veg_only=veg_only if veg_only else None,
+            min_protein_g=16 if high_protein else None,
+            exclude_allergens=list(memory.exclude_allergens),
+        )
+        safe_candidates = [
+            c for c in _load_candidates(ctx)
+            if _matches_filters(c, relaxed) and bool(c.get("ingredients")) and not c.get("has_allergen_warning") and c.get("available_stock", 0) > 0
+        ]
+    if not safe_candidates:
+        return ActionProposalOutcome(
+            reply=(
+                "I couldn't find an in-stock dish with complete ingredient data that satisfies all your "
+                "dietary/allergen rules for an automated schedule. Please check the menu or adjust your constraints."
+            ),
+            tool_used="create_meal_schedule",
+            action_cards=[{"type": "schedule", "id": "new", "title": "Open Meal Schedules", "subtitle": "Customize schedule manually", "href": "/schedules"}],
+        )
+
+    safe_candidates.sort(key=lambda c: (-int(c.get("protein_g") or 0) if high_protein else 0, int(c.get("price") or 9999)))
+    chosen = safe_candidates[0]
+    title = f"{'High-Protein ' if high_protein else ''}{chosen['dish_name']} ({kind.title()})"
+    preview_req = MealSchedulePreviewRequest(
+        title=title[:120],
+        restaurant_id=str(chosen["restaurant_id"]),
+        items=[ScheduleItemInput(menu_item_id=str(chosen["dish_id"]), quantity=1)],
+        address_id=str(addr["id"]),
+        schedule_kind=kind,  # type: ignore[arg-type]
+        time_of_day=time_of_day,
+        time_semantics=time_semantics,  # type: ignore[arg-type]
+        timezone="Asia/Kolkata",
+        execution_mode="CART_APPROVAL",
+        spending_limit_rupees=max(budget, 150),
+        payment_method="UPI_AUTOPAY_SIMULATED",
+        dietary_constraints=ScheduleDietaryConstraints(
+            veg_only=veg_only,
+            exclude_allergens=list(memory.exclude_allergens),
+            min_protein_g=16 if high_protein else None,
+        ),
+    )
+    preview = preview_meal_schedule(user_id, preview_req)
+
+    details = [
+        GeniePendingActionDetail(label="Restaurant", value=preview.restaurant_name),
+        GeniePendingActionDetail(label="Dish", value=f"1× {chosen['dish_name']} (₹{chosen['price']}, {chosen['protein_g']}g protein)"),
+        GeniePendingActionDetail(label="Schedule", value=f"{kind.title()} · {time_of_day} ({time_semantics.title()} time, Asia/Kolkata)"),
+        GeniePendingActionDetail(label="Next run", value=preview.next_run_at),
+        GeniePendingActionDetail(label="Total (with fees/tax)", value=f"₹{preview.bill['grand_total']} (limit ₹{preview.spending_limit_rupees})", highlight=True),
+        GeniePendingActionDetail(label="Default mode", value="Prepare cart & ask approval (safe default)"),
+        GeniePendingActionDetail(label="Payment", value=f"{preview.payment_method} (Simulated)"),
+    ]
+    if preview.safety_warnings:
+        details.append(GeniePendingActionDetail(label="Safety warning", value="; ".join(preview.safety_warnings)))
+    if preview.blocking_issues:
+        details.append(GeniePendingActionDetail(label="Needs attention", value="; ".join(preview.blocking_issues)))
+
+    if not preview.can_activate:
+        return ActionProposalOutcome(
+            reply=(
+                f"I prepared a preview for {chosen['dish_name']} at {preview.restaurant_name}, but it cannot be activated as-is: "
+                f"{'; '.join(preview.blocking_issues)}. Total with fees/tax is ₹{preview.bill['grand_total']}."
+            ),
+            tool_used="create_meal_schedule",
+            action_cards=[{"type": "schedule", "id": "new", "title": "Adjust & Activate in Schedules", "subtitle": f"Total ₹{preview.bill['grand_total']} · {kind.title()} {time_of_day}", "href": "/schedules"}],
+            follow_up_suggestions=["Show my meal schedules"],
+        )
+
+    pending = create_pending_action(
+        user_id=user_id,
+        action_type="create_meal_schedule",
+        tool_name="place_order",
+        title=f"Activate Schedule: {title[:60]}",
+        summary=f"{chosen['dish_name']} · {kind.title()} {time_of_day} ({time_semantics.title()}) · ₹{preview.bill['grand_total']}",
+        payload={
+            "title": preview.title,
+            "restaurant_id": preview.restaurant_id,
+            "items": [{"menu_item_id": str(chosen["dish_id"]), "quantity": 1, "allergen_note": ""}],
+            "address_id": preview.address_id,
+            "schedule_kind": preview.schedule_kind,
+            "days_of_week": preview.days_of_week,
+            "time_of_day": preview.time_of_day,
+            "time_semantics": preview.time_semantics,
+            "timezone": preview.timezone,
+            "execution_mode": preview.execution_mode,
+            "spending_limit_rupees": preview.spending_limit_rupees,
+            "permitted_substitutions": [],
+            "expires_at": None,
+            "payment_method": preview.payment_method,
+            "dietary_constraints": preview_req.dietary_constraints.model_dump(),
+        },
+        details=details,
+        selection_reasons=[
+            f"Matches {'veg-only, ' if veg_only else ''}{'high-protein, ' if high_protein else ''}complete ingredient data",
+            f"Time clarified as {time_semantics.title()} time in Asia/Kolkata",
+        ],
+        approve_label="Confirm & Activate Schedule",
+        reject_label="Cancel",
+    )
+    return ActionProposalOutcome(
+        reply=(
+            f"I drafted a recurring schedule for 1× {chosen['dish_name']} from {preview.restaurant_name} "
+            f"({kind.title()} at {time_of_day} {time_semantics.lower()} time, Asia/Kolkata). "
+            f"Estimated total is ₹{preview.bill['grand_total']}. Review the preview and confirm to activate."
+        ),
+        tool_used="create_meal_schedule",
+        requires_confirmation=True,
+        pending_action=pending,
+        action_cards=[{"type": "schedule", "id": "preview", "title": "View All Schedules", "subtitle": "Manage recurring meals", "href": "/schedules"}],
+        follow_up_suggestions=["Show my meal schedules"],
     )

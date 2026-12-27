@@ -37,25 +37,13 @@ test.describe("Twiggy Restaurant Owner & Handler Portals", () => {
     await expect(page).toHaveURL(/\/restaurant\/handler$/);
     await expect(page.getByTestId("handler-queue-page")).toBeVisible();
 
-    // Workspace toggle is visible for Handler with role-aware label
-    const switcher = page.getByTestId("workspace-switcher");
-    await expect(switcher).toBeVisible();
-    await expect(switcher.getByTestId("workspace-tab-CUSTOMER")).toHaveText("Customer");
-    await expect(switcher.getByTestId("workspace-tab-RESTAURANT")).toHaveText("Handler Portal");
-
-    // Toggle to Customer view -> switcher remains visible on /restaurants with Customer active
-    await switcher.getByTestId("workspace-tab-CUSTOMER").click();
-    await expect(page).toHaveURL(/\/restaurants$/);
-    await expect(page.getByTestId("workspace-switcher")).toBeVisible();
-    await expect(page.getByTestId("workspace-tab-CUSTOMER")).toHaveAttribute("aria-selected", "true");
-    const customerToggleOverflow = await page.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth + 1,
-    );
-    expect(customerToggleOverflow).toBe(false);
-
-    // Toggle back to Handler Portal
-    await page.getByTestId("workspace-tab-RESTAURANT").click();
-    await expect(page).toHaveURL(/\/restaurant\/handler$/);
+    // Restaurant Handler accounts have NO Customer workspace switcher and are denied Customer API (403)
+    await expect(page.getByTestId("workspace-switcher")).toHaveCount(0);
+    const handlerTok = await page.evaluate(() => localStorage.getItem("twiggy:access_token"));
+    const deniedCustApi = await request.get("/api/customer/restaurants", {
+      headers: { Authorization: `Bearer ${handlerTok}` },
+    });
+    expect(deniedCustApi.status()).toBe(403);
 
     // Financial isolation check: handler UI shows ZERO turnover / profit margin / settlements text
     const handlerText = await page.locator("body").innerText();
@@ -115,25 +103,8 @@ test.describe("Twiggy Restaurant Owner & Handler Portals", () => {
     await expect(page.getByTestId("sales-trend-chart")).toBeVisible();
     await expect(page.getByTestId("reviews-analytics-card")).toBeVisible();
 
-    // Workspace toggle is visible for Owner with role-aware label
-    const switcher = page.getByTestId("workspace-switcher");
-    await expect(switcher).toBeVisible();
-    await expect(switcher.getByTestId("workspace-tab-CUSTOMER")).toHaveText("Customer");
-    await expect(switcher.getByTestId("workspace-tab-RESTAURANT")).toHaveText("Owner Portal");
-
-    // Switch to Customer view and verify toggle remains visible on /restaurants
-    await switcher.getByTestId("workspace-tab-CUSTOMER").click();
-    await expect(page).toHaveURL(/\/restaurants$/);
-    await expect(page.getByTestId("workspace-switcher")).toBeVisible();
-    await expect(page.getByTestId("workspace-tab-CUSTOMER")).toHaveAttribute("aria-selected", "true");
-    const customerOverflow = await page.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth + 1,
-    );
-    expect(customerOverflow).toBe(false);
-
-    // Switch back to Owner Portal
-    await page.getByTestId("workspace-tab-RESTAURANT").click();
-    await expect(page).toHaveURL(/\/restaurant\/owner$/);
+    // Restaurant Owner accounts have NO Customer workspace switcher
+    await expect(page.getByTestId("workspace-switcher")).toHaveCount(0);
 
     // Switch chart metric pill interactively
     await page.getByRole("button", { name: "Profit Margin %" }).click();

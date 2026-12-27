@@ -243,3 +243,25 @@ export interface CrmGenieChatResponse {
   follow_ups: string[];
   action_performed: boolean;
 }
+
+export interface CrmRefundTransaction {
+  id: string;
+  order_id: string;
+  ticket_id: string | null;
+  user_id: string;
+  refund_type: "FULL" | "PARTIAL" | "RECONCILIATION";
+  amount_paise: number;
+  amount_rupees: number;
+  currency: string;
+  destination: string;
+  is_simulated: boolean;
+  provider_mode: string;
+  status: string;
+  status_label: string;
+  idempotency_key: string;
+  provider_refund_id: string | null;
+  failure_reason: string;
+  attempt_count: number;
+  created_at: string;
+  updated_at: string;
+}

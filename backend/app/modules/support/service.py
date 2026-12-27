@@ -17,12 +17,15 @@ SupportIssueCategory = Literal[
     "DAMAGED_PACKAGING",
     "WRONG_ORDER",
     "LATE_DELIVERY",
+    "UNSAFE_FOOD",
     "RESTAURANT_BEHAVIOUR",
     "DELIVERY_PARTNER_BEHAVIOUR",
     "OTHER",
 ]
 SupportResolutionType = Literal[
     "REFUND",
+    "PARTIAL_REFUND",
+    "RETURN",
     "REPLACEMENT",
     "QUALITY_AUDIT",
     "FORMAL_WARNING",
@@ -40,12 +43,15 @@ VALID_ISSUE_CATEGORIES: tuple[str, ...] = (
     "DAMAGED_PACKAGING",
     "WRONG_ORDER",
     "LATE_DELIVERY",
+    "UNSAFE_FOOD",
     "RESTAURANT_BEHAVIOUR",
     "DELIVERY_PARTNER_BEHAVIOUR",
     "OTHER",
 )
 VALID_RESOLUTIONS: tuple[str, ...] = (
     "REFUND",
+    "PARTIAL_REFUND",
+    "RETURN",
     "REPLACEMENT",
     "QUALITY_AUDIT",
     "FORMAL_WARNING",
@@ -84,6 +90,9 @@ class SupportTicketResponse(BaseModel):
     description: str
     status: SupportTicketStatus
     resolution_note: str = ""
+    conversation_id: str | None = None
+    conversation_summary: str = ""
+    evidence: dict[str, Any] = {}
     timeline: list[SupportTicketTimelineStep]
     events: list[SupportTicketEventResponse]
     created_at: str
@@ -262,6 +271,17 @@ def _row_to_ticket_response(
     )
     ticket_status = str(row["status"])
 
+    import json as _json
+    raw_evidence = str(row["evidence_json"]) if "evidence_json" in row_keys and row["evidence_json"] else "{}"
+    try:
+        evidence_obj = _json.loads(raw_evidence)
+        if not isinstance(evidence_obj, dict):
+            evidence_obj = {}
+    except (ValueError, TypeError):
+        evidence_obj = {}
+    conv_id = str(row["conversation_id"]) if "conversation_id" in row_keys and row["conversation_id"] else None
+    conv_summary = str(row["conversation_summary"]) if "conversation_summary" in row_keys and row["conversation_summary"] else ""
+
     return SupportTicketResponse(
         id=tid,
         order_id=order_id,
@@ -275,6 +295,9 @@ def _row_to_ticket_response(
         description=str(row["description"]),
         status=ticket_status,
         resolution_note=resolution_note,
+        conversation_id=conv_id,
+        conversation_summary=conv_summary,
+        evidence=evidence_obj,
         timeline=_build_timeline(ticket_status),
         events=events,
         created_at=str(row["created_at"]),
@@ -325,8 +348,13 @@ def create_support_ticket_for_user(
     description: str,
     subject: str = "",
     raw_message: str = "",
+    idempotency_key: str | None = None,
+    evidence: dict[str, Any] | None = None,
+    conversation_summary: str = "",
+    escalate_to_crm: bool = False,
 ) -> SupportTicketResponse:
     """Create a support ticket (order-linked or general service request) with initial events."""
+    import json as _json
     cat = issue_category.strip().upper()
     if cat not in VALID_ISSUE_CATEGORIES:
         raise HTTPException(
@@ -347,10 +375,19 @@ def create_support_ticket_for_user(
         )
 
     cleaned_order_id = order_id.strip().upper() if order_id and order_id.strip() else None
+    clean_idem = (idempotency_key or "").strip()[:120] or None
     now_iso = datetime.now(timezone.utc).isoformat()
     ticket_id = f"TKT-{uuid4().hex[:8].upper()}"
 
     with get_connection() as conn:
+        if clean_idem:
+            existing = conn.execute(
+                f"{_TICKET_SELECT_SQL} WHERE t.user_id = ? AND t.idempotency_key = ?",
+                (user_id, clean_idem),
+            ).fetchone()
+            if existing is not None:
+                return _row_to_ticket_response(conn, existing)
+
         restaurant_id: str | None = None
         if cleaned_order_id is not None:
             order_row = conn.execute(
@@ -377,13 +414,80 @@ def create_support_ticket_for_user(
         )
         customer_label = _get_user_display_name(conn, user_id)
 
+        evidence_json = _json.dumps(evidence or {})
+        conv_summary_clean = (conversation_summary or "").strip()[:1000]
+
+        conv_id: str | None = None
+        assigned_agent_id: str | None = None
+        if escalate_to_crm or cat == "UNSAFE_FOOD":
+            agent_row = conn.execute(
+                """
+                SELECT u.id, u.full_name,
+                       (SELECT COUNT(*) FROM support_conversations sc
+                        WHERE sc.assigned_agent_id = u.id
+                          AND sc.status IN ('AGENT_ACTIVE', 'WAITING_AGENT')) AS load_cnt
+                FROM users u
+                WHERE u.account_type = 'CUSTOMER_RELATIONSHIP_AGENT' AND u.is_active = 1
+                ORDER BY load_cnt ASC, u.created_at ASC
+                LIMIT 1
+                """
+            ).fetchone()
+            if agent_row is not None:
+                assigned_agent_id = str(agent_row["id"])
+            conv_id = f"CONV-{uuid4().hex[:8].upper()}"
+            priority = "URGENT" if cat == "UNSAFE_FOOD" else ("HIGH" if cat in ("MISSING_ORDER", "WRONG_ORDER", "MISSING_ITEM") else "NORMAL")
+            esc_reason = "UNSAFE_FOOD_SAFETY_ESCALATION" if cat == "UNSAFE_FOOD" else "GENIE_COMPLAINT_ESCALATION"
+            conn.execute(
+                """
+                INSERT INTO support_conversations (
+                    id, customer_user_id, order_id, subject, status, escalation_reason,
+                    ai_confusion_count, human_request_count, assigned_agent_id,
+                    priority, created_at, updated_at, escalated_at
+                ) VALUES (?, ?, ?, ?, 'WAITING_AGENT', ?, 0, 1, ?, ?, ?, ?, ?)
+                """,
+                (
+                    conv_id,
+                    user_id,
+                    cleaned_order_id,
+                    final_subject,
+                    esc_reason,
+                    assigned_agent_id,
+                    priority,
+                    now_iso,
+                    now_iso,
+                    now_iso,
+                ),
+            )
+            handoff_content = (
+                f"Escalated complaint {ticket_id} ({_category_label(cat)} · {_resolution_label(res)}).\n"
+                f"Summary: {conv_summary_clean or desc}\n"
+                + (f"Evidence: {evidence_json}\n" if evidence else "")
+            ).strip()
+            conn.execute(
+                """
+                INSERT INTO support_conversation_messages (
+                    id, conversation_id, sender_type, sender_user_id, sender_label,
+                    content, metadata_json, is_internal, created_at
+                ) VALUES (?, ?, 'SYSTEM', NULL, 'Twiggy Genie Handoff', ?, ?, 0, ?)
+                """,
+                (
+                    f"cmsg-{uuid4().hex[:10]}",
+                    conv_id,
+                    handoff_content,
+                    _json.dumps({"ticket_id": ticket_id, "order_id": cleaned_order_id, "issue_category": cat, "evidence": evidence or {}}),
+                    now_iso,
+                ),
+            )
+
         conn.execute(
             """
             INSERT INTO order_support_tickets (
                 id, order_id, user_id, restaurant_id, subject, issue_category,
                 requested_resolution, description, raw_message, status,
-                resolution_note, created_at, updated_at, resolved_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', '', ?, ?, NULL)
+                resolution_note, filed_by_user_id, assigned_agent_id, conversation_id,
+                idempotency_key, evidence_json, conversation_summary,
+                created_at, updated_at, resolved_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', '', ?, ?, ?, ?, ?, ?, ?, ?, NULL)
             """,
             (
                 ticket_id,
@@ -395,10 +499,21 @@ def create_support_ticket_for_user(
                 res,
                 desc,
                 (raw_message or desc)[:800],
+                user_id,
+                assigned_agent_id,
+                conv_id,
+                clean_idem,
+                evidence_json,
+                conv_summary_clean,
                 now_iso,
                 now_iso,
             ),
         )
+        if conv_id:
+            conn.execute(
+                "UPDATE support_conversations SET linked_ticket_id = ? WHERE id = ?",
+                (ticket_id, conv_id),
+            )
         _insert_event(
             conn,
             ticket_id=ticket_id,
@@ -413,6 +528,8 @@ def create_support_ticket_for_user(
             if cleaned_order_id
             else f"Service request logged ({_resolution_label(res)} requested)."
         )
+        if conv_id:
+            system_msg += f" Escalated to CRM support queue ({conv_id})."
         _insert_event(
             conn,
             ticket_id=ticket_id,

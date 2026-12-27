@@ -8,6 +8,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useCart } from "@/providers/cart-provider";
 import type {
   CustomerOrder,
+  RefundTransaction,
   SupportIssueCategory,
   SupportResolutionType,
   SupportTicket,
@@ -21,11 +22,14 @@ const CATEGORY_OPTIONS: { value: SupportIssueCategory; label: string }[] = [
   { value: "DAMAGED_PACKAGING", label: "Damaged Packaging" },
   { value: "WRONG_ORDER", label: "Wrong Order" },
   { value: "LATE_DELIVERY", label: "Late Delivery" },
+  { value: "UNSAFE_FOOD", label: "Unsafe Food (Priority Escalation)" },
   { value: "OTHER", label: "Other / General" },
 ];
 
 const RESOLUTION_OPTIONS: { value: SupportResolutionType; label: string }[] = [
   { value: "REFUND", label: "Refund" },
+  { value: "PARTIAL_REFUND", label: "Partial Refund" },
+  { value: "RETURN", label: "Return / Safety Pickup" },
   { value: "REPLACEMENT", label: "Replacement" },
   { value: "QUALITY_AUDIT", label: "Quality Audit" },
 ];
@@ -69,6 +73,7 @@ function SupportPageInner() {
   const initialCompose = searchParams.get("compose") === "1" || Boolean(initialOrderParam);
 
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [refunds, setRefunds] = useState<RefundTransaction[]>([]);
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -96,12 +101,14 @@ function SupportPageInner() {
     setLoading(true);
     setError(null);
     try {
-      const [ticketRows, orderRows] = await Promise.all([
+      const [ticketRows, orderRows, refundRows] = await Promise.all([
         apiFetch<SupportTicket[]>("/api/customer/support/tickets", { token }),
         apiFetch<CustomerOrder[]>("/api/customer/orders", { token }),
+        apiFetch<RefundTransaction[]>("/api/customer/refunds", { token }).catch(() => []),
       ]);
       setTickets(ticketRows);
       setOrders(orderRows);
+      setRefunds(refundRows);
       setSelectedTicketId((prev) => {
         if (initialTicketParam && ticketRows.some((t) => t.id === initialTicketParam)) {
           return initialTicketParam;
@@ -281,8 +288,11 @@ function SupportPageInner() {
       </div>
 
       {error && (
-        <div className="error-banner" role="alert">
-          {error}
+        <div className="error-banner" role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <span>{error}</span>
+          <button type="button" className="btn-ghost" onClick={() => void loadData()} data-testid="support-retry-btn">
+            Retry
+          </button>
         </div>
       )}
 
@@ -566,6 +576,23 @@ function SupportPageInner() {
                   <p style={{ margin: "4px 0 0", fontSize: 13.5, lineHeight: 1.5 }}>
                     {selectedTicket.resolution_note}
                   </p>
+                </div>
+              )}
+
+              {refunds.filter((r) => r.ticket_id === selectedTicket.id || (selectedTicket.order_id && r.order_id === selectedTicket.order_id)).length > 0 && (
+                <div className="support-resolution-box" data-testid="ticket-refunds-box" style={{ marginTop: 10 }}>
+                  <strong>Refund Updates</strong>
+                  <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 13 }}>
+                    {refunds
+                      .filter((r) => r.ticket_id === selectedTicket.id || (selectedTicket.order_id && r.order_id === selectedTicket.order_id))
+                      .map((r) => (
+                        <li key={r.id}>
+                          <strong>{r.id}</strong>: ₹{r.amount_rupees.toFixed(2)} — {r.status_label}
+                          {r.is_simulated && <span style={{ marginLeft: 6, fontWeight: 700, color: "var(--brand)" }}>[Simulated]</span>}
+                          {r.failure_reason && <div className="muted-copy" style={{ fontSize: 12 }}>{r.failure_reason}</div>}
+                        </li>
+                      ))}
+                  </ul>
                 </div>
               )}
 

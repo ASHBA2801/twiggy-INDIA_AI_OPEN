@@ -158,3 +158,51 @@ export interface DeliveryEarningsResponse {
   today_tips_amount: number;
   ledger: EarningsLedgerEntry[];
 }
+
+export interface DeliveryWellnessPreferences {
+  partner_id: string;
+  health_data_opt_in: boolean;
+  consent_granted_at: string | null;
+  consent_revoked_at: string | null;
+  preferred_break_interval_mins: number;
+  dietary_preference: "ANY" | "VEG" | "VEGAN" | "LIGHT";
+  hydration_goal_ml: number;
+  manual_fatigue_level: "LOW" | "MODERATE" | "HIGH" | null;
+  manual_steps_today: number | null;
+  manual_hydration_ml: number | null;
+  manual_last_break_at: string | null;
+  wearable_integration_available: boolean;
+  manual_fallback_enabled: boolean;
+  data_collection_notice: string;
+  updated_at: string | null;
+}
+
+export interface DeliveryWellnessRecommendations {
+  advisory_only: boolean;
+  disclaimer: string;
+  availability_status: DeliveryAvailabilityStatus;
+  availability_auto_changed: boolean;
+  active_navigation_quiet_mode: boolean;
+  wearable_integration_available: boolean;
+  manual_fallback_active: boolean;
+  consent_enabled: boolean;
+  context: {
+    shift_duration_mins: number;
+    completed_deliveries_today: number;
+    active_orders_count: number;
+  };
+  suggestions: Array<{
+    type: string;
+    title: string;
+    detail: string;
+  }>;
+  nearby_refreshment_stops: Array<{
+    id: string;
+    name: string;
+    locality: string;
+    distance_km: number;
+    is_pure_veg: boolean;
+    suggestion: string;
+  }>;
+  preferences: DeliveryWellnessPreferences;
+}

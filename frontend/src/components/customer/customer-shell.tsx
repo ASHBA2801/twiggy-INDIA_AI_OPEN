@@ -118,6 +118,12 @@ export function CustomerShell({ children }: { children: ReactNode }) {
             Orders
           </Link>
           <Link
+            href="/schedules"
+            className={`nav-link${pathname.startsWith("/schedules") ? " active" : ""}`}
+          >
+            Schedules
+          </Link>
+          <Link
             href="/support"
             className={`nav-link${pathname.startsWith("/support") ? " active" : ""}`}
           >

@@ -358,6 +358,10 @@ MENU_ITEMS = [
 
 # Child-before-parent order so DELETE succeeds under strict FK checks in both Postgres and SQLite.
 RESET_TABLE_ORDER = (
+    "refund_transactions",
+    "meal_schedule_runs",
+    "meal_schedules",
+    "delivery_partner_wellness_prefs",
     "crm_legal_referrals",
     "support_conversation_messages",
     "support_conversations",
