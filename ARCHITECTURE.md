@@ -473,3 +473,26 @@ Added by `backend/migrations/20261227_140000_genie_automation_end_to_end.sql` (a
   - `backend/tests/test_postgres_runtime.py` (4 PostgreSQL-only tests skipped unless `TWIGGY_TEST_POSTGRES_URL` is set; covers non-superuser identity, 4-thread concurrent schedule execution + restart recovery, real background scheduler due occurrence without `trigger-now`, concurrent payment verification, and cumulative refund caps).
   - `frontend/e2e/genie-end-to-end-demo.spec.ts` (continuous cross-role hackathon demo using separate browser contexts per role, dynamic assigned partner lookup, real WS drop/polling fallback/recovery via `routeWebSocket`, idempotent ticket/refund retries, and Review changes skip flow on `laptop-chromium` & `mobile-pwa`).
 Genie microphone controls in admin/admin-genie-panel.tsx, customer/genie-side-panel.tsx and restaurant/restaurant-genie-panel.tsx use inline microphone and stop SVGs with 44px minimum targets. useGenieVoice defaults to browser recognition and synthesis. Gemini recording requires cloud selection. Playback falls back to Gemini on browser failure or missing synthesis.
+
+## System diagram
+
+```mermaid
+flowchart LR
+  Browser[Customer and staff browsers] --> Web[Next.js on Vercel]
+  Web -->|HTTP rewrite| API[FastAPI on Render]
+  Browser -->|WebSocket| API
+  Client[MCP client] --> MCP[MCP tools in FastAPI]
+  MCP --> Domain[Authorized business operations]
+  API --> Domain
+  Domain --> DB[(Neon PostgreSQL)]
+  API -->|Genie and optional cloud voice| AI[Configured AI providers]
+```
+
+## Data model and design trade-offs
+
+Section 4 lists the schema. Each order links one customer to one restaurant. Its item and address snapshots preserve the checkout details when menus or saved addresses change. The nullable assigned_partner_id links the delivery partner after dispatch. The server checks this assignment before granting delivery access.
+
+- **One FastAPI deployment.** HTTP and MCP operations can share authorization and database transactions. Heavy AI requests compete with checkout for service capacity.
+- **Order snapshots.** Receipts retain the original prices and delivery details. Duplicating address data increases storage and the amount of personal data to protect.
+- **Browser-first speech.** Supported browsers can speak replies without a Gemini request. Browser support varies, and fallback playback sends text to Gemini. Cloud recording requires explicit selection.
+- **Separate frontend and API hosting.** The frontend can deploy independently. HTTP rewrites and direct WebSocket connections require coordinated origins, and a cold API can delay the first login.

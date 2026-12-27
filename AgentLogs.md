@@ -1295,3 +1295,8 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - Files Modified: frontend/src/components/admin/admin-genie-panel.tsx, frontend/src/components/customer/genie-side-panel.tsx, frontend/src/components/restaurant/restaurant-genie-panel.tsx use SVG recording buttons and clarify fallback. ARCHITECTURE.md documents controls. AgentLogs.md records checks.
 - Verification: npm test 7 passed, npm run typecheck and npm run build passed. python -X utf8 -m pytest tests -q 231 passed, 4 skipped, 2 payment failures passed with Razorpay keys blank via --lf. Chrome intercepted login assets at 320 and 390 fit and accepted sign-in taps.
 - Notes: DNS failures for hosting and GitHub. Live voice and authenticated mobile flows unverified.
+## [2026-12-27 22:09 +05:30] Submission documentation and public smoke test
+- Summary: Document evaluator access and technical decisions.
+- Files Modified: README.md adds seed instructions, test logins, status and AI log. ARCHITECTURE.md adds Mermaid diagram, relationships and trade-offs. AgentLogs.md records review. No runtime symbols changed.
+- Verification: Git log --all -p pattern scan found simulated and local example database URLs. Playwright fresh Chrome customer login reached seven kitchens. Documentation only, application suites skipped.
+- Notes: Pattern scan is limited. Hosted checkout and audio unverified.
