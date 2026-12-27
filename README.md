@@ -70,3 +70,7 @@ The default demo password is `TwiggyPass123!`. If the operator sets `TWIGGY_DEMO
 | Submission review | Codex inspected repository history, exercised the hosted login with Playwright and drafted the architecture diagram and trade-offs. | Compared the diagram with deployment settings and schema. Checked the customer session in a new browser context. |
 
 At runtime, Genie uses configured models to interpret requests. The API checks permissions and requires confirmation before order placement. See [architecture and tool contracts](ARCHITECTURE.md) for the authorization rules.
+
+## Challenge data
+
+Set TWIGGY_CHALLENGE_CATALOG=1 before starting the backend with a migrated disposable database. Startup adds the challenge restaurants and dishes to the demo fixtures. Run python -m pytest tests/test_challenge_catalog.py from backend to check the import. The 40 sample intents are evaluation fixtures. Their expected outcomes have not been scored against a live model.

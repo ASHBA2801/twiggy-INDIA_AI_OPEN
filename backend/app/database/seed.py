@@ -530,6 +530,11 @@ def seed_db() -> None:
                 (json.dumps(derived), row["id"]),
             )
 
+        if os.getenv("TWIGGY_CHALLENGE_CATALOG") == "1":
+            from app.database.challenge_seed import seed_challenge
+
+            seed_challenge(conn, now)
+
         # 3. Demo Customer (1)
         _seed_customer_account(conn, now, demo_pw)
         # 4. Demo Restaurant Owner (1) + Handlers (2) — no customer_profiles

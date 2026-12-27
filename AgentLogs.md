@@ -1300,3 +1300,9 @@ Chronological log of all changes performed by AI agents on the **Twiggy** reposi
 - Files Modified: README.md adds seed instructions, test logins, status and AI log. ARCHITECTURE.md adds Mermaid diagram, relationships and trade-offs. AgentLogs.md records review. No runtime symbols changed.
 - Verification: Git log --all -p pattern scan found simulated and local example database URLs. Playwright fresh Chrome customer login reached seven kitchens. Documentation only, application suites skipped.
 - Notes: Pattern scan is limited. Hosted checkout and audio unverified.
+## [2026-12-27 22:21 +05:30] Challenge catalog
+- Summary: Import provided JSON with restaurant prose excluded.
+- Files Created: backend/app/database/challenge/{restaurants,dishes,intents}.json source fixtures, backend/app/database/challenge_seed.py seed_challenge, backend/tests/test_challenge_catalog.py test_challenge.
+- Files Modified: backend/app/database/seed.py seed_db flag, README.md setup, ARCHITECTURE.md mapping, AgentLogs.md verification.
+- Verification: backend python -X utf8 -m pytest tests -q --tb=short 232 passed including catalog, 4 skipped, 2 prior payment failures. Scoped diff check passed.
+- Notes: No hosted import or live intent scoring.

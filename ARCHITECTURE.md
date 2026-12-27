@@ -496,3 +496,8 @@ Section 4 lists the schema. Each order links one customer to one restaurant. Its
 - **Order snapshots.** Receipts retain the original prices and delivery details. Duplicating address data increases storage and the amount of personal data to protect.
 - **Browser-first speech.** Supported browsers can speak replies without a Gemini request. Browser support varies, and fallback playback sends text to Gemini. Cloud recording requires explicit selection.
 - **Separate frontend and API hosting.** The frontend can deploy independently. HTTP rewrites and direct WebSocket connections require coordinated origins, and a cold API can delay the first login.
+
+## Challenge catalog
+
+In backend/app/database, seed.py calls challenge_seed.py seed_challenge inside the seed transaction when TWIGGY_CHALLENGE_CATALOG=1. challenge/restaurants.json and challenge/dishes.json supply 120 restaurants and 3,000 dishes alongside existing staff fixtures. Restart with the flag enabled to import missing IDs. Disabling the flag does not remove rows. Original restaurant descriptions are untrusted and excluded entirely from runtime records. The menu description uses structured fields only. Spice 0–1 maps to MILD, 2–3 to MEDIUM and 4–5 to SPICY. Egg is excluded from vegetarian results. Delivery estimates use maximum prep plus 15 minutes. Cost for two uses twice mean dish price. Nutrition zeros represent missing values. Opening hours and price bands remain in source JSON.
+backend/tests/test_challenge_catalog.py checks repeated import, field mapping and the structure of challenge/intents.json (40 evaluation cases). Expected outcomes are evaluation data only.
